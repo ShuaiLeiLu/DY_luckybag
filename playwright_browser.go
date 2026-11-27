@@ -1,0 +1,349 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/mxschmitt/playwright-go"
+)
+
+const workspacePlaywrightVersion = "1.61.1"
+
+var errPlaywrightNotReady = errors.New("Playwright Chromium is not ready")
+var errPlaywrightPage = errors.New("Playwright page navigation failed")
+var errBrowserSessionChanged = errors.New("local browser session changed")
+
+type managedBrowser struct {
+	context        playwright.BrowserContext
+	closed         atomic.Bool
+	taskPage       playwright.Page
+	collectionPage playwright.Page
+}
+
+type browserProfile struct {
+	mu      sync.Mutex
+	browser *managedBrowser
+}
+
+type workspaceBrowsers struct {
+	// Operations hold a read lock so shutdown can wait before stopping the driver.
+	lifetime sync.RWMutex
+	stopped  bool
+	// The index and driver initialization are shared by otherwise independent profiles.
+	mu                  sync.Mutex
+	driver              *playwright.Playwright
+	profiles            map[string]*browserProfile
+	accountWindowIDs    map[string]int64
+	windowArrangement   windowArrangement
+	arrangementTimer    *time.Timer
+	arrangementRevision uint64
+	arrangementMu       sync.Mutex
+}
+
+func localBrowserHome() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil || !filepath.IsAbs(cache) {
+		return "", errors.New("local application data directory is unavailable")
+	}
+	return filepath.Join(cache, "QihangLocal"), nil
+}
+
+func (browsers *workspaceBrowsers) start() error {
+	if browsers.driver != nil {
+		return nil
+	}
+	home, err := localBrowserHome()
+	if err != nil {
+		return err
+	}
+	runtimeDirectory := filepath.Join(home, "PlaywrightRuntime", workspacePlaywrightVersion)
+	driverDirectory := filepath.Join(runtimeDirectory, "driver")
+	browserDirectory := filepath.Join(runtimeDirectory, "browsers")
+	if err := os.Setenv("PLAYWRIGHT_BROWSERS_PATH", browserDirectory); err != nil {
+		return err
+	}
+	for _, name := range []string{"PLAYWRIGHT_CLI_PATH", "PLAYWRIGHT_NODEJS_PATH"} {
+		if err := os.Unsetenv(name); err != nil {
+			return err
+		}
+	}
+	driver, err := playwright.Run(&playwright.RunOptions{DriverDirectory: driverDirectory})
+	if err != nil {
+		return fmt.Errorf("%w: %v", errPlaywrightNotReady, err)
+	}
+	executable := driver.Chromium.ExecutablePath()
+	relative, relativeErr := filepath.Rel(browserDirectory, executable)
+	entry, statErr := os.Stat(executable)
+	if relativeErr != nil || !filepath.IsLocal(relative) || relative == "." ||
+		!strings.HasPrefix(filepath.Base(filepath.Dir(filepath.Dir(executable))), "chromium-") ||
+		statErr != nil || !entry.Mode().IsRegular() {
+		_ = driver.Stop()
+		return errPlaywrightNotReady
+	}
+	browsers.driver = driver
+	return nil
+}
+
+func (browsers *workspaceBrowsers) useProfile(directory string, create bool, check func() error, action func(*browserProfile) error) error {
+	browsers.lifetime.RLock()
+	defer browsers.lifetime.RUnlock()
+	if browsers.stopped {
+		return errBrowserSessionChanged
+	}
+	browsers.mu.Lock()
+	profile := browsers.profiles[directory]
+	if profile == nil && create {
+		if browsers.profiles == nil {
+			browsers.profiles = make(map[string]*browserProfile)
+		}
+		profile = &browserProfile{}
+		browsers.profiles[directory] = profile
+	}
+	browsers.mu.Unlock()
+	if profile != nil {
+		profile.mu.Lock()
+		defer profile.mu.Unlock()
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	if profile == nil {
+		return nil
+	}
+	return action(profile)
+}
+
+func (browsers *workspaceBrowsers) open(directory string, newTab bool, check func() error, navigate func(playwright.Page) error) error {
+	return browsers.openPage(directory, newTab, check, func(_ *managedBrowser, page playwright.Page) error {
+		return navigate(page)
+	})
+}
+
+func (browsers *workspaceBrowsers) openPage(directory string, newTab bool, check func() error, navigate func(*managedBrowser, playwright.Page) error) error {
+	return browsers.useProfile(directory, true, check, func(profile *browserProfile) error {
+		browser, reused, err := browsers.browserForProfile(directory, profile, check)
+		if err != nil {
+			return err
+		}
+		pages := browser.context.Pages()
+		if len(pages) != 0 && reused && !newTab {
+			return pages[0].BringToFront()
+		}
+		var page playwright.Page
+		if len(pages) != 0 && !reused {
+			page = pages[0]
+		} else {
+			page, err = browser.context.NewPage()
+			if err != nil {
+				return err
+			}
+		}
+		return navigate(browser, page)
+	})
+}
+
+func openBrowserPage(page playwright.Page, destination string) error {
+	return navigatePlaywrightPage(page, destination, playwright.PageGotoOptions{
+		WaitUntil: playwright.WaitUntilStateCommit,
+		Timeout:   playwright.Float(8_000),
+	})
+}
+func (browsers *workspaceBrowsers) browserForProfile(directory string, profile *browserProfile, check func() error) (*managedBrowser, bool, error) {
+	if browser := profile.browser; browser != nil && !browser.closed.Load() {
+		return browser, true, nil
+	}
+	browsers.mu.Lock()
+	err := browsers.start()
+	driver := browsers.driver
+	browsers.mu.Unlock()
+	if err != nil {
+		return nil, false, err
+	}
+	if err := check(); err != nil {
+		return nil, false, err
+	}
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return nil, false, err
+	}
+	entry, err := os.Lstat(directory)
+	if err != nil {
+		return nil, false, err
+	}
+	if !entry.IsDir() || entry.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		return nil, false, errors.New("Playwright profile directory must be a regular directory")
+	}
+	context, err := driver.Chromium.LaunchPersistentContext(directory, playwright.BrowserTypeLaunchPersistentContextOptions{
+		Headless: playwright.Bool(false),
+		Timeout:  playwright.Float(15_000),
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	browser := &managedBrowser{context: context}
+	context.OnClose(func(playwright.BrowserContext) {
+		browser.closed.Store(true)
+		browsers.accountWindowChanged(directory)
+	})
+	profile.browser = browser
+	if err := check(); err != nil {
+		_ = profile.closeBrowser()
+		return nil, false, err
+	}
+	browsers.accountWindowChanged(directory)
+	return browser, false, nil
+}
+
+var errRoomAssignmentExpired = errors.New("room assignment has expired")
+
+func (browsers *workspaceBrowsers) navigateTaskRoom(directory, destination, kind string, expires time.Time, lottery assignedLottery, timeoutSeconds int64, check func() error) (roomActivityPanel, error) {
+	panel := roomActivityPanel{Kind: kind}
+	err := browsers.useProfile(directory, true, check, func(profile *browserProfile) error {
+		if !time.Now().Before(expires) {
+			return errRoomAssignmentExpired
+		}
+		browser, reused, err := browsers.browserForProfile(directory, profile, check)
+		if err != nil {
+			return err
+		}
+		panel, err = browser.navigateTaskRoom(destination, kind, expires, lottery, timeoutSeconds, reused)
+		return err
+	})
+	return panel, err
+}
+
+func (browser *managedBrowser) navigateTaskRoom(destination, kind string, expires time.Time, lottery assignedLottery, timeoutSeconds int64, reused bool) (roomActivityPanel, error) {
+	panel := roomActivityPanel{Kind: kind}
+	if browser.taskPage == nil || browser.taskPage.IsClosed() {
+		pages := browser.context.Pages()
+		if !reused && len(pages) != 0 && pages[0].URL() == "about:blank" {
+			browser.taskPage = pages[0]
+		} else {
+			page, err := browser.context.NewPage()
+			if err != nil {
+				return panel, err
+			}
+			browser.taskPage = page
+		}
+	}
+	remaining := time.Until(expires)
+	if remaining <= 0 {
+		return panel, errRoomAssignmentExpired
+	}
+	if timeoutSeconds <= 0 {
+		timeoutSeconds = 30
+	}
+	var observation *lotteryRoomObservation
+	if lottery.activityID != "" && liveRoomID.MatchString(lottery.roomID) {
+		observation = observeLotteryRoom(browser.taskPage, lottery.roomID)
+		defer browser.taskPage.RemoveListener("requestfinished", observation.onFinished)
+	}
+	if err := navigatePlaywrightPage(browser.taskPage, destination, playwright.PageGotoOptions{
+		WaitUntil: playwright.WaitUntilStateLoad,
+		Timeout:   playwright.Float(max(1, min(float64(timeoutSeconds), remaining.Seconds())*1000)),
+	}); err != nil {
+		if errors.Is(err, errPlaywrightPage) && !browser.closed.Load() {
+			failed := browser.taskPage
+			if replacement, replaceErr := browser.context.NewPage(); replaceErr == nil {
+				browser.taskPage = replacement
+				if !failed.IsClosed() {
+					_ = failed.Close()
+				}
+			}
+		}
+		if !time.Now().Before(expires) {
+			return panel, errRoomAssignmentExpired
+		}
+		return panel, err
+	}
+	panel = openRoomActivityPanel(browser.taskPage, destination, kind, expires)
+	if observation != nil && (panel.Status == "visible" || panel.Status == "commentRequired") {
+		request := observation.latestRequest()
+		activityID := lotteryActivityID(request)
+		if activityID == lottery.activityID {
+			participation := browser.taskPage.Locator(lotteryPanelSelector).Locator(`xpath=.//div[text()="已参与"]`)
+			panel.Participated, _ = participation.IsVisible()
+		}
+		if current := observation.latestRequest(); current != request {
+			panel.Participated = false
+			activityID = lotteryActivityID(current)
+		}
+		if reason := roomUnavailableReason(browser.taskPage, destination, expires); reason != "" {
+			return roomActivityPanel{Kind: kind, Status: reason}, nil
+		}
+		if activityID != "" && activityID != lottery.activityID {
+			return roomActivityPanel{Kind: kind, Status: "activityChanged", ActivityID: activityID}, nil
+		}
+		panel.ActivityID = activityID
+	}
+	return panel, nil
+}
+
+type roomHTTPError int
+
+func (status roomHTTPError) Error() string {
+	return fmt.Sprintf("live room returned HTTP %d", int(status))
+}
+
+func navigatePlaywrightPage(page playwright.Page, destination string, options playwright.PageGotoOptions) error {
+	response, err := page.Goto(destination, options)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errPlaywrightPage, err)
+	}
+	if response != nil && response.Status() >= 400 {
+		return roomHTTPError(response.Status())
+	}
+	return page.BringToFront()
+}
+
+func (profile *browserProfile) closeBrowser() error {
+	browser := profile.browser
+	if browser != nil && !browser.closed.Load() {
+		if err := browser.context.Close(); err != nil && !browser.closed.Load() {
+			return err
+		}
+	}
+	profile.browser = nil
+	return nil
+}
+
+func (browsers *workspaceBrowsers) close(directory string, check func() error) error {
+	return browsers.useProfile(directory, false, check, (*browserProfile).closeBrowser)
+}
+
+func (browsers *workspaceBrowsers) closeTaskBrowser(directory string, page playwright.Page, check func() error) error {
+	return browsers.useProfile(directory, false, check, func(profile *browserProfile) error {
+		browser := profile.browser
+		if browser == nil || browser.context != page.Context() {
+			return nil
+		}
+		if browser.collectionPage != nil && !browser.collectionPage.IsClosed() {
+			// The collector still needs the account context when the task releases its tab.
+			if page.IsClosed() || page == browser.collectionPage {
+				return nil
+			}
+			return page.Close()
+		}
+		return profile.closeBrowser()
+	})
+}
+
+func (browsers *workspaceBrowsers) stop() {
+	browsers.lifetime.Lock()
+	defer browsers.lifetime.Unlock()
+	browsers.stopped = true
+	browsers.setWindowArrangement(windowArrangement{}, true)
+	for _, profile := range browsers.profiles {
+		_ = profile.closeBrowser()
+	}
+	if browsers.driver != nil {
+		_ = browsers.driver.Stop()
+	}
+	browsers.profiles, browsers.driver = nil, nil
+}

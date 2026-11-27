@@ -1,0 +1,1382 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
+  <title>启航 · 本地工作台</title>
+  <link rel="stylesheet" href="./workspace.css">
+  <script src="./workspace.js" defer></script>
+</head>
+<body>
+  <div class="app-root">
+    <!-- ==================== AUTH SCREEN (LoginWealthScene + login/index.vue) ==================== -->
+    <section id="auth" class="auth-shell" aria-labelledby="auth-title">
+      <div class="auth-background" aria-hidden="true">
+        <svg class="brand-scene" viewBox="0 0 800 560" preserveAspectRatio="xMidYMid slice">
+          <g class="brand-scene__mark">
+            <polygon class="brand-scene__diamond" points="210,72 356,218 210,364 64,218"/>
+            <polygon class="brand-scene__frame" fill="none" stroke="#0878b9" points="210,104 324,218 210,332 96,218"/>
+            <path class="brand-scene__s" d="M244 156 L176 156 L146 186 L176 218 L244 218 L274 250 L244 282 L176 282"/>
+            <path class="brand-scene__s-accent" d="M254 176 L192 176 M166 262 L230 262"/>
+            <circle class="brand-scene__orbit" cx="210" cy="218" r="176"/>
+            <g class="brand-scene__nodes">
+              <circle cx="210" cy="42" r="4"/>
+              <circle cx="386" cy="218" r="3.5"/>
+              <circle cx="210" cy="394" r="3.5"/>
+              <circle cx="34" cy="218" r="4"/>
+              <circle cx="334" cy="94" r="3"/>
+              <circle cx="86" cy="342" r="3"/>
+            </g>
+          </g>
+        </svg>
+      </div>
+
+      <div class="brand-rail" aria-hidden="true">
+        <div class="brand-lockup">
+          <span class="brand-mark">
+            <svg viewBox="0 0 32 32" width="30" height="30">
+              <rect x="2" y="2" width="28" height="28" rx="4" fill="#092b56"/>
+              <polygon points="16,5 27,16 16,27 5,16" fill="none" stroke="#1298c8" stroke-width="1.6"/>
+              <path d="M19.5 11.5H13.5L11.5 13.8L13.5 16H18.5L20.5 18.2L18.5 20.5H12.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="bevel"/>
+              <circle cx="22.5" cy="10.5" r="2" fill="#38a84a"/>
+            </svg>
+          </span>
+          <div>
+            <div class="brand-name">启航</div>
+            <div class="brand-edition">LOCAL WORKSPACE · 单机部署</div>
+          </div>
+        </div>
+        <div class="rail-index">
+          <span>启</span>
+          <span class="rail-index__seal">航</span>
+        </div>
+      </div>
+
+      <div class="auth-stage">
+        <div class="auth-panel">
+          <div class="panel-index">01 / LOCAL DESKTOP EDITION</div>
+          <div class="auth-tabs" role="tablist" aria-label="账号操作">
+            <button id="auth-tab-login" type="button" class="auth-tab auth-tab--active" role="tab" aria-selected="true">登录</button>
+            <button id="auth-tab-register" type="button" class="auth-tab" role="tab" aria-selected="false">创建账号</button>
+          </div>
+          <div class="auth-heading">
+            <div class="auth-heading__row">
+              <h1 id="auth-title">登录本地工作台</h1>
+              <span id="auth-mode" class="auth-mode-badge">登录</span>
+            </div>
+            <p id="auth-help">请输入你在这台电脑上创建的账号。</p>
+          </div>
+          <form id="auth-form" class="auth-form stack">
+            <div class="auth-field">
+              <label for="username">用户名</label>
+              <div class="input-affix">
+                <svg class="input-affix__icon" viewBox="64 64 896 896" width="13" height="13" aria-hidden="true">
+                  <path fill="currentColor" d="M858.5 763.6a374 374 0 00-80.6-119.5 375.63 375.63 0 00-119.5-80.6c-.4-.2-.8-.3-1.2-.5C719.5 518 760 444.7 760 362c0-137-111-248-248-248S264 225 264 362c0 82.7 40.5 156 102.8 201.1-.4.2-.8.3-1.2.5-44.8 18.9-85 46-119.5 80.6a375.63 375.63 0 00-80.6 119.5A371.7 371.7 0 00136 901.8a8 8 0 008 8.2h60c4.4 0 7.9-3.5 8-7.8 2-77.2 33-149.5 87.8-204.3 56.7-56.7 132-87.9 212.2-87.9s155.5 31.2 212.2 87.9C779 752.7 810 825 812 902.2c.1 4.4 3.6 7.8 8 7.8h60a8 8 0 008-8.2c-1-47.8-10.9-94.3-29.5-138.2zM512 534c-45.9 0-89.1-17.9-121.6-50.4S340 407.9 340 362c0-45.9 17.9-89.1 50.4-121.6S466.1 190 512 190s89.1 17.9 121.6 50.4S684 316.1 684 362c0 45.9-17.9 89.1-50.4 121.6S557.9 534 512 534z"/>
+                </svg>
+                <input id="username" name="username" autocomplete="username" placeholder="请输入用户名（6-20位字母数字）" required minlength="6" maxlength="20" pattern="[A-Za-z0-9]{6,20}" aria-describedby="auth-help">
+              </div>
+            </div>
+            <div class="auth-field">
+              <label for="password">密码</label>
+              <div class="input-affix">
+                <svg class="input-affix__icon" viewBox="64 64 896 896" width="13" height="13" aria-hidden="true">
+                  <path fill="currentColor" d="M832 464h-68V240c0-70.7-57.3-128-128-128H388c-70.7 0-128 57.3-128 128v224h-68c-17.7 0-32 14.3-32 32v384c0 17.7 14.3 32 32 32h640c17.7 0 32-14.3 32-32V496c0-17.7-14.3-32-32-32zM332 240c0-30.9 25.1-56 56-56h248c30.9 0 56 25.1 56 56v224H332V240zm460 600H232V536h560v304zM484 701v53c0 4.4 3.6 8 8 8h40c4.4 0 8-3.6 8-8v-53a48.01 48.01 0 10-56 0z"/>
+                </svg>
+                <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required maxlength="72" aria-describedby="auth-help">
+              </div>
+            </div>
+            <div class="auth-options">
+              <label id="remember-login" class="checkbox-row"><input id="remember-password" type="checkbox">记住密码</label>
+              <button id="auth-switch" class="device-unbind-link" type="button">创建账号</button>
+            </div>
+            <button id="auth-submit" type="submit" class="primary submit-button">登录</button>
+            <p id="auth-message" class="message" role="status"></p>
+          </form>
+        </div>
+        <div class="auth-footer">
+          <span>此账号仅在本机 PostgreSQL 使用</span>
+          <span>QIHANG LOCAL</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MAIN WORKSPACE SHELL (home.vue) ==================== -->
+    <section id="workspace" class="app-shell" hidden aria-labelledby="workspace-title">
+      <header class="workspace-topbar">
+        <div class="workspace-brand">
+          <svg class="workspace-brand__mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+            <rect x="2" y="2" width="28" height="28" rx="4" fill="#092b56"/>
+            <polygon points="16,5 27,16 16,27 5,16" fill="none" stroke="#1298c8" stroke-width="1.6"/>
+            <path d="M19.5 11.5H13.5L11.5 13.8L13.5 16H18.5L20.5 18.2L18.5 20.5H12.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="bevel"/>
+            <circle cx="22.5" cy="10.5" r="2" fill="#38a84a"/>
+          </svg>
+          <h1 id="workspace-title" class="workspace-brand__name" tabindex="-1">启航</h1>
+        </div>
+
+        <nav class="sections workspace-tabs" aria-label="工作台页面">
+          <button type="button" class="nav-tab" data-view="task-board" aria-current="page" aria-controls="task-board">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M464 144H160c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V160c0-8.8-7.2-16-16-16zm-52 268H212V212h200v200zm452-268H560c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V160c0-8.8-7.2-16-16-16zm-52 268H612V212h200v200zM464 544H160c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V560c0-8.8-7.2-16-16-16zm-52 268H212V612h200v200zm452-268H560c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V560c0-8.8-7.2-16-16-16zm-52 268H612V612h200v200z"/></svg>
+            <span>面板</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="templates" aria-controls="templates">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M880 112H144c-17.7 0-32 14.3-32 32v736c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V144c0-17.7-14.3-32-32-32zm-40 728H184V184h656v656zM492 400h184c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8H492c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8zm0 144h184c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8H492c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8zm0 144h184c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8H492c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8zM340 368a40 40 0 1080 0 40 40 0 10-80 0zm0 144a40 40 0 1080 0 40 40 0 10-80 0zm0 144a40 40 0 1080 0 40 40 0 10-80 0z"/></svg>
+            <span>任务模板</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="history" aria-controls="history">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M888 792H200V168c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v688c0 4.4 3.6 8 8 8h752c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM288 604a64 64 0 10128 0 64 64 0 10-128 0zm118-224a48 48 0 1096 0 48 48 0 10-96 0zm158 228a96 96 0 10192 0 96 96 0 10-192 0zm148-314a56 56 0 10112 0 56 56 0 10-112 0z"/></svg>
+            <span>统计</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="browser-accounts" aria-controls="browser-accounts">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M824.2 699.9a301.55 301.55 0 00-86.4-60.4C783.1 602.8 812 546.8 812 484c0-110.8-92.4-201.7-203.2-200-109.1 1.7-197 90.6-197 200 0 62.8 29 118.8 74.2 155.5a300.95 300.95 0 00-86.4 60.4C345 754.6 314 826.8 312 903.8a8 8 0 008 8.2h56c4.3 0 7.9-3.4 8-7.7 1.9-58 25.4-112.3 66.7-153.5A226.62 226.62 0 01612 684c60.9 0 118.2 23.7 161.3 66.8C814.5 792 838 846.3 840 904.3c.1 4.3 3.7 7.7 8 7.7h56a8 8 0 008-8.2c-2-77-33-149.2-87.8-203.9zM612 612c-34.2 0-66.4-13.3-90.5-37.5a126.86 126.86 0 01-37.5-91.8c.3-32.8 13.4-64.5 36.3-88 24-24.6 56.1-38.3 90.4-38.7 33.9-.3 66.8 12.9 91 36.6 24.8 24.3 38.4 56.8 38.4 91.4 0 34.2-13.3 66.3-37.5 90.5A127.3 127.3 0 01612 612zM361.5 510.4c-.9-8.7-1.4-17.5-1.4-26.4 0-15.9 1.5-31.4 4.3-46.5.7-3.6-1.2-7.3-4.5-8.8-13.6-6.1-26.1-14.5-36.9-25.1a127.54 127.54 0 01-38.7-95.4c.9-32.1 13.8-62.6 36.3-85.6 24.7-25.3 57.9-39.1 93.2-38.7 31.9.3 62.7 12.6 86 34.4 7.9 7.4 14.7 15.6 20.4 24.4 2 3.1 5.9 4.4 9.3 3.2 17.6-6.1 36.2-10.4 55.3-12.4 5.6-.6 8.8-6.6 6.3-11.6-32.5-64.3-98.9-108.7-175.7-109.9-110.9-1.7-203.3 89.2-203.3 199.9 0 62.8 28.9 118.8 74.2 155.5-31.8 14.7-61.1 35-86.5 60.4-54.8 54.7-85.8 126.9-87.8 204a8 8 0 008 8.2h56.1c4.3 0 7.9-3.4 8-7.7 1.9-58 25.4-112.3 66.7-153.5 29.4-29.4 65.4-49.8 104.7-59.7 3.9-1 6.5-4.7 6-8.7z"/></svg>
+            <span>账号分组</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="task-schedules" aria-controls="task-schedules">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span>定时任务</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="live-room" aria-controls="live-room">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z"/></svg>
+            <span>直播采集</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="reports" aria-controls="reports">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M880 912H144c-17.7 0-32-14.3-32-32V144c0-17.7 14.3-32 32-32h360c4.4 0 8 3.6 8 8v56c0 4.4-3.6 8-8 8H184v656h656V520c0-4.4 3.6-8 8-8h56c4.4 0 8 3.6 8 8v360c0 17.7-14.3 32-32 32zM770.87 199.13l-52.2-52.2a8.01 8.01 0 014.7-13.6l179.4-21c5.1-.6 9.5 3.7 8.9 8.9l-21 179.4c-.8 6.6-8.9 9.4-13.6 4.7l-52.4-52.4-256.2 256.2a8.03 8.03 0 01-11.3 0l-42.4-42.4a8.03 8.03 0 010-11.3l256.1-256.3z"/></svg>
+            <span>定时日报</span>
+          </button>
+          <button type="button" class="nav-tab nav-tab--util" data-view="diagnostics" aria-controls="diagnostics" title="全局设置与通知">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M924.8 625.7l-65.5-56c3.1-19 4.7-38.4 4.7-57.8s-1.6-38.8-4.7-57.8l65.5-56a32.03 32.03 0 009.3-35.2l-.9-2.6a443.74 443.74 0 00-79.7-137.9l-1.8-2.1a32.12 32.12 0 00-35.1-9.5l-81.3 28.9c-30-24.6-63.5-44-99.7-57.6l-15.7-85a32.05 32.05 0 00-25.8-25.7l-2.7-.5c-52.1-9.4-106.9-9.4-159 0l-2.7.5a32.05 32.05 0 00-25.8 25.7l-15.8 85.4a351.86 351.86 0 00-99 57.4l-81.9-29.1a32 32 0 00-35.1 9.5l-1.8 2.1a446.02 446.02 0 00-79.7 137.9l-.9 2.6c-4.5 12.5-.8 26.5 9.3 35.2l66.3 56.6c-3.1 18.8-4.6 38-4.6 57.1 0 19.2 1.5 38.4 4.6 57.1L99 625.5a32.03 32.03 0 00-9.3 35.2l.9 2.6c18.1 50.4 44.9 96.9 79.7 137.9l1.8 2.1a32.12 32.12 0 0035.1 9.5l81.9-29.1c29.8 24.5 63.1 43.9 99 57.4l15.8 85.4a32.05 32.05 0 0025.8 25.7l2.7.5a449.4 449.4 0 00159 0l2.7-.5a32.05 32.05 0 0025.8-25.7l15.7-85a350 350 0 0099.7-57.6l81.3 28.9a32 32 0 0035.1-9.5l1.8-2.1c34.8-41.1 61.6-87.5 79.7-137.9l.9-2.6c4.5-12.3.8-26.3-9.3-35zM788.3 465.9c2.5 15.1 3.8 30.6 3.8 46.1s-1.3 31-3.8 46.1l-6.6 40.1 74.7 63.9a370.03 370.03 0 01-42.6 73.6L721 702.8l-31.4 25.8c-23.9 19.6-50.5 35-79.3 45.8l-38.1 14.3-17.9 97a377.5 377.5 0 01-85 0l-17.9-97.2-37.8-14.5c-28.5-10.8-55-26.2-78.7-45.7l-31.4-25.9-93.4 33.2c-17-22.9-31.2-47.6-42.6-73.6l75.5-64.5-6.5-40c-2.4-14.9-3.7-30.3-3.7-45.5 0-15.3 1.2-30.6 3.7-45.5l6.5-40-75.5-64.5c11.3-26.1 25.6-50.7 42.6-73.6l93.4 33.2 31.4-25.9c23.7-19.5 50.2-34.9 78.7-45.7l37.9-14.3 17.9-97.2c28.1-3.2 56.8-3.2 85 0l17.9 97 38.1 14.3c28.7 10.8 55.4 26.2 79.3 45.8l31.4 25.8 92.8-32.9c17 22.9 31.2 47.6 42.6 73.6L781.8 426l6.5 39.9zM512 326c-97.2 0-176 78.8-176 176s78.8 176 176 176 176-78.8 176-176-78.8-176-176-176zm79.2 255.2A111.6 111.6 0 01512 614c-29.9 0-58-11.7-79.2-32.8A111.6 111.6 0 01400 502c0-29.9 11.7-58 32.8-79.2C454 401.6 482.1 390 512 390c29.9 0 58 11.6 79.2 32.8A111.6 111.6 0 01624 502c0 29.9-11.7 58-32.8 79.2z"/></svg>
+            <span>设置</span>
+          </button>
+          <button type="button" class="nav-tab nav-tab--util" data-view="storage" aria-controls="storage" title="本地键值存储">
+            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M908 640H804V488c0-4.4-3.6-8-8-8H548v-96h108c8.8 0 16-7.2 16-16V80c0-8.8-7.2-16-16-16H368c-8.8 0-16 7.2-16 16v288c0 8.8 7.2 16 16 16h108v96H228c-4.4 0-8 3.6-8 8v152H116c-8.8 0-16 7.2-16 16v288c0 8.8 7.2 16 16 16h288c8.8 0 16-7.2 16-16V656c0-8.8-7.2-16-16-16H292v-88h440v88H620c-8.8 0-16 7.2-16 16v288c0 8.8 7.2 16 16 16h288c8.8 0 16-7.2 16-16V656c0-8.8-7.2-16-16-16zm-564 76v168H176V716h168zm84-408V140h168v168H428zm420 576H680V716h168v168z"/></svg>
+            <span>本地数据</span>
+          </button>
+        </nav>
+
+        <div class="workspace-topbar__extra">
+          <div class="page-uptime" title="本次运行时间">
+            <span class="label">已运行:</span>
+            <span id="app-uptime" class="time">00:00:00</span>
+          </div>
+          <div class="account">
+            <span class="account-pill"><span class="account-dot" aria-hidden="true"></span><strong id="account-name"></strong></span>
+            <button id="logout" type="button" class="btn-sm">退出</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace-frame">
+        <!-- ==================== VIEW 1: 面板 (AccountWorkspace + Collect + ScheduledTasks) ==================== -->
+        <section id="task-board" class="view account-tab-content" aria-labelledby="task-board-title">
+          <!-- Top 28px Collect Toolbar (Collect.vue) -->
+          <div class="collect-toolbar">
+            <div class="collect-toolbar__status">
+              <span id="board-collect-dot" class="status-dot" aria-hidden="true"></span>
+              <strong>直播间采集</strong>
+              <span id="board-collect-state">未启动</span>
+            </div>
+            <div class="collect-toolbar__metrics">
+              <span id="board-collect-metrics">就绪 · 随直播任务自动协同采集</span>
+            </div>
+            <div class="collect-toolbar__actions">
+              <button id="board-open-collect" type="button" class="btn-sm">采集控制台</button>
+            </div>
+          </div>
+
+          <!-- Resizable 2-Column Account Workspace Layout -->
+          <div id="account-layout" class="account-layout">
+            <!-- Left Split Panel: Groups (top) + Scheduled Tasks Preview (bottom) -->
+            <aside id="group-panel" class="group-panel" aria-labelledby="task-account-heading">
+              <div class="group-panel__header">
+                <h3 id="task-account-heading" class="group-panel__title">窗口分组</h3>
+                <div class="group-panel__actions">
+                  <button id="refresh-task-accounts" type="button" class="btn-xs" aria-label="刷新工作台账号">刷新</button>
+                  <button id="manage-task-accounts" type="button" class="btn-xs">管理</button>
+                </div>
+              </div>
+
+              <div class="group-pane-body">
+                <div class="group-table__row group-table__head">
+                  <span>选</span>
+                  <span>分组与账号窗口</span>
+                  <span class="group-table__count-head"></span>
+                </div>
+                <div id="task-account-groups" class="group-table" role="group" aria-labelledby="task-account-heading"></div>
+                <p id="task-account-status" class="panel-inline-status muted" role="status"></p>
+                <div class="group-pane-footer">
+                  <button id="task-account-open" type="button" class="btn-xs" disabled>打开窗口</button>
+                  <button id="task-account-close" type="button" class="btn-xs" disabled>关闭窗口</button>
+                  <button id="task-account-wallet" type="button" class="btn-xs" disabled>查钱包</button>
+                  <button id="task-account-backpack" type="button" class="btn-xs" disabled>查背包</button>
+                  <button id="remove-task-windows" type="button" class="btn-xs danger" title="停止所选任务并从面板移除窗口" disabled>移除所选窗口</button>
+                </div>
+              </div>
+
+              <div id="group-height-splitter" class="group-height-splitter" role="separator" aria-orientation="horizontal" title="拖动调整高度，双击恢复默认"></div>
+
+              <div class="scheduled-tasks">
+                <div class="scheduled-tasks__header">
+                  <strong>定时任务</strong>
+                  <button id="board-open-schedules" type="button" class="btn-xs">管理计划</button>
+                </div>
+                <div id="panel-schedules-preview" class="scheduled-tasks__list">
+                  <div class="scheduled-tasks__empty">暂无定时任务</div>
+                </div>
+              </div>
+            </aside>
+
+            <div id="account-splitter" class="account-splitter" role="separator" aria-orientation="vertical" title="拖动调整宽度，双击恢复默认"></div>
+
+            <!-- Right Main Panel: Toolbars + Live Window Grid + Wallet/Test Drawer + Summary Strip -->
+            <div class="account-page">
+              <!-- Toolbar Row 1: Window Info + Room Assignment + Pin -->
+              <div class="account-toolbar">
+                <div class="account-toolbar__left">
+                  <h2 id="task-board-title" class="toolbar-label" tabindex="-1">任务工作台</h2>
+                  <span id="board-selected-meta" class="toolbar-chip">已勾选 0 个窗口</span>
+                  <button id="assign-room" type="button" class="btn-sm primary" disabled>分配直播间</button>
+                </div>
+                <div class="account-toolbar__right">
+                  <label class="window-pin-checkbox checkbox-row"><input id="window-pin" type="checkbox" disabled><span>软件置顶</span></label>
+                  <button id="board-open-settings" type="button" class="btn-xs">调度/设置</button>
+                </div>
+              </div>
+
+              <!-- Toolbar Row 2: Task Template Assignment + Run Controls -->
+              <form id="test-bag-start-form" class="task-template-toolbar">
+                <label for="test-bag-start-template" class="task-template-toolbar__title">分配任务</label>
+                <select id="test-bag-start-template" class="toolbar-select" required></select>
+                <button id="bind-window-template" type="button" class="btn-sm" disabled>绑定所选窗口</button>
+                <button id="manage-task-templates" type="button" class="btn-sm">管理模板</button>
+                <div class="task-run-actions">
+                  <button id="start-live-lottery" type="button" class="btn-sm primary" disabled>启动福袋</button>
+                  <button id="stop-selected-live-lottery" type="button" class="btn-sm danger" hidden disabled>停止所选窗口的任务</button>
+                  <button id="stop-live-lottery" type="button" class="btn-sm danger" hidden>停止福袋</button>
+                  <button id="start-test-bag" type="submit" class="btn-sm" disabled>启动测试</button>
+                </div>
+              </form>
+
+              <!-- Inline Live Status & Sync Bars -->
+              <div class="board-status-strip">
+                <p id="room-assignment-status" class="message status-banner" role="status" hidden></p>
+                <div class="live-status-row">
+                  <p id="live-lottery-status" class="live-status-text" role="status">选择账号窗口和任务模板。免费福袋任务会通过直播间的参与按钮发送评论。</p>
+                </div>
+                <form id="live-template-sync" class="inline-sync-bar" hidden>
+                  <label class="inline-field">同步所选窗口
+                    <select id="live-template-sync-target">
+                      <option value="main">主模板</option>
+                      <option value="rest">当前临时模板</option>
+                    </select>
+                  </label>
+                  <label class="inline-field">已保存的模板
+                    <select id="live-template-sync-choice" required></select>
+                  </label>
+                  <button id="live-template-sync-submit" type="submit" class="btn-sm primary" disabled>同步模板</button>
+                </form>
+                <p id="live-template-sync-status" class="message status-banner" role="status"></p>
+              </div>
+
+              <!-- Main AG-Grid-style Data Area -->
+              <div class="account-grid-panel">
+                <div class="account-grid-scroll">
+                  <table class="ag-table" aria-label="账号窗口任务状态表">
+                    <thead>
+                      <tr>
+                        <th class="col-seq">序号</th>
+                        <th>窗口名称</th>
+                        <th>分组名称</th>
+                        <th>绑定任务模板</th>
+                        <th>运行状态</th>
+                        <th>直播间</th>
+                        <th class="col-num">参与 / 中奖</th>
+                      </tr>
+                    </thead>
+                    <tbody id="account-grid-rows">
+                      <tr class="ag-empty-row"><td colspan="7">暂无账号窗口，请在左侧刷新或在「账号分组」中创建</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <!-- Live Batch Members Detail List (preserved contract) -->
+                <ul id="live-lottery-members" class="compact-feed-list" hidden></ul>
+
+                <div id="task-wallet-box" class="wallet-drawer" hidden>
+                  <div class="wallet-drawer__header">
+                    <strong>钱包与礼物背包查询结果</strong>
+                    <span id="task-backpack-value" class="wallet-drawer__value" hidden></span>
+                    <span id="task-backpack-stock" class="wallet-drawer__value" hidden></span>
+                  </div>
+                  <details id="task-backpack-summary" class="wallet-drawer__summary" hidden>
+                    <summary>按礼物汇总</summary>
+                    <ul id="task-backpack-gifts" class="wallet-card-grid" aria-label="礼物汇总"></ul>
+                  </details>
+                  <ul id="task-wallet-results" class="wallet-card-grid" aria-label="所选账号的钱包与礼物背包" hidden></ul>
+                </div>
+
+                <details class="test-bag-drawer">
+                  <summary class="test-bag-drawer__summary"><span class="test-bag-drawer__title">背包清理 · 仅探测直播间</span></summary>
+                  <form id="backpack-room-probe-form" class="config-body inline-form-grid">
+                    <label>抖音直播间地址<input id="backpack-room-probe-url" type="url" placeholder="https://live.douyin.com/123456" required></label>
+                    <label>同时探测窗口数<input id="backpack-room-probe-concurrency" type="number" min="1" max="20" value="3" required></label>
+                    <label class="check-row"><input id="backpack-room-probe-close" type="checkbox" checked>结束后关闭窗口</label>
+                    <div class="actions form-end-actions">
+                      <button id="start-backpack-room-probe" type="submit" class="btn-sm primary" disabled>开始探测</button>
+                      <button id="stop-backpack-room-probe" type="button" class="btn-sm" disabled>停止探测</button>
+                    </div>
+                  </form>
+                  <p id="backpack-room-probe-status" class="panel-inline-status muted" role="status"></p>
+                  <ul id="backpack-room-probe-results" class="wallet-card-grid" aria-label="所选窗口的直播间探测结果" hidden></ul>
+                </details>
+
+                <!-- Local Test Task Collapsible Panel -->
+                <details id="test-bag-drawer" class="test-bag-drawer">
+                  <summary class="test-bag-drawer__summary">
+                    <span class="test-bag-drawer__title" id="test-bag-title">本机福袋与红包测试任务</span>
+                    <span id="test-bag-status" class="test-bag-drawer__status" role="status" aria-atomic="true">从已保存的模板启动测试。直播间、参与回执和开奖结果均为本机测试数据。</span>
+                  </summary>
+                  <section id="test-bag" class="test-bag-body" aria-labelledby="test-bag-title">
+                    <div class="test-bag-controls">
+                      <button id="stop-test-bag" type="button" class="btn-sm danger" hidden>停止任务</button>
+                      <form id="test-bag-sync" class="inline-sync-bar" hidden>
+                        <label id="test-bag-sync-target-label" class="inline-field" hidden>同步目标
+                          <select id="test-bag-sync-target">
+                            <option value="main">主任务</option>
+                            <option value="rest">当前临时任务</option>
+                          </select>
+                        </label>
+                        <label for="test-bag-sync-template" class="inline-field">模板</label>
+                        <select id="test-bag-sync-template" required></select>
+                        <button id="sync-test-bag" type="submit" class="btn-sm primary">同步模板</button>
+                      </form>
+                    </div>
+                    <details id="test-bag-batch" class="sub-disclosure">
+                      <summary>批量同步模板</summary>
+                      <form id="test-bag-batch-form" class="stack compact-form">
+                        <label>模板 <select id="test-bag-batch-template" required></select></label>
+                        <fieldset class="stack">
+                          <legend>要同步的任务</legend>
+                          <div id="test-bag-batch-targets" class="stack"></div>
+                        </fieldset>
+                        <div class="actions">
+                          <button id="refresh-bag-batch" type="button" class="btn-sm">刷新任务</button>
+                          <button id="sync-bag-batch" type="submit" class="btn-sm primary">同步所选任务</button>
+                        </div>
+                      </form>
+                      <p id="test-bag-batch-status" class="muted" role="status" aria-atomic="true"></p>
+                    </details>
+                    <ul id="test-bag-results" class="records compact-records" aria-label="测试参与记录"></ul>
+                  </section>
+                </details>
+              </div>
+
+              <!-- Bottom Summary Strip (AccountWorkspace.vue .account-summary) -->
+              <div class="account-summary" aria-label="面板汇总">
+                <div class="account-summary__grid">
+                  <div class="account-summary__cell account-summary__cell--head">窗口数：<strong id="summary-windows">0</strong></div>
+                  <div class="account-summary__cell">已勾选：<strong id="summary-selected">0</strong></div>
+                  <div class="account-summary__cell">执行中：<strong id="summary-running">0</strong></div>
+                  <div class="account-summary__cell">直播参与：<strong id="summary-live-joined">0</strong></div>
+                  <div class="account-summary__cell">直播中奖：<strong id="summary-live-wins">0</strong></div>
+                  <div class="account-summary__cell">测试发现：<strong id="summary-test-found">0</strong></div>
+                  <div class="account-summary__cell">测试登记：<strong id="summary-test-joined">0</strong></div>
+                  <div class="account-summary__cell">测试中奖：<strong id="summary-test-wins">0</strong></div>
+                  <div class="account-summary__cell">采集：<strong id="summary-collect-state">未启动</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 2: 任务模板 (TaskTemplates.vue) ==================== -->
+        <section id="templates" class="view task-template-page" aria-labelledby="template-title" hidden>
+          <aside class="task-template-sidebar" aria-label="已保存的模板">
+            <div class="task-template-sidebar__header">
+              <div>
+                <h2 id="template-title" class="task-template-sidebar__title" tabindex="-1">任务模板</h2>
+                <div id="template-sidebar-count" class="task-template-sidebar__count">0 个模板</div>
+              </div>
+              <div class="task-template-sidebar__actions">
+                <button id="refresh-templates" type="button" class="btn-xs">刷新</button>
+                <button id="reset-template" type="button" class="btn-xs primary">新建</button>
+              </div>
+            </div>
+            <div class="task-template-list">
+              <ul id="template-list" class="template-cards" aria-label="已保存的模板"></ul>
+              <p id="template-empty" class="empty" hidden>没有已保存的模板。</p>
+            </div>
+            <details class="template-backups">
+              <summary>模板备份与迁移</summary>
+              <div class="actions" aria-label="模板备份">
+                <button id="import-templates" type="button" class="btn-xs">导入备份</button>
+                <button id="import-legacy-templates" type="button" class="btn-xs" aria-describedby="template-import-hint">迁移旧版</button>
+                <button id="export-templates" type="button" class="btn-xs">导出备份</button>
+              </div>
+              <p class="muted" id="template-import-hint">迁移前请退出旧版启航。每次最多导入 100 个模板、1 MiB。</p>
+            </details>
+          </aside>
+
+          <div class="task-template-editor">
+            <form id="template-form" class="template-form-shell">
+              <div class="task-template-editor__header">
+                <div class="template-editor-identity">
+                  <h3 id="template-editor-title" class="task-template-editor__name">新建模板</h3>
+                  <label class="inline-header-field" for="template-name">名称
+                    <input id="template-name" name="name" placeholder="例如：小包内置模板" required maxlength="120">
+                  </label>
+                  <label class="inline-header-field" for="template-kind">类型
+                    <select id="template-kind">
+                      <option value="lottery">福袋</option>
+                      <option value="redBag">红包</option>
+                      <option value="" disabled>其他类型（见 JSON）</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="task-template-editor__actions">
+                  <button id="preview-bag-plan" type="button" class="btn-sm" aria-controls="bag-plan-result">预览计划</button>
+                  <span class="task-template-editor__action-divider" aria-hidden="true"></span>
+                  <button type="submit" class="btn-sm primary">保存模板</button>
+                </div>
+              </div>
+
+              <div class="task-template-config-scroll">
+                <!-- Row 1: Filter Config + Participation Rules (2-column .config-grid) -->
+                <div class="config-grid">
+                  <!-- Card 1A: 筛选配置 (Lottery / RedBag + Room Selection) -->
+                  <div class="config-section">
+                    <div class="config-section__header">
+                      <div>
+                        <div class="config-section__title">活动与直播间筛选</div>
+                        <div class="config-section__eyebrow">设置范围、阈值与同房账号数</div>
+                      </div>
+                      <span class="config-section__badge">筛选</span>
+                    </div>
+
+                    <div id="template-room-account-limit-field" class="config-row">
+                      <label class="config-row__label" for="template-room-account-limit">同一直播间最多账号数</label>
+                      <input id="template-room-account-limit" class="config-number" type="number" min="1" max="20" step="1" value="1">
+                      <span class="config-row__unit">人</span>
+                    </div>
+                    <div id="template-room-selection-field" class="config-row">
+                      <label class="config-row__label" for="template-room-selection">分房方式</label>
+                      <select id="template-room-selection" class="config-select">
+                        <option value="1">默认匹配</option>
+                        <option value="2">随机分房</option>
+                      </select>
+                    </div>
+
+                    <!-- Lottery Fields -->
+                    <div id="template-lottery-fields">
+                      <div class="config-row">
+                        <label class="config-row__label" for="template-lottery-scope">福袋类型</label>
+                        <select id="template-lottery-scope" class="config-select">
+                          <option value="all">全部福袋</option>
+                          <option value="freeOnly">仅免费</option>
+                          <option value="fansClubOnly">仅粉丝团</option>
+                        </select>
+                      </div>
+                      <div class="config-row config-row--mix">
+                        <label class="config-row__label" for="template-lottery-strategy">交替方式</label>
+                        <select id="template-lottery-strategy" class="bag-mix-select">
+                          <option value="freeFirst">免费优先</option>
+                          <option value="paidFirst">付费优先</option>
+                          <option value="ratio">按比例</option>
+                          <option value="pattern">按序列</option>
+                        </select>
+                      </div>
+                      <div id="template-lottery-pattern-fields" class="config-row config-row--mix-note" hidden>
+                        <label class="config-row__label" for="template-lottery-pattern">自定义节奏</label>
+                        <input id="template-lottery-pattern" class="bag-mix-pattern-input" type="text" spellcheck="false" aria-describedby="template-lottery-pattern-help">
+                        <span class="config-row__hint" id="template-lottery-pattern-help">F=免费 P=付费</span>
+                      </div>
+
+                      <fieldset id="template-lottery-match" class="config-fieldset">
+                        <legend class="sr-only">福袋筛选</legend>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-lottery-remain-enabled" type="checkbox"><span>剩余时间范围</span></label>
+                          <input id="template-lottery-remain-min" class="config-number" type="number" step="any" aria-label="最短剩余时间（秒）">
+                          <span class="config-row__unit">至</span>
+                          <input id="template-lottery-remain-max" class="config-number" type="number" step="any" aria-label="最长剩余时间（秒）">
+                          <span class="config-row__unit">秒</span>
+                          <span class="config-row__hint">关闭时 40–600 秒</span>
+                        </div>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-lottery-online-enabled" type="checkbox"><span>在线人数少于</span></label>
+                          <input id="template-lottery-online-max" class="config-number config-number--wide" type="number" step="any" aria-label="最多在线人数">
+                          <span class="config-row__unit">人</span>
+                        </div>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-lottery-lucky-enabled" type="checkbox"><span>福袋包数不少于</span></label>
+                          <input id="template-lottery-lucky-min" class="config-number" type="number" step="any" aria-label="最少包数">
+                          <span class="config-row__unit">包</span>
+                        </div>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-lottery-hit-enabled" type="checkbox"><span>初筛概率大于</span></label>
+                          <input id="template-lottery-hit-min" class="config-number" type="number" step="any" aria-label="最低初筛概率（%）">
+                          <span class="config-row__unit">%</span>
+                        </div>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-lottery-second-inspect-enabled" type="checkbox"><span>二次概率筛选</span></label>
+                          <span class="config-row__inline-label">免费</span>
+                          <input id="template-lottery-second-inspect-free" class="config-number" type="number" step="any" aria-label="免费福袋最低概率（%）">
+                          <span class="config-row__unit">%</span>
+                          <span class="config-row__inline-label">付费</span>
+                          <input id="template-lottery-second-inspect-paid" class="config-number" type="number" step="any" aria-label="粉丝团福袋最低概率（%）">
+                          <span class="config-row__unit">%</span>
+                        </div>
+                      </fieldset>
+                    </div>
+
+                    <!-- Red Bag Fields -->
+                    <div id="template-red-fields" hidden>
+                      <div class="config-row">
+                        <label class="config-row__label" for="template-red-range">红包范围</label>
+                        <select id="template-red-range" class="config-select">
+                          <option value="diamond">钻石红包</option>
+                          <option value="gift">礼物红包</option>
+                          <option value="all">全部红包</option>
+                        </select>
+                      </div>
+                      <div class="config-row config-row--red-bag-range">
+                        <span class="config-row__label">红包类型</span>
+                        <fieldset id="template-red-subtypes" class="red-bag-subtype-grid"><legend class="sr-only">红包类型</legend></fieldset>
+                      </div>
+                      <fieldset id="template-red-average" class="config-fieldset">
+                        <legend class="sr-only">红包单份均值范围</legend>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-red-average-enabled" type="checkbox"><span>单份均值范围</span></label>
+                          <input id="template-red-average-min" class="config-number" type="number" step="any" placeholder="不限" aria-label="最小值（钻石）">
+                          <span class="config-row__unit">至</span>
+                          <input id="template-red-average-max" class="config-number" type="number" step="any" placeholder="不限" aria-label="最大值（钻石）">
+                          <span class="config-row__unit">钻</span>
+                        </div>
+                      </fieldset>
+                      <fieldset id="template-red-total" class="config-fieldset">
+                        <legend class="sr-only">红包总钻石/价值范围</legend>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-red-total-enabled" type="checkbox"><span>红包总价值范围</span></label>
+                          <input id="template-red-total-min" class="config-number" type="number" step="any" placeholder="不限" aria-label="最小值">
+                          <span class="config-row__unit">至</span>
+                          <input id="template-red-total-max" class="config-number" type="number" step="any" placeholder="不限" aria-label="最大值">
+                          <span class="config-row__unit">钻</span>
+                        </div>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-red-copies-enabled" type="checkbox"><span>红包包数不少于</span></label>
+                          <input id="template-red-copies-min" class="config-number" type="number" step="any" placeholder="不限" aria-label="红包包数不少于">
+                          <span class="config-row__unit">包</span>
+                        </div>
+                      </fieldset>
+                      <fieldset id="template-red-time" class="config-fieldset">
+                        <legend class="sr-only">红包剩余时间范围</legend>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-red-time-enabled" type="checkbox"><span>剩余时间范围</span></label>
+                          <input id="template-red-time-min" class="config-number" type="number" step="any" aria-label="最短剩余时间（秒）">
+                          <span class="config-row__unit">至</span>
+                          <input id="template-red-time-max" class="config-number" type="number" step="any" aria-label="最长剩余时间（秒）">
+                          <span class="config-row__unit">秒</span>
+                        </div>
+                        <div class="config-row">
+                          <label class="checkbox-row config-row__check"><input id="template-red-panel-time-enabled" type="checkbox"><span>只抢首包，剩余</span></label>
+                          <input id="template-red-panel-time-max" class="config-number" type="number" step="any" aria-label="面板剩余时间上限（秒）">
+                          <span class="config-row__unit">秒内</span>
+                        </div>
+                      </fieldset>
+                    </div>
+                  </div>
+
+                  <!-- Card 1B: 参与规则与消耗 -->
+                  <div class="config-section">
+                    <div class="config-section__header">
+                      <div>
+                        <div class="config-section__title">参与规则与消耗</div>
+                        <div class="config-section__eyebrow">钻石额度、卡秒参与与开奖停留</div>
+                      </div>
+                      <span class="config-section__badge">参与</span>
+                    </div>
+
+                    <fieldset id="template-lottery-spend" class="config-fieldset">
+                      <legend class="sr-only">福袋钻石消耗上限</legend>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-lottery-spend-total-enabled" type="checkbox"><span>限制单号总消耗上限</span></label>
+                        <input id="template-lottery-spend-total" class="config-number config-number--wide" type="number" step="any" aria-label="总钻石上限">
+                        <span class="config-row__unit">钻</span>
+                      </div>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-lottery-spend-cycle-enabled" type="checkbox"><span>限制每轮消耗上限</span></label>
+                        <input id="template-lottery-spend-cycle" class="config-number config-number--wide" type="number" step="any" aria-label="每轮钻石上限">
+                        <span class="config-row__unit">钻</span>
+                      </div>
+                    </fieldset>
+
+                    <fieldset id="template-activity-timing" class="config-fieldset">
+                      <legend class="sr-only">参与与开奖时机</legend>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-before-join-enabled" type="checkbox"><span>参与前等待</span></label>
+                        <input id="template-before-join-min" class="config-number" type="number" min="0" step="1" aria-label="最短等待（秒）">
+                        <span class="config-row__unit">至</span>
+                        <input id="template-before-join-max" class="config-number" type="number" min="0" step="1" aria-label="最长等待（秒）">
+                        <span class="config-row__unit">秒</span>
+                      </div>
+                      <div id="template-precise-join-fields" class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-precise-join-enabled" type="checkbox"><span>参与随机卡秒</span></label>
+                        <input id="template-precise-join-min" class="config-number" type="number" min="0" step="1" aria-label="最短剩余（秒）">
+                        <span class="config-row__unit">至</span>
+                        <input id="template-precise-join-max" class="config-number" type="number" min="0" step="1" aria-label="最长剩余（秒）">
+                        <span class="config-row__unit">秒</span>
+                      </div>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-after-draw-enabled" type="checkbox"><span>开奖后停留</span></label>
+                        <input id="template-after-draw-min" class="config-number" type="number" min="0" step="any" aria-label="开奖后最短等待（秒）">
+                        <span class="config-row__unit">至</span>
+                        <input id="template-after-draw-max" class="config-number" type="number" min="0" step="any" aria-label="开奖后最长等待（秒）">
+                        <span class="config-row__unit">秒</span>
+                      </div>
+                    </fieldset>
+                  </div>
+                </div>
+
+                <!-- Row 2: Account Total Limits + Single Round Limits (2-column .config-grid) -->
+                <div class="config-grid config-grid--spaced">
+                  <!-- Card 2A: 单账号总任务 -->
+                  <div class="config-section config-section--total">
+                    <div class="config-section__header">
+                      <div>
+                        <div class="config-section__title">单账号总任务</div>
+                        <div class="config-section__eyebrow">任一条件先达到即停止，不需同时满足</div>
+                      </div>
+                      <span class="config-section__badge">总计</span>
+                    </div>
+                    <fieldset id="template-account-limits" class="config-fieldset">
+                      <legend class="sr-only">账号总上限</legend>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-account-time-enabled" type="checkbox"><span>账号总运行</span></label>
+                        <input id="template-account-time" class="config-number config-number--wide" type="number" step="any" aria-label="运行时长（分钟）">
+                        <span class="config-row__unit">分钟</span>
+                      </div>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-account-count-enabled" type="checkbox"><span>账号总参与</span></label>
+                        <input id="template-account-count" class="config-number config-number--wide" type="number" step="any" aria-label="参与次数">
+                        <span class="config-row__unit">次</span>
+                      </div>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-account-wins-enabled" type="checkbox"><span>账号总中奖</span></label>
+                        <input id="template-account-wins" class="config-number config-number--wide" type="number" step="any" aria-label="中奖次数">
+                        <span class="config-row__unit">次</span>
+                      </div>
+                    </fieldset>
+                  </div>
+
+                  <!-- Card 2B: 单账号本轮 -->
+                  <div class="config-section config-section--round">
+                    <div class="config-section__header">
+                      <div>
+                        <div class="config-section__title">单账号本轮与休息</div>
+                        <div class="config-section__eyebrow">任一条件先达到即结束本轮并进入对应休息</div>
+                      </div>
+                      <span class="config-section__badge">每轮</span>
+                    </div>
+
+                    <div id="template-round-fields">
+                      <fieldset id="template-lottery-duration" class="config-fieldset">
+                        <legend class="sr-only">本轮运行时长</legend>
+                        <div class="config-row config-row--cycle">
+                          <label class="checkbox-row config-row__check"><input id="template-lottery-duration-enabled" type="checkbox"><span>本轮运行</span></label>
+                          <span id="template-round-duration-label" class="cycle-split__key">免费（分钟）</span>
+                          <input id="template-lottery-duration-free" class="config-number" type="number" step="any" aria-label="免费运行时长">
+                          <label id="template-round-duration-paid" class="inline-pair"><span class="cycle-split__key">付费</span><input id="template-lottery-duration-paid" class="config-number" type="number" step="any"></label>
+                        </div>
+                        <div class="config-row config-row--cycle-rest">
+                          <label class="checkbox-row config-row__check"><input id="template-duration-rest-enabled" type="checkbox"><span>本轮运行后休息</span></label>
+                          <input id="template-duration-rest" class="config-number" type="number" step="any" aria-label="休息时间（分钟）">
+                          <span class="config-row__unit">分钟</span>
+                        </div>
+                      </fieldset>
+
+                      <fieldset id="template-lottery-count" class="config-fieldset">
+                        <legend class="sr-only">本轮参与次数</legend>
+                        <div class="config-row config-row--cycle">
+                          <label class="checkbox-row config-row__check"><input id="template-lottery-count-enabled" type="checkbox"><span>本轮参与</span></label>
+                          <span id="template-round-count-label" class="cycle-split__key">免费次数</span>
+                          <input id="template-lottery-count-free" class="config-number" type="number" step="any" aria-label="免费次数">
+                          <label id="template-round-count-paid" class="inline-pair"><span class="cycle-split__key">付费</span><input id="template-lottery-count-paid" class="config-number" type="number" step="any"></label>
+                        </div>
+                        <div class="config-row config-row--cycle-rest">
+                          <label class="checkbox-row config-row__check"><input id="template-participation-rest-enabled" type="checkbox"><span>达到次数后休息</span></label>
+                          <input id="template-participation-rest" class="config-number" type="number" step="any" aria-label="休息时间（分钟）">
+                          <span class="config-row__unit">分钟</span>
+                        </div>
+                      </fieldset>
+                    </div>
+
+                    <fieldset id="template-outcome-filters" class="config-fieldset">
+                      <legend class="sr-only">轮次设置</legend>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-cycle-count-enabled" type="checkbox"><span>账号总循环</span></label>
+                        <input id="template-cycle-count" class="config-number config-number--wide" type="number" step="any" aria-label="循环执行轮数">
+                        <span class="config-row__unit">轮</span>
+                      </div>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-win-limit-enabled" type="checkbox"><span>本轮中奖</span></label>
+                        <input id="template-win-limit" class="config-number" type="number" step="any" aria-label="本轮中奖次数">
+                        <span class="config-row__unit">次</span>
+                        <label class="checkbox-row inline-check"><input id="template-win-rest-enabled" type="checkbox"><span>休息</span></label>
+                        <input id="template-win-rest" class="config-number" type="number" step="any" aria-label="中奖后休息分钟">
+                        <span class="config-row__unit">分</span>
+                      </div>
+                      <div class="config-row">
+                        <label class="checkbox-row config-row__check"><input id="template-no-win-limit-enabled" type="checkbox"><span>连续未中奖</span></label>
+                        <input id="template-no-win-limit" class="config-number" type="number" step="any" aria-label="本轮连续参与不中奖">
+                        <span class="config-row__unit">次</span>
+                        <label class="checkbox-row inline-check"><input id="template-no-win-rest-enabled" type="checkbox"><span>休息</span></label>
+                        <input id="template-no-win-rest" class="config-number" type="number" step="any" aria-label="未中奖后休息分钟">
+                        <span class="config-row__unit">分</span>
+                      </div>
+                      <div class="config-row config-row--rest">
+                        <label class="config-row__label" for="template-rest-type">休息方式</label>
+                        <select id="template-rest-type" class="config-select">
+                          <option value="2">休息</option>
+                          <option value="3">休息期间执行临时任务</option>
+                        </select>
+                        <label id="template-rest-choice" class="inline-pair" hidden>
+                          <span class="config-row__inline-label">临时模板</span>
+                          <select id="template-rest-template" class="rest-template-select"></select>
+                        </label>
+                      </div>
+                    </fieldset>
+                  </div>
+                </div>
+
+                <!-- Bag Plan Preview Result -->
+                <section id="bag-plan-result" class="bag-plan-result" aria-labelledby="bag-plan-title" hidden>
+                  <h4 id="bag-plan-title">福袋配置预览</h4>
+                  <dl id="bag-plan-values"></dl>
+                  <p class="muted">预览当前模板的范围、策略、槽位、时长和参与次数。模板保持原样，任务未启动。</p>
+                </section>
+
+                <!-- Advanced JSON & Offline Diagnostics -->
+                <div class="template-advanced-row">
+                  <details id="template-json" class="sub-disclosure">
+                    <summary>模板内容（JSON）</summary>
+                    <textarea id="template-payload" name="payload" aria-label="模板内容（JSON）" rows="6">{}</textarea>
+                  </details>
+                </div>
+              </div>
+            </form>
+
+            <details id="bag-round-diagnostics" class="template-diagnostics-bar">
+              <summary>福袋轮次诊断（离线）</summary>
+              <div class="template-diagnostics-body">
+                <p class="muted" id="bag-round-help">用上方模板的预算和下面的测试状态计算一次轮次。时长状态以毫秒计。</p>
+                <form id="bag-round-form" class="stack compact-form" aria-describedby="bag-round-help">
+                  <label for="bag-round-state">测试状态（JSON）</label>
+                  <textarea id="bag-round-state" rows="3" required>{"bagSlot":"free","cycleLotteryRunTime":500,"cycleLotteryParticipationCount":2}</textarea>
+                  <div class="actions"><button type="submit" class="btn-sm">计算测试轮次</button></div>
+                </form>
+                <section id="bag-round-result" aria-label="轮次诊断结果" hidden>
+                  <p id="bag-round-outcome"></p>
+                  <pre id="bag-round-output" class="bag-round-output"></pre>
+                </section>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 3: 统计 / 历史记录 (DataStatistics + WinningDetails) ==================== -->
+        <section id="history" class="view data-statistics-page" aria-labelledby="history-title" hidden>
+          <h2 id="history-title" class="sr-only">历史记录与统计</h2>
+          <!-- Top 38px Query Toolbar -->
+          <div class="query-toolbar">
+            <div class="mode-switch" role="group" aria-label="统计视图切换">
+              <button type="button" class="mode-pill is-active" data-history-mode="daily">数据日报</button>
+              <button type="button" class="mode-pill" data-history-mode="winning">中奖明细</button>
+              <button type="button" class="mode-pill" data-history-mode="gift">礼物明细</button>
+              <button type="button" class="mode-pill" data-history-mode="gift_batch">礼物批次</button>
+            </div>
+            <form id="history-filter" class="query-form">
+              <label class="query-item"><span class="query-item__label">类别</span>
+                <select id="history-kind">
+                  <option value="daily">日报</option>
+                  <option value="winning">中奖</option>
+                  <option value="gift">礼物明细</option>
+                  <option value="gift_batch">礼物批次</option>
+                </select>
+              </label>
+              <label class="query-item"><span class="query-item__label">分组</span>
+                <input id="history-group" class="group-input" maxlength="120" placeholder="全部分组">
+              </label>
+              <label class="query-item"><span class="query-item__label">日期</span>
+                <input type="date" id="history-from" min="1970-01-01" max="9998-12-31" aria-label="开始日期">
+                <span class="date-sep">至</span>
+                <input type="date" id="history-through" min="1970-01-01" max="9998-12-31" aria-label="结束日期">
+              </label>
+              <div class="query-actions">
+                <button type="submit" class="btn-sm primary">查询</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Secondary Detail Filters Disclosure -->
+          <details id="history-detail-filters" class="filter-strip-disclosure">
+            <summary>高级筛选（窗口 / 账号 / 关键词 · 北京时间筛选）</summary>
+            <div class="history-detail-fields">
+              <label data-history-kinds="daily winning gift">窗口名称<input id="history-window" name="windowName" maxlength="120"></label>
+              <label data-history-kinds="daily gift">账号编号<input id="history-account" name="accountCode" maxlength="120"></label>
+              <label data-history-kinds="daily">账号昵称<input id="history-nickname" name="accountNickName" maxlength="120"></label>
+              <label data-history-kinds="winning" hidden>旧库任务类型<input id="history-task-type" name="taskType" maxlength="120" placeholder="例如 lottery 或 redBag" disabled></label>
+              <label data-history-kinds="winning gift" hidden>关键词<input id="history-keyword" name="keyword" maxlength="120" placeholder="奖品、礼物或直播间" disabled></label>
+              <label data-history-kinds="gift" hidden>礼物名称<input id="history-gift-name" name="giftName" maxlength="120" disabled></label>
+              <label data-history-kinds="gift" hidden>房间关键词<input id="history-room-keyword" name="roomKeyword" maxlength="120" disabled></label>
+              <label data-history-kinds="gift" hidden>房间 ID<input id="history-room-id" name="roomId" maxlength="120" disabled></label>
+              <label data-history-kinds="gift" hidden>直播间编号<input id="history-web-rid" name="webRid" maxlength="120" disabled></label>
+            </div>
+          </details>
+
+          <!-- Summary KPI Panels (DataStatistics.vue .summary-panel) -->
+          <details id="daily-statistics" class="summary-panel" open hidden>
+            <summary class="panel-header">
+              <div><strong>汇总数据</strong><span id="daily-coverage"></span></div>
+              <button id="export-daily" type="button" class="btn-xs">导出汇总 CSV</button>
+            </summary>
+            <dl id="daily-metrics" class="summary-overview-dl"></dl>
+          </details>
+
+          <details id="winning-statistics" class="summary-panel" open hidden>
+            <summary class="panel-header">
+              <div><strong>中奖明细汇总</strong><span id="winning-coverage"></span></div>
+              <div class="panel-header__controls">
+                <label for="winning-dimension">维度</label>
+                <select id="winning-dimension">
+                  <option value="prize">奖品</option>
+                  <option value="task">旧库任务类别</option>
+                  <option value="day">中奖日期（北京时间）</option>
+                </select>
+              </div>
+            </summary>
+            <div class="summary-subtable">
+              <p id="winning-limit" class="muted panel-note"></p>
+              <div class="history-table">
+                <table aria-label="中奖明细汇总">
+                  <thead><tr><th scope="col">分组</th><th scope="col">记录数</th><th scope="col">有数量的记录</th><th scope="col">已记录数量</th></tr></thead>
+                  <tbody id="winning-buckets"></tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+
+          <details id="gift-statistics" class="summary-panel" open hidden>
+            <summary class="panel-header">
+              <div><strong>礼物明细汇总</strong><span id="gift-coverage"></span></div>
+              <div class="panel-header__controls">
+                <label for="gift-dimension">维度</label>
+                <select id="gift-dimension">
+                  <option value="day">发送日期（北京时间）</option>
+                  <option value="room">直播间</option>
+                  <option value="gift">礼物</option>
+                </select>
+              </div>
+            </summary>
+            <div class="summary-subtable">
+              <p id="gift-limit" class="muted panel-note"></p>
+              <div class="history-table">
+                <table aria-label="礼物明细汇总">
+                  <thead><tr><th scope="col">分组</th><th scope="col">记录数</th><th scope="col">已知单价记录数</th><th scope="col">钻石合计</th></tr></thead>
+                  <tbody id="gift-buckets"></tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+
+          <!-- Main Table Panel (DataStatistics.vue .table-panel) -->
+          <div class="table-panel">
+            <div class="panel-header">
+              <div>
+                <strong>账号与历史明细</strong>
+                <span id="history-summary" role="status">请选择条件点击查询</span>
+              </div>
+            </div>
+            <div class="table-content">
+              <div class="history-table" id="history-results" hidden>
+                <table aria-label="历史记录查询结果">
+                  <thead><tr><th scope="col">时间</th><th scope="col">分组</th><th scope="col">名称与详情</th><th scope="col">数量</th></tr></thead>
+                  <tbody id="history-rows"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="table-footer">
+              <div class="footer-summary">
+                <span>本地数据库历史记录 · 按北京时间筛选</span>
+              </div>
+              <div class="footer-pager" id="history-nav" hidden>
+                <button type="button" id="history-prev" class="btn-xs">上一页</button>
+                <span id="history-page" class="page-hint"></span>
+                <button type="button" id="history-next" class="btn-xs">下一页</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible Import & SQLite Migration Strip -->
+          <details class="import-drawer">
+            <summary>数据导入与旧版 SQLite 迁移</summary>
+            <div class="import-drawer__grid">
+              <form id="history-import" class="config-section">
+                <div class="config-section__header"><span class="config-section__title">导入本地 JSON 记录</span></div>
+                <div class="config-body stack">
+                  <p id="history-import-help" class="muted">选择 JSON 文件或粘贴数组。每批最多 1,000 条；重复记录会跳过。</p>
+                  <label for="history-file">JSON 文件（可选）<input type="file" id="history-file" accept=".json,application/json" aria-describedby="history-import-help"></label>
+                  <label for="history-value">记录（JSON 数组）<textarea id="history-value" rows="3" required placeholder='[{"kind":"daily","occurredAt":"2026-11-22T09:30:00+08:00","group":"本地组","item":"日报","quantity":1}]' aria-describedby="history-import-help"></textarea></label>
+                  <div class="actions"><button type="submit" class="btn-sm primary">导入记录</button></div>
+                </div>
+              </form>
+              <form id="sqlite-import" class="config-section">
+                <div class="config-section__header"><span class="config-section__title">迁移旧版 SQLite 历史库</span></div>
+                <div class="config-body stack">
+                  <p id="sqlite-import-help" class="muted">先退出旧版启航，再迁移本机历史；也可选择不依赖 WAL 的独立备份。单份上限 16 MiB、10,000 条。</p>
+                  <div class="actions">
+                    <button id="sqlite-import-backup" type="submit" class="btn-sm" aria-describedby="sqlite-import-help">选择备份并迁移</button>
+                    <button id="sqlite-import-default" type="submit" class="btn-sm primary" aria-describedby="sqlite-import-help">迁移本机旧历史</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </details>
+        </section>
+
+        <!-- ==================== VIEW 4: 账号分组 (2-Col Workspace) ==================== -->
+        <section id="browser-accounts" class="view task-template-page" aria-labelledby="browser-accounts-title" hidden>
+          <aside class="task-template-sidebar" aria-label="账号分组">
+            <div class="task-template-sidebar__header">
+              <h2 id="browser-accounts-title" class="task-template-sidebar__title" tabindex="-1">账号与分组</h2>
+              <button id="refresh-browser-groups" type="button" class="btn-xs">刷新</button>
+            </div>
+            <div class="sidebar-form-body stack">
+              <label for="browser-group-list">当前分组</label>
+              <select id="browser-group-list"></select>
+              <form id="browser-group-form" class="stack sidebar-subform">
+                <label for="browser-group-name">分组名称</label>
+                <input id="browser-group-name" maxlength="80" placeholder="输入分组名称" required>
+                <div class="actions">
+                  <button id="save-browser-group" type="submit" class="btn-sm primary">新建分组</button>
+                  <button id="new-browser-group" type="button" class="btn-sm" hidden>新建</button>
+                  <button id="remove-browser-group" class="btn-sm danger" type="button" hidden>移除</button>
+                </div>
+              </form>
+            </div>
+          </aside>
+
+          <div class="task-template-editor">
+            <div class="task-template-editor__header">
+              <div class="template-editor-identity">
+                <h3 class="task-template-editor__name">账号浏览器窗口</h3>
+                <span class="config-section__description">每个账号由 Playwright 启动独立 Chromium 窗口并保存会话</span>
+              </div>
+            </div>
+            <div class="task-template-config-scroll">
+              <p id="browser-window-empty" class="empty">先创建一个分组。</p>
+              <ul id="browser-window-list" class="records desktop-list" aria-label="当前分组的浏览器窗口"></ul>
+              <form id="browser-window-form" class="config-section config-section--inline" hidden>
+                <div class="config-section__header"><span class="config-section__title">添加 / 编辑窗口</span></div>
+                <div class="config-body inline-form-grid">
+                  <label>窗口名称<input id="browser-window-name" maxlength="80" placeholder="例如：1号窗口" required></label>
+                  <label>所属分组<select id="browser-window-group" required></select></label>
+                  <div class="actions form-end-actions">
+                    <button id="save-browser-window" type="submit" class="btn-sm primary">添加窗口</button>
+                    <button id="new-browser-window" type="button" class="btn-sm" hidden>取消编辑</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 5: 定时任务 (ScheduledTasks.vue) ==================== -->
+        <section id="task-schedules" class="view split-workspace" aria-labelledby="task-schedules-title" hidden>
+          <div class="table-panel">
+            <div class="panel-header">
+              <div>
+                <h3 id="task-schedules-title">定时任务</h3>
+                <span>按北京时间每天自动派发，直播计划需保持桌面打开并登录</span>
+              </div>
+              <div class="actions">
+                <button id="import-legacy-task-schedules" type="button" class="btn-xs">迁移旧版定时任务</button>
+                <button id="refresh-task-schedules" type="button" class="btn-xs">刷新</button>
+              </div>
+            </div>
+            <div class="table-content scroll-body">
+              <p id="task-schedules-empty" class="empty">暂无定时任务。</p>
+              <ul id="task-schedules-list" class="records schedule-cards" aria-label="定时任务列表"></ul>
+            </div>
+          </div>
+
+          <form id="task-schedule-form" class="config-section schedule-editor-panel">
+            <div class="config-section__header">
+              <h4 id="task-schedule-editor-title" class="config-section__title">新建定时任务</h4>
+              <button id="new-task-schedule" type="button" class="btn-xs">新建计划</button>
+            </div>
+            <div class="config-body stack">
+              <div class="two-col-fields">
+                <label>任务名称<input id="task-schedule-name" maxlength="60" placeholder="请输入任务名称" required></label>
+                <label>任务模板<select id="task-schedule-template" required></select></label>
+              </div>
+              <label>执行方式
+                <select id="task-schedule-execution">
+                  <option value="live">Playwright 直播间</option>
+                  <option value="test">本机测试活动</option>
+                </select>
+              </label>
+              <fieldset class="config-subbox stack" id="task-schedule-group-picker">
+                <legend>账号分组</legend>
+                <div id="task-schedule-browser-groups" class="checkbox-grid"></div>
+                <p id="task-schedule-no-groups" class="muted">请先在「账号分组」创建分组。</p>
+              </fieldset>
+              <label id="task-schedule-legacy-group" hidden>原计划分组（用逗号分隔）<input id="task-schedule-groups"></label>
+              <div class="schedule-form__times">
+                <label>开始时间<input id="task-schedule-start" type="time" value="09:00" required></label>
+                <label>结束时间<input id="task-schedule-end" type="time" value="11:00" required></label>
+              </div>
+              <label id="task-schedule-create-enabled" class="checkbox-row"><input id="task-schedule-enabled" type="checkbox" checked><span>创建后立即启用</span></label>
+              <p class="schedule-form__hint">保存后立即生效：按计划模板快照与北京时间时段自动启停。</p>
+              <div class="actions">
+                <button type="submit" class="btn-sm primary">保存计划</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- ==================== VIEW 6: 直播采集 (Collect.vue Full Page) ==================== -->
+        <section id="live-room" class="view collect-page" aria-labelledby="live-room-title" hidden>
+          <div class="collect-header">
+            <div>
+              <h2 id="live-room-title">直播间与活动采集</h2>
+              <div class="status-line">
+                <span id="collect-page-dot" class="status-dot" aria-hidden="true"></span>
+                <span id="lottery-collection-status" role="status">通过 Playwright Chromium 采集官方直播间福袋与红包候选，或手动打开直播间。</span>
+              </div>
+            </div>
+            <div class="action-buttons">
+              <button id="start-lottery-collection" type="button" class="btn-sm primary">开始采集</button>
+              <button id="stop-lottery-collection" type="button" class="btn-sm danger" disabled>停止采集</button>
+            </div>
+          </div>
+
+          <div class="metrics-band">
+            <div class="metric-item">
+              <span class="metric-icon neutral" aria-hidden="true">状</span>
+              <div><span>采集状态</span><strong id="collect-metric-status">未启动</strong></div>
+            </div>
+            <div class="metric-item">
+              <span class="metric-icon lottery" aria-hidden="true">检</span>
+              <div><span>已检查直播间</span><strong id="collect-metric-checked">0</strong></div>
+            </div>
+            <div class="metric-item">
+              <span class="metric-icon redbag" aria-hidden="true">报</span>
+              <div><span>已提交活动</span><strong id="collect-metric-submitted">0</strong></div>
+            </div>
+            <div class="metric-item">
+              <span class="metric-icon ck" aria-hidden="true">线</span>
+              <div><span>采集会话</span><strong id="collect-metric-session">待连接</strong></div>
+            </div>
+          </div>
+
+          <div class="config-layout">
+            <div class="config-section source-section">
+              <div class="section-heading"><h3>自动活动采集参数</h3></div>
+              <div class="field-block">
+                <label for="lottery-collection-source">采集会话</label>
+                <select id="lottery-collection-source" aria-describedby="lottery-collection-source-status">
+                  <option value="">独立采集窗口</option>
+                </select>
+                <p id="lottery-collection-source-status" class="muted" role="status"></p>
+              </div>
+              <div class="field-block">
+                <label for="lottery-collection-thread-count">采集线程数 <span>(1–5 路详情页并发)</span></label>
+                <input id="lottery-collection-thread-count" type="number" min="1" max="5" step="any" value="5">
+              </div>
+              <div class="field-block">
+                <label for="lottery-collection-scope">采集范围</label>
+                <select id="lottery-collection-scope">
+                  <option value="all">福袋与红包</option>
+                  <option value="lottery">仅福袋</option>
+                  <option value="redBag">仅红包</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="config-section">
+              <div class="section-heading"><h3>手动打开抖音直播间</h3></div>
+              <form id="live-room-form" class="stack" aria-describedby="live-room-help">
+                <div class="field-block">
+                  <label for="live-room-address">直播间编号或官方直链 <span>（可选）</span></label>
+                  <input id="live-room-address" type="text" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://live.douyin.com/直播间编号">
+                </div>
+                <p id="live-room-help" class="muted">留空打开抖音直播首页。只接受 live.douyin.com 的直链，不支持分享口令或短链接。</p>
+                <div class="actions">
+                  <button type="submit" class="btn-sm primary">在 Playwright 浏览器打开直播间</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 7: 定时日报 ==================== -->
+        <section id="reports" class="view split-workspace" aria-labelledby="reports-title" hidden>
+          <form id="report-schedule-form" class="config-section">
+            <div class="config-section__header">
+              <div>
+                <h2 id="reports-title" class="config-section__title">定时日报计划</h2>
+                <div class="config-section__eyebrow">汇总此前完整自然日，本地 Docker 服务运行时持续生成</div>
+              </div>
+            </div>
+            <div class="config-body stack">
+              <label class="checkbox-row"><input type="checkbox" id="report-enabled"><span>启用定时日报</span></label>
+              <div class="two-col-fields">
+                <label for="report-time">生成时间（北京时间）<input id="report-time" type="time" value="09:00" required></label>
+                <label for="report-days">统计天数<input id="report-days" type="number" min="1" max="31" value="1" required></label>
+              </div>
+              <label for="report-group">分组<input id="report-group" maxlength="120" placeholder="留空统计全部分组"></label>
+              <p id="report-next" class="muted" role="status"></p>
+              <div class="actions">
+                <button type="submit" class="btn-sm primary">保存计划</button>
+              </div>
+            </div>
+          </form>
+
+          <div class="table-panel">
+            <div class="panel-header">
+              <div><strong>最近生成的日报</strong></div>
+              <button id="refresh-reports" type="button" class="btn-xs">刷新</button>
+            </div>
+            <div class="table-content scroll-body">
+              <p id="reports-empty" class="empty" hidden>没有已生成的日报。</p>
+              <ul id="report-runs" class="records desktop-list" aria-label="日报快照"></ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 8: 全局设置与通知 (AccountSettings.vue) ==================== -->
+        <section id="diagnostics" class="view settings-page" aria-labelledby="diagnostics-title" hidden>
+          <div class="settings-header-bar">
+            <div>
+              <h2 id="diagnostics-title">全局设置与通知</h2>
+              <span class="muted">任务调度并发、异常处置、超时配置、直播性能优化与飞书通知</span>
+            </div>
+            <div class="actions">
+              <button id="read-diagnostics" type="button" class="btn-sm">读取全局设置</button>
+              <button id="read-notification-sounds" type="button" class="btn-sm">读取通知设置</button>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <!-- Left Column: Global Execution Rules & Diagnostics -->
+            <div class="settings-column stack">
+              <form id="task-runtime-form" class="config-section">
+                <div class="config-section__header">
+                  <h3 class="config-section__title">任务调度</h3>
+                  <span class="config-section__badge">并发</span>
+                </div>
+                <div class="config-body">
+                  <div class="global-settings-row">
+                    <label for="live-task-concurrency">同时运行窗口（1–200）</label>
+                    <div class="inline-actions">
+                      <input id="live-task-concurrency" class="config-number config-number--wide" type="number" min="1" max="200" step="any" value="20" required>
+                      <button id="save-task-runtime" type="submit" class="btn-sm primary">保存调度设置</button>
+                    </div>
+                  </div>
+                </div>
+              </form>
+
+              <form id="diagnostics-form" class="config-section">
+                <div class="config-section__header">
+                  <h3 class="config-section__title">全局规则 · 异常处理与超时</h3>
+                  <span class="config-section__badge">全局</span>
+                </div>
+                <div class="config-body">
+                  <div class="global-settings-rule">
+                    <div class="notification-section-heading"><strong>异常处理</strong></div>
+                    <div class="rule-field-grid">
+                      <label>出现滑块验证码后
+                        <select id="live-captcha-action">
+                          <option value="stop-close">停止任务并关闭窗口</option>
+                          <option value="stop">停止任务并保留窗口</option>
+                          <option value="ignore">跳过当前活动并继续分房</option>
+                        </select>
+                      </label>
+                      <label>窗口账号掉线后
+                        <select id="live-offline-action">
+                          <option value="stop-close">停止任务并关闭窗口</option>
+                          <option value="stop">停止任务并保留窗口</option>
+                          <option value="ignore">继续任务</option>
+                        </select>
+                      </label>
+                      <label>参与付费福袋余额不足时
+                        <select id="lottery-insufficient-balance-action">
+                          <option value="stop-close">停止任务并关闭窗口</option>
+                          <option value="stop">停止任务并保留窗口</option>
+                          <option value="ignore">更换直播间并继续任务</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="global-settings-rule timeout-settings-rule">
+                    <div class="notification-section-heading"><strong>超时配置</strong></div>
+                    <label for="lottery-find-timeout">查找福袋图标（秒）
+                      <input id="lottery-find-timeout" type="number" min="1" max="9007199254740991" step="1" placeholder="10">
+                    </label>
+                    <label for="red-bag-find-timeout">查找红包图标（秒）
+                      <input id="red-bag-find-timeout" type="number" min="1" max="9007199254740991" step="1" placeholder="10">
+                    </label>
+                  </div>
+
+                  <div class="global-settings-rule">
+                    <div class="notification-section-heading"><strong>通用与性能优化</strong></div>
+                    <div class="general-option">
+                      <label class="checkbox-row"><input id="auto-pause-live" type="checkbox"><span>暂停直播视频并收起礼物栏和评论区</span></label>
+                    </div>
+                    <div class="general-option">
+                      <label class="checkbox-row"><input id="close-browser-after-draw" type="checkbox"><span>开奖后关闭账号浏览器</span></label>
+                    </div>
+                  </div>
+
+                  <div class="global-settings-rule">
+                    <div class="notification-section-heading"><strong>账号窗口排列</strong></div>
+                    <label class="checkbox-row"><input id="window-auto-arrange" type="checkbox"><span>自动排列已打开的账号窗口</span></label>
+                    <div class="rule-field-grid">
+                      <label>起始 X（像素）<input id="arrange-start-x" type="number" min="0" max="10000" step="1"></label>
+                      <label>起始 Y（像素）<input id="arrange-start-y" type="number" min="0" max="10000" step="1"></label>
+                      <label>窗口宽度（像素）<input id="arrange-width" type="number" min="100" max="5000" step="1"></label>
+                      <label>窗口高度（像素）<input id="arrange-height" type="number" min="100" max="5000" step="1"></label>
+                      <label>每行列数<input id="arrange-columns" type="number" min="1" max="200" step="1"></label>
+                      <label>横向间距（像素）<input id="arrange-space-x" type="number" min="0" max="1000" step="1"></label>
+                      <label>纵向间距（像素）<input id="arrange-space-y" type="number" min="0" max="1000" step="1"></label>
+                      <label>窗口顺序<select id="arrange-order"><option value="asc">序号升序</option><option value="desc">序号降序</option></select></label>
+                    </div>
+                  </div>
+
+                  <details class="sub-disclosure">
+                    <summary>高级 JSON 配置</summary>
+                    <label for="diagnostics-value" class="sr-only">设置（JSON 对象）</label>
+                    <textarea id="diagnostics-value" rows="5" required>{}</textarea>
+                  </details>
+
+                  <div class="panel-actions">
+                    <button type="submit" class="btn-sm primary">保存设置</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <!-- Right Column: Notifications & Feishu -->
+            <div class="settings-column">
+              <form id="notification-sounds-form" class="config-section" aria-labelledby="notification-sounds-title">
+                <div class="config-section__header">
+                  <h3 id="notification-sounds-title" class="config-section__title">通知与音效设置</h3>
+                  <span class="config-section__badge">飞书 / 音效</span>
+                </div>
+                <div class="config-body">
+                  <div class="notification-channel">
+                    <div class="notification-section-heading">
+                      <strong>接收方式 · 飞书机器人 Webhook</strong>
+                      <button id="test-feishu-notification" type="button" class="btn-xs">发送测试消息</button>
+                    </div>
+                    <label class="webhook-field">
+                      <input id="feishu-notification-webhook" type="password" autocomplete="off" maxlength="512" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/xxx">
+                    </label>
+                  </div>
+
+                  <div class="notification-category">
+                    <div class="notification-section-heading"><strong>定时任务通知</strong></div>
+                    <div class="notification-option-grid">
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-schedule-start" type="checkbox"><span>定时任务启动通知</span></label>
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-schedule-end" type="checkbox"><span>定时任务结束通知</span></label>
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-schedule-stats" type="checkbox"><span>结束通知附带本次统计</span></label>
+                    </div>
+                  </div>
+
+                  <div class="notification-category">
+                    <div class="notification-section-heading"><strong>中奖通知与音效</strong></div>
+                    <div class="notification-option-grid">
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-lottery-win" type="checkbox"><span>福袋中奖通知</span></label>
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-redbag-win" type="checkbox"><span>红包中奖通知</span></label>
+                      <label class="checkbox-row notification-option"><input id="play-win-sound" type="checkbox"><span>中奖提示音</span></label>
+                    </div>
+                  </div>
+
+                  <div class="notification-category">
+                    <div class="notification-section-heading"><strong>异常通知与音效</strong></div>
+                    <div class="notification-option-grid">
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-captcha" type="checkbox"><span>验证码提醒</span></label>
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-offline" type="checkbox"><span>账号掉线提醒</span></label>
+                      <label class="checkbox-row notification-option"><input id="feishu-notify-insufficient-balance" type="checkbox"><span>钻石余额不足提醒</span></label>
+                      <label class="checkbox-row notification-option"><input id="play-error-sound" type="checkbox"><span>异常提示音</span></label>
+                    </div>
+                  </div>
+
+                  <div class="notification-category notification-category--wide">
+                    <div class="notification-section-heading"><strong>每日数据统计（飞书日报）</strong></div>
+                    <div class="daily-report-row">
+                      <label class="checkbox-row notification-option"><input id="feishu-daily-report" type="checkbox"><span>飞书日报</span></label>
+                      <label class="daily-report-control"><span>发送时间</span><input id="feishu-daily-time" type="time" value="20:00" required></label>
+                      <label class="daily-report-control"><span>日报范围</span>
+                        <select id="feishu-daily-range">
+                          <option value="today">今日</option>
+                          <option value="yesterday">昨日</option>
+                          <option value="last3Days">近 3 天</option>
+                          <option value="last7Days">近 7 天</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="panel-actions">
+                    <button type="submit" class="btn-sm primary">保存通知设置</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 9: 本地数据 (Developer KV Store) ==================== -->
+        <section id="storage" class="view settings-page" aria-labelledby="storage-title" hidden>
+          <div class="settings-header-bar">
+            <div>
+              <h2 id="storage-title">本地数据</h2>
+              <span class="muted">按键读取或存储 JSON 值。数据仅属于当前本地账号。</span>
+            </div>
+          </div>
+          <form id="storage-form" class="config-section storage-card">
+            <div class="config-section__header">
+              <span class="config-section__title">键值读写（PostgreSQL 本地存储）</span>
+              <span class="config-section__badge">JSON</span>
+            </div>
+            <div class="config-body stack">
+              <label for="store-key">键<input id="store-key" required maxlength="256" placeholder="输入存储键名"></label>
+              <label for="store-value">值（JSON）<textarea id="store-value" rows="8">null</textarea></label>
+              <div class="actions">
+                <button id="read-value" type="button" class="btn-sm">读取</button>
+                <button type="submit" class="btn-sm primary">保存</button>
+                <button id="delete-value" type="button" class="btn-sm danger">删除此键</button>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main>
+    </section>
+
+    <!-- ==================== PERSISTENT BOTTOM STATUSBAR (home.vue .app-statusbar) ==================== -->
+    <footer class="app-statusbar" aria-label="状态栏">
+      <div class="statusbar-info">
+        <div class="statusbar-item">
+          <span id="health" class="health" role="status" data-state="pending">正在检查本地服务</span>
+          <button id="check-health" type="button" class="statusbar-link" aria-label="重新检查本地服务">重试</button>
+        </div>
+      </div>
+      <div class="statusbar-message-area">
+        <span class="statusbar-ticker__label">状态</span>
+        <p id="workspace-message" class="statusbar-message message" role="status"></p>
+      </div>
+      <div class="statusbar-declaration">启航本地工作台 · PostgreSQL 单机运行</div>
+    </footer>
+  </div>
+</body>
+</html>

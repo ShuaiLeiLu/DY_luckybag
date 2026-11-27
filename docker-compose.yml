@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: qihang-postgres
+    environment:
+      POSTGRES_USER: qihang
+      POSTGRES_PASSWORD: qihang
+      POSTGRES_DB: qihang
+    volumes:
+      - qihang-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qihang -d qihang"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    image: qihang-replica-api:0.1.266
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: qihang-api
+    environment:
+      PORT: "8788"
+      DATABASE_URL: postgres://qihang:qihang@postgres:5432/qihang
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8788:8788"
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    healthcheck:
+      test: ["CMD", "/qihang-api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  qihang-postgres:

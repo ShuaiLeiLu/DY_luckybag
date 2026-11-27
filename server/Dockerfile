@@ -1,0 +1,13 @@
+FROM golang:1.23-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY *.go ./
+COPY red_bag_gift_prices.json builtin_task_templates.json legacy_task_template_defaults.json ./
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/qihang-api .
+
+FROM scratch
+USER 10001:10001
+COPY --from=build /out/qihang-api /qihang-api
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+EXPOSE 8788
+ENTRYPOINT ["/qihang-api"]
