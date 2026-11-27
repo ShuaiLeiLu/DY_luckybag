@@ -3384,7 +3384,7 @@ syncHistoryModePills();
       rowSplitter.setPointerCapture(event.pointerId);
       const rect = groupPanel.getBoundingClientRect();
       const onMove = e => {
-        const ratio = Math.max(28, Math.min(78, Math.round(((e.clientY - rect.top - 28) / Math.max(1, rect.height - 34)) * 100)));
+        const ratio = Math.max(28, Math.min(78, Math.round(((e.clientY - rect.top - 38) / Math.max(1, rect.height - 44)) * 100)));
         groupPanel.style.setProperty('--group-list-share', `${ratio}%`);
       };
       const onUp = () => {
