@@ -42,4 +42,11 @@ if ($BuildApi) {
     if ($LASTEXITCODE -ne 0) { throw 'API 镜像构建失败。' }
 }
 
+$layout = Join-Path $PSScriptRoot 'check-workspace-layout.ps1'
+$reverse = Join-Path (Split-Path -Parent $project) 'reverse-engineering'
+if ((Test-Path -LiteralPath $layout) -and (Test-Path -LiteralPath $reverse)) {
+    & $layout
+    if ($LASTEXITCODE -ne 0) { throw '工作区布局检查失败。' }
+}
+
 Write-Host '验证通过。'

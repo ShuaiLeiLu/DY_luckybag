@@ -31,6 +31,12 @@ Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使�
 
 `verify.ps1` 使用 Docker 中的 Go 工具链运行桌面端和 API 端的测试与静态检查，并在本机有 Node.js 时检查前端脚本语法。`-BuildApi` 额外构建 API 镜像。
 
+在本机整理后的工作区中，`verify.ps1` 还会运行 `check-workspace-layout.ps1`，确认只有一个 `main` 分支、一个 worktree，且顶层没有兼容链接或 `legacy/` 残留。独立运行：
+
+```powershell
+.\scripts\check-workspace-layout.ps1
+```
+
 `build/` 只保留 `.qa`、`windows-amd64`、受保护的日常运行版本和最近三个离线包。清理历史版本：
 
 ```powershell

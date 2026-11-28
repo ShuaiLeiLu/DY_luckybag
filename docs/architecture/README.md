@@ -29,6 +29,7 @@
 - 单个 Go 源文件不超过 800 行，防止新的单体文件继续增长。
 - 前端脚本和样式有行数预算；新增文件默认不超过 800 行，`workspace.js` 和 `workspace.css` 是仅有的临时例外。
 - API 端口、Compose 映射、Dockerfile EXPOSE 和默认数据库 DSN 必须一致。
+- 在本机整理后的工作区中，`verify.ps1` 还会检查单一 `main` 分支、单一 worktree 和顶层无兼容链接。
 
 运行：
 

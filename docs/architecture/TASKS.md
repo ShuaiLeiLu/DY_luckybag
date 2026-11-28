@@ -34,6 +34,7 @@
 | ARCH-021 | P2 | 将迁移 SQL 提为具名常量并加指纹测试 | `schema.go` 的 `schemaSQL`、`schema_test.go` | 完成 |
 | ARCH-022 | P2 | 锁定 API 端口和数据库 DSN 在桌面、Compose、Dockerfile、构建脚本中的一致性 | `configuration_test.go` 的 `TestServiceConfigurationContract` | 完成 |
 | ARCH-023 | P2 | 给前端脚本和样式设置文件行数预算，新增文件默认 800 行 | `architecture_test.go` 的 `TestFrontendFileBudget` | 完成 |
+| ARCH-024 | P2 | 将单一 main 分支、单一 worktree 和逆向资料独立目录变成可执行检查 | `scripts/check-workspace-layout.ps1` | 完成 |
 
 ## 3. 重复实现清单
 
