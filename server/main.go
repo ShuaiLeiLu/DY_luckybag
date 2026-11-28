@@ -832,10 +832,21 @@ func (s *server) templateDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) templateDuplicate(w http.ResponseWriter, r *http.Request) {
-	id, ok := readID(body(r)["id"])
+	values := body(r)
+	id, ok := readID(values["id"])
 	if !ok {
 		write(w, response{Code: 400, Message: "无效的模板编号"})
 		return
+	}
+	var name *string
+	if value := values["name"]; value != nil {
+		requested, valid := value.(string)
+		requested = strings.TrimSpace(requested)
+		if !valid || requested == "" || !historyText(requested, 120) {
+			write(w, response{Code: 400, Message: "请输入 1–120 字的模板名称"})
+			return
+		}
+		name = &requested
 	}
 	ctx, username := r.Context(), who(r)
 	tx, err := s.db.Begin(ctx)
@@ -853,7 +864,9 @@ func (s *server) templateDuplicate(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	copied, err := scanTemplate(tx.QueryRow(ctx, "insert into task_templates(username,name,payload) values($1,left($2,117)||'-副本',$3) returning "+templateColumns, username, source.Name, source.Payload), false)
+	copied, err := scanTemplate(tx.QueryRow(ctx, `insert into task_templates(username,name,payload)
+		values($1,coalesce($2::text,left($3,117)||'-副本'),$4) returning `+templateColumns,
+		username, name, source.Name, source.Payload), false)
 	if err != nil {
 		serverError(w, err)
 		return

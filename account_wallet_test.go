@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"testing"
@@ -30,7 +31,10 @@ func TestWalletBalanceWithOptionalBackpack(t *testing.T) {
 		{name: "backpack with original negative amount", body: `{"status_code":0,"data":{"diamond":-3}}`, backpack: true, want: "-3"},
 		{name: "standalone uses integer balance contract", body: `{"status_code":0,"data":{"diamond":2.75}}`, wantError: true},
 		{name: "standalone exact integer", body: `{"status_code":0,"data":{"diamond":9007199254740993}}`, want: "9007199254740993"},
-		{name: "backpack with invalid amount", body: `{"status_code":0,"data":{"diamond":"unknown"}}`, backpack: true, wantError: true},
+		{name: "backpack with original invalid amount fallback", body: `{"status_code":0,"data":{"diamond":"x"}}`, backpack: true, want: "0"},
+		{name: "backpack with original single balance in array", body: `{"status_code":0,"data":{"diamond":[81]}}`, backpack: true, want: "81"},
+		{name: "backpack with original boolean amount", body: `{"status_code":0,"data":{"diamond":true}}`, backpack: true, want: "1"},
+		{name: "standalone with invalid amount", body: `{"status_code":0,"data":{"diamond":"x"}}`, wantError: true},
 		{name: "backpack with missing status", body: `{"data":{}}`, backpack: true, wantError: true},
 		{name: "backpack without success", body: `{"status_code":10001,"data":{}}`, backpack: true, wantError: true},
 	} {
@@ -129,5 +133,33 @@ func TestDecodeBackpackGifts(t *testing.T) {
 		if _, err := decodeBackpackGifts([]byte(body), now); !errors.Is(err, errBackpackUnavailable) {
 			t.Errorf("accepted an invalid backpack response: %s", body)
 		}
+	}
+}
+
+func TestDecodeBackpackListFieldPrecedence(t *testing.T) {
+	row := func(id int) string { return fmt.Sprintf(`[{"prop_id":%d,"name":"礼物","count":1}]`, id) }
+	nestedPlural, nestedSingular, rootPlural, rootSingular := row(24), row(25), row(26), row(27)
+	for _, sample := range []struct {
+		name, fields, want string
+	}{
+		{"nested singular only", `"data":{"prop_list":` + nestedSingular + `}`, "25"},
+		{"root singular only", `"prop_list":` + rootSingular, ""},
+		{"all fields present", `"data":{"prop_lists":` + nestedPlural + `,"prop_list":` + nestedSingular + `},"prop_lists":` + rootPlural + `,"prop_list":` + rootSingular, "24"},
+		{"nested singular before root plural", `"data":{"prop_list":` + nestedSingular + `},"prop_lists":` + rootPlural, "25"},
+		{"root plural before root singular", `"prop_lists":` + rootPlural + `,"prop_list":` + rootSingular, "26"},
+		{"empty nested plural remains empty", `"data":{"prop_lists":[],"prop_list":` + nestedSingular + `},"prop_lists":` + rootPlural, ""},
+		{"non-array nested plural stops lookup", `"data":{"prop_lists":{"bad":true},"prop_list":` + nestedSingular + `},"prop_lists":` + rootPlural, ""},
+		{"non-array nested fields stop lookup", `"data":{"prop_lists":"bad","prop_list":{"bad":true}},"prop_lists":` + rootPlural, ""},
+		{"non-array root plural stops lookup", `"prop_lists":"bad","prop_list":` + rootSingular, ""},
+		{"null nested plural uses nested singular", `"data":{"prop_lists":null,"prop_list":` + nestedSingular + `},"prop_lists":` + rootPlural, "25"},
+		{"unrelated list fields", `"gift_list":` + rootSingular + `,"data":{"props":` + nestedSingular + `}`, ""},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			gifts, err := decodeBackpackGifts([]byte(`{"status_code":0,`+sample.fields+`}`), 1_800_000_000)
+			if err != nil || (sample.want == "" && len(gifts) != 0) ||
+				(sample.want != "" && (len(gifts) != 1 || gifts[0].Key != sample.want)) {
+				t.Fatalf("got %+v, %v; expected gift key %q", gifts, err, sample.want)
+			}
+		})
 	}
 }

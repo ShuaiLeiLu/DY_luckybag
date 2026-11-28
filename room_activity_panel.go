@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mxschmitt/playwright-go"
 )
@@ -36,18 +37,27 @@ func configureTaskVideoPlayback(page playwright.Page, destination string, pause 
 		const timerKey = '__qihangLocalPauseVideoTimer';
 		const playbackKey = '__qihangLocalPausedPlayback';
 		const playback = window[playbackKey] ?? new Map();
+		const restoreVideo = (video, original) => {
+			try {
+				video.play = original.play;
+				video.muted = original.muted;
+			} catch {}
+			playback.delete(video);
+		};
 		if (!pause) {
 			if (window[timerKey] !== undefined) clearInterval(window[timerKey]);
 			delete window[timerKey];
 			for (const [video, original] of playback) {
-				video.play = original.play;
-				video.muted = original.muted;
+				restoreVideo(video, original);
 			}
 			delete window[playbackKey];
 			return;
 		}
 		window[playbackKey] = playback;
 		const simplifyRoom = () => {
+			for (const [video, original] of playback) {
+				if (!document.contains(video)) restoreVideo(video, original);
+			}
 			for (const video of document.querySelectorAll('video')) {
 				try {
 					if (!playback.has(video)) {
@@ -213,13 +223,6 @@ func confirmedRoomPanel(frame playwright.Frame, panelSelector, markerSelector st
 	return nil
 }
 
-func lotteryActivityID(request playwright.Request) string {
-	if details := readBrowserLottery(request); details != nil {
-		return details.ID
-	}
-	return ""
-}
-
 func liveRoomResponseURL(request playwright.Request, frame playwright.Frame, started float64) *url.URL {
 	if request.Method() != "GET" || (request.ResourceType() != "xhr" && request.ResourceType() != "fetch") ||
 		request.Frame() != frame || request.Timing().StartTime < started || request.RedirectedFrom() != nil {
@@ -334,7 +337,8 @@ func decodeBrowserLottery(raw json.RawMessage) *browserLottery {
 			return nil
 		}
 	}
-	if id == "" || strings.TrimSpace(id) != id {
+	// Keep legacy string identifiers within the local intake's text limits.
+	if id == "" || strings.TrimSpace(id) != id || utf8.RuneCountInString(id) > 120 || strings.ContainsRune(id, 0) {
 		return nil
 	}
 	seconds, err := wire.DrawSeconds.Int64()
@@ -456,10 +460,7 @@ func openTaskActivityPanel(ctx context.Context, page playwright.Page, destinatio
 						return true
 					}
 					count, err := icon.Count()
-					remaining := min(250*time.Millisecond, time.Until(findDeadline))
-					return err == nil && count == 1 && remaining > 0 && icon.Click(playwright.LocatorClickOptions{
-						Trial: playwright.Bool(true), Timeout: playwright.Float(max(1, float64(remaining.Milliseconds()))),
-					}) == nil
+					return err == nil && count == 1 && locatorVisible(icon)
 				}); status != "visible" {
 					return status
 				}
@@ -555,12 +556,18 @@ func openRoomActivityPanelWithin(page playwright.Page, destination, kind string,
 			return result
 		}
 	}
+	return readOpenRoomActivityPanel(page, kind, expires)
+}
+
+func readOpenRoomActivityPanel(page playwright.Page, kind string, expires time.Time) (result roomActivityPanel) {
+	result.Kind, result.Status = kind, "unavailable"
 	remaining := time.Until(expires)
 	if remaining <= 0 {
 		result.Status = "expired"
 		return result
 	}
 	timeout := playwright.Float(max(1, min(remaining.Seconds()*1000, 1000)))
+	_, panelSelector := activityPanelSelectors(kind)
 	if kind == "redBag" {
 		content := page.FrameLocator(panelSelector).Locator(redBagContentSelector).First()
 		if err := content.WaitFor(playwright.LocatorWaitForOptions{
@@ -570,6 +577,7 @@ func openRoomActivityPanelWithin(page playwright.Page, destination, kind string,
 		}
 		return result
 	}
+	panel := page.Locator(panelSelector)
 	body, err := panel.InnerText(playwright.LocatorInnerTextOptions{Timeout: timeout})
 	if err == nil {
 		result.lotteryPanelStats = readLotteryPanelStats(body)

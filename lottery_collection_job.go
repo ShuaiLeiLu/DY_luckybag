@@ -59,7 +59,7 @@ type lotteryCollectionJob struct {
 	restartForTasks    bool
 	restartDirectories []string
 	accountSession     *liveAccountSession
-	sourceSessions     []*liveAccountSession
+	groupSources       []*collectionSource
 	startup            chan error
 }
 
@@ -77,6 +77,35 @@ type collectionRoomIDs struct {
 	entries     map[string]browserRoomEntry
 	conflicts   map[string]struct{}
 	rateLimited bool
+}
+
+type collectionRoomWork struct {
+	webRID    string
+	kinds     collectionKinds
+	feedEntry *browserRoomEntry
+}
+
+func (rooms collectionRoomIDs) workItems() []collectionRoomWork {
+	work := make([]collectionRoomWork, 0, len(rooms.Lottery)+len(rooms.RedBag))
+	indexes := make(map[string]int)
+	for _, group := range []struct {
+		rooms []string
+		kind  collectionKinds
+	}{{rooms.Lottery, collectLottery}, {rooms.RedBag, collectRedBag}} {
+		for _, webRID := range group.rooms {
+			if index, exists := indexes[webRID]; exists {
+				work[index].kinds |= group.kind
+				continue
+			}
+			item := collectionRoomWork{webRID: webRID, kinds: group.kind}
+			if entry, exists := rooms.entries[webRID]; exists {
+				item.feedEntry = &entry
+			}
+			indexes[webRID] = len(work)
+			work = append(work, item)
+		}
+	}
+	return work
 }
 
 func (rooms *collectionRoomIDs) rejectIdentity(id string) {
@@ -321,8 +350,8 @@ func (workspace *Workspace) lotteryCollectionStateLocked() lotteryCollectionStat
 		state = job.state
 		if state.Status == "running" {
 			state.AccountSession = job.accountSession.currentStatus()
-			for _, session := range job.sourceSessions {
-				if status := session.currentStatus(); status == "online" || state.AccountSession == "" {
+			for _, source := range job.groupSources {
+				if status := source.session.currentStatus(); status == "online" || state.AccountSession == "" {
 					state.AccountSession = status
 				}
 			}
@@ -395,44 +424,27 @@ func collectionResponse(state lotteryCollectionState) apiResponse {
 
 func (workspace *Workspace) runLotteryCollection(ctx context.Context, job *lotteryCollectionJob, directory, token string) {
 	defer job.cancel()
-	workerCount := int(math.Ceil(job.state.ThreadCount))
-	var listing playwright.Page
-	workers := make([]playwright.Page, 0, workerCount)
+	source := &collectionSource{}
 	check := workspace.browserSessionCheck(ctx, token)
 	err := workspace.browsers.openPage(directory, true, check, func(browser *managedBrowser, page playwright.Page) error {
-		listing = page
+		source.listing = page
 		browser.collectionPage = page
-		for range workerCount {
-			if err := check(); err != nil {
-				return err
-			}
-			worker, err := page.Context().NewPage()
-			if err != nil {
-				return err
-			}
-			workers = append(workers, worker)
-		}
 		return nil
 	})
 	closePages := sync.OnceFunc(func() {
-		for _, worker := range workers {
-			if !worker.IsClosed() {
-				_ = worker.Close()
-			}
-		}
-		if listing != nil && !listing.IsClosed() {
-			_ = listing.Close()
+		if source.listing != nil && !source.listing.IsClosed() {
+			_ = source.listing.Close()
 		}
 	})
 	reconnected := make(chan struct{}, 1)
 	if err == nil {
-		session := observeLiveAccountSession(listing, reconnected, nil)
+		session := observeLiveAccountSession(source.listing, reconnected, nil)
 		workspace.mu.Lock()
 		job.accountSession = session
 		workspace.mu.Unlock()
 	}
 	if err == nil {
-		err = workspace.scanLotteryRooms(ctx, token, listing, workers, closePages, reconnected, func(checked, submitted int) {
+		err = workspace.scanLotterySources(ctx, token, []*collectionSource{source}, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, submitted int) {
 			workspace.mu.Lock()
 			job.state.Checked += checked
 			job.state.Submitted += submitted
@@ -504,16 +516,12 @@ func confirmCollectionAccount(ctx context.Context, page playwright.Page, session
 	return nil
 }
 
-func (workspace *Workspace) scanLotteryRooms(ctx context.Context, token string, listing playwright.Page, pages []playwright.Page, closePages func(), reconnected <-chan struct{}, progress func(int, int)) error {
-	return workspace.scanLotterySources(ctx, token, []*collectionSource{{listing: listing}}, pages, 0, closePages, reconnected, progress)
-}
-
-func (workspace *Workspace) scanLotterySources(ctx context.Context, token string, sources []*collectionSource, fixedPages []playwright.Page, threads int, closePages func(), reconnected <-chan struct{}, progress func(int, int)) (scanErr error) {
+func (workspace *Workspace) scanLotterySources(ctx context.Context, token string, sources []*collectionSource, threads int, closePages func(), reconnected <-chan struct{}, progress func(int, int)) (scanErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stopClosing := context.AfterFunc(ctx, closePages)
 	defer stopClosing()
-	if len(sources) == 0 || (threads == 0 && len(fixedPages) == 0) {
+	if len(sources) == 0 || threads <= 0 {
 		return nil
 	}
 	var activeSources atomic.Int32
@@ -561,8 +569,6 @@ func (workspace *Workspace) scanLotterySources(ctx context.Context, token string
 		return true
 	}
 
-	workers, unbindWorkers := bindCollectionWorkers(fixedPages, cancel)
-	defer unbindWorkers()
 	check := workspace.browserSessionCheck(ctx, token)
 	for {
 		if err := check(); err != nil {
@@ -612,13 +618,7 @@ func (workspace *Workspace) scanLotterySources(ctx context.Context, token string
 			case err != nil:
 				return err
 			default:
-				var collectErr error
-				if threads == 0 {
-					collectErr = workspace.collectRoomBatch(ctx, token, workers, pending, submit, report)
-				} else {
-					collectErr = workspace.collectSourceRoomBatch(ctx, token, source, sources, threads, pending, submit, report)
-				}
-				if collectErr != nil {
+				if collectErr := workspace.collectSourceRoomBatch(ctx, token, source, sources, threads, pending, submit, report); collectErr != nil {
 					return collectErr
 				}
 			}
@@ -639,17 +639,13 @@ func (workspace *Workspace) scanLotterySources(ctx context.Context, token string
 	}
 }
 
-func bindCollectionWorkers(pages []playwright.Page, closeLast func()) ([]collectionWorker, func()) {
-	var available atomic.Int32
-	available.Store(int32(len(pages)))
+func bindCollectionWorkers(pages []playwright.Page) ([]collectionWorker, func()) {
 	workers := make([]collectionWorker, len(pages))
 	for index, page := range pages {
 		worker := &workers[index]
 		worker.page, worker.details = page, page.Context().Request()
 		worker.onExit = func(playwright.Page) {
-			if worker.unavailable.CompareAndSwap(false, true) && available.Add(-1) == 0 {
-				closeLast()
-			}
+			worker.unavailable.Store(true)
 		}
 		page.OnClose(worker.onExit)
 		page.OnCrash(worker.onExit)
@@ -667,11 +663,13 @@ func bindCollectionWorkers(pages []playwright.Page, closeLast func()) ([]collect
 }
 
 func (workspace *Workspace) collectSourceRoomBatch(ctx context.Context, token string, source *collectionSource, sources []*collectionSource, threads int, pending collectionRoomIDs, submit func(browserActivities) bool, progress func(int, int)) error {
-	if len(pending.Lottery)+len(pending.RedBag) == 0 {
+	work := pending.workItems()
+	workerCount := min(threads, len(work))
+	if workerCount <= 0 {
 		return ctx.Err()
 	}
 	var pages []playwright.Page
-	for range threads {
+	for range workerCount {
 		if ctx.Err() != nil || source.listing.IsClosed() {
 			break
 		}
@@ -694,7 +692,7 @@ func (workspace *Workspace) collectSourceRoomBatch(ctx context.Context, token st
 	defer closePages()
 	stopClosing := context.AfterFunc(ctx, closePages)
 	defer stopClosing()
-	workers, unbindWorkers := bindCollectionWorkers(pages, func() {})
+	workers, unbindWorkers := bindCollectionWorkers(pages)
 	defer unbindWorkers()
 	for index := range workers {
 		workers[index].lotteryDetails = func() playwright.APIRequestContext {
@@ -704,29 +702,13 @@ func (workspace *Workspace) collectSourceRoomBatch(ctx context.Context, token st
 			return nil
 		}
 	}
-	return workspace.collectRoomBatch(ctx, token, workers, pending, submit, progress)
+	return workspace.collectRoomBatch(ctx, token, workers, work, submit, progress)
 }
 
-func (workspace *Workspace) collectRoomBatch(ctx context.Context, token string, workers []collectionWorker, pending collectionRoomIDs, submit func(browserActivities) bool, progress func(int, int)) error {
-	ordered := make([]string, 0, len(pending.Lottery)+len(pending.RedBag))
-	wanted := make(map[string]collectionKinds)
-	for _, group := range []struct {
-		rooms []string
-		kind  collectionKinds
-	}{{pending.Lottery, collectLottery}, {pending.RedBag, collectRedBag}} {
-		for _, room := range group.rooms {
-			if wanted[room] == 0 {
-				ordered = append(ordered, room)
-			}
-			wanted[room] |= group.kind
-		}
-	}
-	if len(ordered) == 0 {
-		return ctx.Err()
-	}
-	queue := make(chan string, len(ordered))
-	for _, room := range ordered {
-		queue <- room
+func (workspace *Workspace) collectRoomBatch(ctx context.Context, token string, workers []collectionWorker, work []collectionRoomWork, submit func(browserActivities) bool, progress func(int, int)) error {
+	queue := make(chan collectionRoomWork, len(work))
+	for _, item := range work {
+		queue <- item
 	}
 	close(queue)
 
@@ -745,18 +727,14 @@ func (workspace *Workspace) collectRoomBatch(ctx context.Context, token string, 
 		}
 		running.Go(func() {
 			for !worker.unavailable.Load() && round.Err() == nil {
-				room, queued := <-queue
+				item, queued := <-queue
 				if !queued {
 					return
 				}
 				err := check()
 				collected := 0
 				if err == nil {
-					var feedEntry *browserRoomEntry
-					remaining := wanted[room]
-					if entry, ok := pending.entries[room]; ok {
-						feedEntry = &entry
-					}
+					room, remaining, feedEntry := item.webRID, item.kinds, item.feedEntry
 					if feedEntry != nil && worker.details != nil && detailRequests.Err() == nil {
 						activities, rejected, denial := readCollectionRoomDetails(detailRequests, worker.details, room, *feedEntry, remaining, worker.lotteryDetails)
 						remaining &^= rejected
@@ -1138,7 +1116,7 @@ func collectBrowserRoom(ctx context.Context, page playwright.Page, destination s
 	}
 	observed := observeBrowserCollection(page, destination)
 	defer observed.stop()
-	if err := navigatePlaywrightPage(page, destination, playwright.PageGotoOptions{
+	if err := loadPlaywrightPage(page, destination, playwright.PageGotoOptions{
 		WaitUntil: playwright.WaitUntilStateCommit,
 		Timeout:   playwright.Float(max(1, float64(navigationTimeout.Milliseconds()))),
 	}); err != nil {

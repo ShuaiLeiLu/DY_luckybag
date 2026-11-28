@@ -75,8 +75,12 @@ func readWalletBalance(request playwright.APIRequestContext, endpoint string, in
 	if !includeBackpack {
 		return "", errWalletUnavailable
 	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return "0", nil
+	if string(raw) == "true" {
+		return "1", nil
+	}
+	var amounts []json.RawMessage
+	if json.Unmarshal(raw, &amounts) == nil && len(amounts) == 1 {
+		raw = amounts[0]
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
@@ -84,10 +88,10 @@ func readWalletBalance(request playwright.APIRequestContext, endpoint string, in
 	}
 	var number json.Number
 	if json.Unmarshal(raw, &number) != nil {
-		return "", errWalletUnavailable
+		return "0", nil
 	}
 	if value, err := number.Float64(); err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return "", errWalletUnavailable
+		return "0", nil
 	}
 	return number.String(), nil
 }
@@ -118,13 +122,17 @@ func decodeBackpackGifts(body []byte, now int64) ([]accountBackpackGift, error) 
 		StatusCode *int            `json:"status_code"`
 		Props      json.RawMessage `json:"prop_lists"`
 		Data       struct {
-			Props json.RawMessage `json:"prop_lists"`
+			Props    json.RawMessage `json:"prop_lists"`
+			PropList json.RawMessage `json:"prop_list"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &reply) != nil || reply.StatusCode == nil || *reply.StatusCode != 0 {
 		return nil, errBackpackUnavailable
 	}
 	props := reply.Data.Props
+	if len(props) == 0 || string(props) == "null" {
+		props = reply.Data.PropList
+	}
 	if len(props) == 0 || string(props) == "null" {
 		props = reply.Props
 	}

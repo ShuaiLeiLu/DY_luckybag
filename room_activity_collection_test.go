@@ -6,11 +6,89 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mxschmitt/playwright-go"
 )
+
+func TestCollectionReleasesBrowserPagesAfterBatch(t *testing.T) {
+	chromium := launchIsolatedChromium(t)
+	isolated, err := chromium.NewContext(playwright.BrowserNewContextOptions{ServiceWorkers: playwright.ServiceWorkerPolicyBlock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = isolated.Close() })
+	account, err := isolated.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing, err := isolated.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const webRID, roomID = "12345", "100000000012345"
+	const lotteryID, redBagID = "100000000000000001", "100000000000000002"
+	const tags = `{"tags":["first","second","13份"]}`
+	end := time.Now().Add(2 * time.Minute).Unix()
+	base := strings.TrimSuffix(liveHome, "/")
+	entryURL := base + roomEntryPath + "?web_rid=" + webRID
+	lotteryURL := base + lotteryDetailsPath + "?room_id=" + roomID
+	redBagURL := base + redBagDetailsPath + "?room_id=" + roomID
+	var pageCount atomic.Int32
+	if err := isolated.Route("**/*", func(route playwright.Route) {
+		contentType := "application/json"
+		var body string
+		switch route.Request().URL() {
+		case liveHome + webRID:
+			pageCount.Store(int32(len(isolated.Pages())))
+			contentType = "text/html"
+			body = fmt.Sprintf(`<script>fetch(%q).then(r=>r.json()).then(()=>Promise.all([fetch(%q), fetch(%q)]))</script>`, entryURL, lotteryURL, redBagURL)
+		case entryURL:
+			body = fmt.Sprintf(`{"status_code":0,"data":{"data":[{"id_str":%q,"user_count":20}]}}`, roomID)
+		case lotteryURL:
+			body = fmt.Sprintf(`{"status_code":0,"data":{"lottery_info":{"lottery_id_str":%q,"draw_time":%d,"lucky_count":2,"conditions":[{"type":3}]}}}`, lotteryID, end)
+		case redBagURL:
+			body = fmt.Sprintf(`{"status_code":0,"data":[{"box_id_str":%q,"send_time":%d,"delay_time":120,"title":"钻石红包","diamond_count":98,"business_type":2,"biz_extra":%q}]}`, redBagID, (end-120)*1000, tags)
+		default:
+			_ = route.Abort()
+			return
+		}
+		_ = route.Fulfill(playwright.RouteFulfillOptions{ContentType: playwright.String(contentType), Body: body})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	workspace := newWorkspace()
+	workspace.token = "collection-fixture"
+	source := &collectionSource{listing: listing}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	var activities browserActivities
+	var checked int
+	err = workspace.collectSourceRoomBatch(ctx, workspace.token, source, []*collectionSource{source}, defaultCollectionThreads,
+		collectionRoomIDs{Lottery: []string{webRID}, RedBag: []string{webRID}},
+		func(result browserActivities) bool {
+			activities.Lotteries = append(activities.Lotteries, result.Lotteries...)
+			activities.RedBags = append(activities.RedBags, result.RedBags...)
+			return true
+		},
+		func(count, _ int) { checked += count },
+	)
+	if err != nil || checked != 1 || len(activities.Lotteries) != 1 || len(activities.RedBags) != 1 {
+		t.Fatalf("collection result = %+v, checked = %d, err = %v", activities, checked, err)
+	}
+	if got := activities.Lotteries[0]; got.LotteryID != lotteryID || got.WebRID != webRID || got.RoomID != roomID || got.EndTime != end {
+		t.Fatalf("lottery identity = %+v", got)
+	}
+	if got := activities.RedBags[0]; got.RedBagID != redBagID || got.WebRID != webRID || got.RoomID != roomID || got.EndTime != end {
+		t.Fatalf("red bag identity = %+v", got)
+	}
+	if pageCount.Load() != 3 || len(isolated.Pages()) != 2 || listing.IsClosed() || account.IsClosed() {
+		t.Fatalf("pages during collection = %d, after = %d; account/listing must remain open", pageCount.Load(), len(isolated.Pages()))
+	}
+}
 
 type collectionDetailTestClient struct {
 	playwright.APIRequestContext
@@ -113,6 +191,14 @@ func TestCollectionDetailsUsesOriginalFeedRoomIdentity(t *testing.T) {
 	got := activities.RedBags[0]
 	if got.WebRID != packet.WebRID || got.RoomID != packet.RoomID || got.RedBagID != packet.RedBagID || got.EndTime != packet.EndTime {
 		t.Fatalf("red bag identity changed after lottery rejection: %+v", got)
+	}
+
+	lottery = fmt.Sprintf(`{"status_code":0,"data":{"lottery_info":{"lottery_id_str":"9100\u0000111222233344445","draw_time":%d,"lucky_count":3,"conditions":[{"type":3}]}}}`, draw)
+	paths = nil
+	activities, rejected, denial = readCollectionRoomDetails(context.Background(), client, web, entry, collectLottery|collectRedBag)
+	if denial != 0 || rejected != 0 || !slices.Equal(paths, []string{lotteryDetailsPath, redBagDetailsPath}) ||
+		len(activities.Lotteries) != 0 || len(activities.RedBags) != 1 || activities.RedBags[0].RedBagID != packet.RedBagID {
+		t.Fatalf("invalid lottery identifier must not block the valid packet: %+v, rejected kinds %d, denial %d, paths %v", activities, rejected, denial, paths)
 	}
 }
 

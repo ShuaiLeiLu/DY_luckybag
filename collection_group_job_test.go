@@ -94,7 +94,7 @@ func TestScheduledCollectionRetainsCurrentSourceAndQueuesReplacement(t *testing.
 	workspace.token, workspace.userID = "scheduled-fixture", 12
 	current := &lotteryCollectionJob{state: lotteryCollectionState{Status: "running"}}
 	workspace.collection = current
-	planSources := []string{"verified-plan-profile"}
+	planSources := []string{"verified-plan-profile", "shared-profile"}
 	workspace.startScheduledCollectionLocked(planSources)
 	if workspace.collection != current || current.restartForTasks {
 		t.Fatal("a scheduled plan replaced the existing collector")
@@ -104,8 +104,52 @@ func TestScheduledCollectionRetainsCurrentSourceAndQueuesReplacement(t *testing.
 	if workspace.collection != current || !current.restartForTasks || !slices.Equal(current.restartDirectories, planSources) {
 		t.Fatal("the old collector did not retain the new plan's sources for its replacement")
 	}
+	workspace.startScheduledCollectionLocked([]string{"another-plan-profile", "shared-profile"})
+	if want := []string{"verified-plan-profile", "shared-profile", "another-plan-profile"}; !slices.Equal(current.restartDirectories, want) {
+		t.Fatalf("pending collection sources = %v, want %v", current.restartDirectories, want)
+	}
 	workspace.stopTaskLotteryCollectionLocked()
 	if current.restartForTasks || len(current.restartDirectories) != 0 {
 		t.Fatal("stopping tasks kept an obsolete plan's pending collector source")
+	}
+}
+
+func TestScheduledCollectionReplacesUnavailableGroupSources(t *testing.T) {
+	online := &collectionSource{listing: collectionTestListing{}, session: &liveAccountSession{status: "online"}}
+	offline := &collectionSource{listing: collectionTestListing{}, session: &liveAccountSession{status: "offline"}}
+	closed := &collectionSource{listing: collectionTestListing{closed: true}, session: &liveAccountSession{status: "online"}}
+	crashed := &collectionSource{listing: collectionTestListing{}, session: &liveAccountSession{status: "online"}}
+	crashed.unavailable.Store(true)
+	for _, test := range []struct {
+		name    string
+		sources []*collectionSource
+		replace bool
+	}{
+		{"one source still online", []*collectionSource{offline, online}, false},
+		{"sources offline or closed", []*collectionSource{offline, closed, crashed}, true},
+		{"initial preparation not finished", nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			workspace := newWorkspace()
+			workspace.token, workspace.userID = "scheduled-fixture", 12
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			current := &lotteryCollectionJob{
+				state:        lotteryCollectionState{Status: "running", Automatic: true},
+				groupSources: test.sources,
+				cancel:       cancel,
+			}
+			workspace.collection = current
+			planSources := []string{"new-plan-profile"}
+			workspace.startScheduledCollectionLocked(planSources)
+			if test.replace {
+				if workspace.collection != current || ctx.Err() == nil || current.state.Status != "stopping" ||
+					!current.restartForTasks || !slices.Equal(current.restartDirectories, planSources) {
+					t.Fatal("an unavailable collection must stop and prepare the new plan's sources after cleanup")
+				}
+			} else if workspace.collection != current || ctx.Err() != nil || current.state.Status != "running" || current.restartForTasks {
+				t.Fatal("a collector with a usable or still preparing source must remain active")
+			}
+		})
 	}
 }

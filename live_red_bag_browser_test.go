@@ -16,8 +16,12 @@ type redBagOpenFixture struct {
 	open         bool
 }
 
-func (*redBagOpenFixture) URL() string    { return liveHome + "12345" }
-func (*redBagOpenFixture) IsClosed() bool { return false }
+func (*redBagOpenFixture) URL() string         { return liveHome + "12345" }
+func (*redBagOpenFixture) IsClosed() bool      { return false }
+func (*redBagOpenFixture) BringToFront() error { return nil }
+func (*redBagOpenFixture) Goto(string, ...playwright.PageGotoOptions) (playwright.Response, error) {
+	return nil, nil
+}
 
 func (p *redBagOpenFixture) FrameLocator(string) playwright.FrameLocator {
 	return redBagOpenFrame{fixture: p}
@@ -54,14 +58,20 @@ func (c redBagOpenControl) Count() (int, error) {
 }
 
 func (c redBagOpenControl) IsVisible(...playwright.LocatorIsVisibleOptions) (bool, error) {
-	return c.fixture.open, nil
+	return c.selector == redBagIconSelector || c.fixture.open, nil
+}
+
+func (c redBagOpenControl) First() playwright.Locator { return c }
+
+func (c redBagOpenControl) WaitFor(...playwright.LocatorWaitForOptions) error {
+	if c.fixture.open {
+		return nil
+	}
+	return errors.New("fixture panel is closed")
 }
 
 func (c redBagOpenControl) Click(opts ...playwright.LocatorClickOptions) error {
 	options := opts[0]
-	if options.Trial != nil && *options.Trial {
-		return nil
-	}
 	c.fixture.clickTimeout = *options.Timeout
 	if options.Delay != nil {
 		c.fixture.clickDelay = *options.Delay
@@ -93,6 +103,20 @@ func TestActivityOpenUsesConfiguredClickBudget(t *testing.T) {
 				t.Fatalf("opening status = %q, timeout = %v ms, delay = %v ms; want %q with %v–%v ms and %v ms", got, page.clickTimeout, page.clickDelay, test.status, test.minMS, test.maxMS, test.delay)
 			}
 		})
+	}
+}
+
+func TestAssignedRedBagUsesConfiguredPanelTimeout(t *testing.T) {
+	page := &redBagOpenFixture{}
+	browser := managedBrowser{taskPage: page}
+	assignment := taskRoomAssignment{
+		Room:                      &taskRoom{WebRID: "12345", RedBagID: "123456789"},
+		LotteryFindTimeoutSeconds: 10,
+		RedBagFindTimeoutSeconds:  19,
+	}
+	panel, err := browser.navigateTaskRoom(context.Background(), assignment, time.Now().Add(time.Minute), true)
+	if err != nil || panel.Kind != "redBag" || panel.Status != "activityUnconfirmed" || page.clickTimeout < 18500 || page.clickTimeout > 19000 {
+		t.Fatalf("manual assignment panel = %+v, err = %v, click timeout = %v ms", panel, err, page.clickTimeout)
 	}
 }
 
