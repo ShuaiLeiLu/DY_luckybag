@@ -30,6 +30,7 @@
 | ARCH-017 | P2 | 增加前端加载冒烟测试，捕获脚本顺序和顶层运行错误 | `backend/desktop/frontend_smoke_test.go` | 完成 |
 | ARCH-018 | P2 | 拆分 `task_schedules.go` 的 HTTP 解析/校验与调度运行时 | 416/332 行 + `task_schedules_http.go` | 完成 |
 | ARCH-019 | P2 | 提取设计令牌为单一权威样式文件 | `frontend/web/workspace-tokens.css` | 完成 |
+| ARCH-020 | P2 | 增加前端 `Workspace.*` 调用与桌面方法绑定契约测试 | `architecture_test.go` 的 `TestWorkspaceBindingContract` | 完成 |
 
 ## 3. 重复实现清单
 

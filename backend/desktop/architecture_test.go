@@ -153,6 +153,21 @@ func TestWorkspaceRouteContract(t *testing.T) {
 	}
 }
 
+func TestWorkspaceBindingContract(t *testing.T) {
+	root := architectureRoot(t)
+	frontend := readFile(t, filepath.Join(root, "frontend", "web", "workspace.js"))
+	matches := regexp.MustCompile(`window\.mygo\.call\(\s*['"]Workspace\.([A-Za-z0-9_]+)['"]`).FindAllStringSubmatch(frontend, -1)
+	if len(matches) == 0 {
+		t.Fatal("workspace.js has no Workspace bindings")
+	}
+	methods := workspaceMethods(t, filepath.Join(root, "backend", "desktop"))
+	for _, match := range matches {
+		if !methods[match[1]] {
+			t.Errorf("frontend calls Workspace.%s but no such method exists", match[1])
+		}
+	}
+}
+
 func TestFrontendAssetsEmbedded(t *testing.T) {
 	root := architectureRoot(t)
 	source := readFile(t, filepath.Join(root, "frontend", "embed.go"))
@@ -318,6 +333,34 @@ func TestGoFileLineBudget(t *testing.T) {
 			}
 		}
 	}
+}
+
+func workspaceMethods(t *testing.T, directory string) map[string]bool {
+	t.Helper()
+	methods := make(map[string]bool)
+	for _, filename := range goFiles(t, directory) {
+		if strings.HasSuffix(filename, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, declaration := range file.Decls {
+			function, ok := declaration.(*ast.FuncDecl)
+			if !ok || function.Recv == nil || len(function.Recv.List) == 0 {
+				continue
+			}
+			receiver := function.Recv.List[0].Type
+			if pointer, ok := receiver.(*ast.StarExpr); ok {
+				receiver = pointer.X
+			}
+			if name, ok := receiver.(*ast.Ident); ok && name.Name == "Workspace" {
+				methods[function.Name.Name] = true
+			}
+		}
+	}
+	return methods
 }
 
 func structJSONFields(t *testing.T, filename, typeName string) map[string]string {
