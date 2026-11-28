@@ -32,3 +32,10 @@
 go test ./...
 ```
 
+前端加载冒烟测试需要 Windows 上的 Playwright 运行时：
+
+```powershell
+$env:QIHANG_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\QihangLocal\PlaywrightRuntime\1.61.1"
+go test ./backend/desktop -run TestFrontendLoadsWithoutErrors
+```
+

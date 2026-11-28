@@ -23,6 +23,13 @@ Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使�
 
 `verify.ps1` 使用 Docker 中的 Go 工具链运行桌面端和 API 端的测试与静态检查，并在本机有 Node.js 时检查前端脚本语法。`-BuildApi` 额外构建 API 镜像。
 
+前端加载冒烟测试需要 Windows 上的 Playwright 运行时：
+
+```powershell
+$env:QIHANG_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\QihangLocal\PlaywrightRuntime\1.61.1"
+go test ./backend/desktop -run TestFrontendLoadsWithoutErrors
+```
+
 ## 启动
 
 在 Docker Desktop 启动后，在本目录执行：
