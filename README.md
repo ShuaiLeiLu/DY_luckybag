@@ -14,6 +14,18 @@ Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使�
 - `legacy/`：旧 Node 前端残留，不参与构建。
 - `build/`：MyGo 和 Docker 的生成产物，不属于源码。
 
+## 验证
+
+```powershell
+go test ./...
+go vet ./...
+Push-Location backend\api
+go test ./...
+go vet ./...
+Pop-Location
+docker compose build api
+```
+
 ## 启动
 
 在 Docker Desktop 启动后，在本目录执行：
