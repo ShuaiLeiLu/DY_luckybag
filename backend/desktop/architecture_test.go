@@ -85,7 +85,7 @@ func TestArchitectureImports(t *testing.T) {
 
 func TestWorkspaceRouteContract(t *testing.T) {
 	root := architectureRoot(t)
-	routes := readWorkspaceRoutes(t, filepath.Join(root, "backend", "desktop", "workspace.go"))
+	routes := readWorkspaceRoutes(t, filepath.Join(root, "backend", "desktop", "routes.go"))
 	if len(routes) == 0 {
 		t.Fatal("workspaceRoutes is empty")
 	}

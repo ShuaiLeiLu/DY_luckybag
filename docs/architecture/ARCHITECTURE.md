@@ -49,7 +49,8 @@ frontend/web/workspace.js
   invoke("saveTemplate", payload)
         │
         ▼
-backend/desktop/workspace.go  Workspace.Request
+backend/desktop/routes.go      workspaceRoutes
+backend/desktop/workspace.go   Workspace.Request
         │  workspaceRoutes["saveTemplate"] = "/api/lottery/taskTemplateSave"
         ▼
 backend/api/main.go  server.api  switch path
