@@ -235,6 +235,13 @@ func TestFrontendScriptOrder(t *testing.T) {
 	if reports <= workspace {
 		t.Error("workspace-reports.js must load after workspace.js")
 	}
+	schedules, ok := order["workspace-schedules.js"]
+	if !ok {
+		t.Fatal("index.html does not load workspace-schedules.js")
+	}
+	if schedules <= workspace {
+		t.Error("workspace-schedules.js must load after workspace.js")
+	}
 }
 
 func TestFrontendStyleOrder(t *testing.T) {

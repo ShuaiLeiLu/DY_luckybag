@@ -77,10 +77,20 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		await loadHistory({ kind: 'daily', page: 1 });
 		await loadDailyReports();
 		syncHistoryModePills();
+		get('task-schedules').hidden = false;
+		editTaskSchedule();
+		renderTaskSchedules([{
+			id: 1, name: '测试计划', groupIds: [], browserGroupNames: [], templateName: '测试模板',
+			startTime: '09:00', endTime: '10:00', enabled: true, state: 'waiting',
+			taskIds: [], taskGroups: [], liveWindowCount: 0,
+		}]);
+		await refreshTaskSchedules();
+		await refreshScheduleBrowserGroups();
 		return {
 			config: typeof templateFilterDefaults,
 			workspace: typeof renderTaskAccounts,
 			reports: typeof loadHistory,
+			schedules: typeof editTaskSchedule,
 			range: templateRedRange({ redBagSubTypes: ['common_diamond'], redBagRange: 'diamond' }),
 			limit: templateRoomAccountLimit({ value: '5' }),
 		};
@@ -94,6 +104,7 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 	}
 	limitOK := result["limit"] == 5 || result["limit"] == float64(5)
 	if result["config"] != "object" || result["workspace"] != "function" || result["reports"] != "function" ||
+		result["schedules"] != "function" ||
 		result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}
@@ -110,6 +121,10 @@ window.mygo = {
       return { code: 200, data: { enabled: false, time: '00:00', days: 1, group: '', nextRun: null } };
     }
     if (action === 'listDailyReports') return { code: 200, data: [] };
+    if (action === 'listTaskSchedules' || action === 'listBrowserGroups' ||
+        action === 'saveTaskSchedule' || action === 'setTaskScheduleEnabled' || action === 'removeTaskSchedule') {
+      return { code: 200, data: [] };
+    }
     if (action === 'listHistory') {
       return { code: 200, data: { records: [], total: 0, page: 1, pageSize: 20, quantity: 0 } };
     }
