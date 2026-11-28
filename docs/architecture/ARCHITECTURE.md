@@ -94,7 +94,8 @@ handler → PostgreSQL
 | `backend/api/bag_task.go` | 591 | 状态机与推进；HTTP 适配和筛选/预算规则已独立 | 观察轮次推进边界 |
 | `backend/api/task_schedules.go` | 416 | 调度运行时；HTTP 解析与校验已独立 | 观察计划启动和收尾边界 |
 | `frontend/web/workspace.css` | 2291 | 视图样式集中；设计令牌已独立 | 按视图拆分样式 |
-| `frontend/web/workspace.js` | 3216 | 单文件承载 UI 状态和视图；模板默认值与纯函数已独立 | 按视图继续拆分 DOM 逻辑 |
+| `frontend/web/workspace.js` | 2866 | 核心 UI 状态和事件；模板配置与历史/统计视图已独立 | 继续按视图拆分 DOM 逻辑 |
+| `frontend/web/workspace-reports.js` | 352 | 历史、统计和日报视图 | 保持为 workspace.js 之后的视图模块 |
 
 ## 8. 当前规范偏离
 

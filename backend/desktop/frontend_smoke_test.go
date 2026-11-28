@@ -71,12 +71,20 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 
-	value, err := page.Evaluate(`() => ({
-		config: typeof templateFilterDefaults,
-		workspace: typeof renderTaskAccounts,
-		range: templateRedRange({ redBagSubTypes: ['common_diamond'], redBagRange: 'diamond' }),
-		limit: templateRoomAccountLimit({ value: '5' }),
-	})`)
+	value, err := page.Evaluate(`async () => {
+		authenticated = true;
+		resetHistory();
+		await loadHistory({ kind: 'daily', page: 1 });
+		await loadDailyReports();
+		syncHistoryModePills();
+		return {
+			config: typeof templateFilterDefaults,
+			workspace: typeof renderTaskAccounts,
+			reports: typeof loadHistory,
+			range: templateRedRange({ redBagSubTypes: ['common_diamond'], redBagRange: 'diamond' }),
+			limit: templateRoomAccountLimit({ value: '5' }),
+		};
+	}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +93,7 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		t.Fatalf("unexpected frontend result: %#v", value)
 	}
 	limitOK := result["limit"] == 5 || result["limit"] == float64(5)
-	if result["config"] != "object" || result["workspace"] != "function" ||
+	if result["config"] != "object" || result["workspace"] != "function" || result["reports"] != "function" ||
 		result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}
@@ -96,8 +104,15 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 
 const frontendSmokeBridge = `
 window.mygo = {
-  call: async method => {
+  call: async (method, action) => {
     if (method === 'Workspace.WindowPin') return { code: 200, data: false };
+    if (action === 'getDailySchedule' || action === 'saveDailySchedule') {
+      return { code: 200, data: { enabled: false, time: '00:00', days: 1, group: '', nextRun: null } };
+    }
+    if (action === 'listDailyReports') return { code: 200, data: [] };
+    if (action === 'listHistory') {
+      return { code: 200, data: { records: [], total: 0, page: 1, pageSize: 20, quantity: 0 } };
+    }
     return { code: 200, data: {} };
   },
 };

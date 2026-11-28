@@ -25,7 +25,7 @@
 | ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 模板默认值与纯函数已到 `workspace-template-config.js` | 部分完成 |
 | ARCH-013 | P2 | 用静态检查清理未使用代码 | `staticcheck -checks U1000` 通过；移除未使用的 `assignedLottery` | 完成 |
 | ARCH-014 | P3 | 为模板/任务 JSON 建立显式 schema 和边界校验 | 目前多处 map/struct 解析 | 待确认 |
-| ARCH-015 | P2 | 按视图拆分 `workspace.js` 的 DOM 逻辑 | 仍为 3216 行单文件；边界见 ADR-0002 | 待确认 |
+| ARCH-015 | P2 | 按视图拆分 `workspace.js` 的 DOM 逻辑 | 历史/统计视图已到 `workspace-reports.js`；核心仍 2866 行 | 部分完成 |
 | ARCH-016 | P3 | 评估 Playwright `ElementHandle` 到 `Locator` 的迁移 | staticcheck SA1019 约 12 处 | 待确认 |
 | ARCH-017 | P2 | 增加前端加载冒烟测试，捕获脚本顺序和顶层运行错误 | `backend/desktop/frontend_smoke_test.go` | 完成 |
 | ARCH-018 | P2 | 拆分 `task_schedules.go` 的 HTTP 解析/校验与调度运行时 | 416/332 行 + `task_schedules_http.go` | 完成 |
