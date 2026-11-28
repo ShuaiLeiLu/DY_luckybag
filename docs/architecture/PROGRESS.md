@@ -10,6 +10,7 @@
 | B5 | 2026-11-28 | 本次提交 | 为跨进程边界 DTO 和响应 envelope 增加 JSON 字段契约测试 | 桌面 `go test ./...`、`go vet ./...` |
 | B6 | 2026-11-28 | 本次提交 | 前端提取模板默认值与纯函数到 `workspace-template-config.js`；增加脚本顺序和 DOM-free 边界检查 | 桌面 `go test ./...`、`go vet ./...`、jsdom 加载与纯函数断言 |
 | B7 | 2026-11-28 | 本次提交 | API 路由双向契约：桌面内部路由进入显式 allowlist，未声明的新路由会使测试失败 | 桌面 `go test ./...`、`go vet ./...` |
+| B8 | 2026-11-28 | 本次提交 | 静态检查清理未使用代码；记录 Playwright 弃用 API 迁移项 | `staticcheck -checks U1000`、桌面 `go test ./...` |
 
 ## 当前基线
 
@@ -24,6 +25,6 @@
 ## 下一批
 
 - B5：前端提取 action 清单、常量和纯函数，保持零构建依赖。
-- B8：清理未使用函数并补充关键状态机测试。
 - B9：评估按视图拆分 `workspace.js` 的 DOM 逻辑。
+- B10：评估 Playwright `ElementHandle` 到 `Locator` 的迁移。
 

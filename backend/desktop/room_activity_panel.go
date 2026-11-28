@@ -91,10 +91,6 @@ type lotteryPanelStats struct {
 	BagCount         *int64 `json:"bagCount,omitempty"`
 }
 
-type assignedLottery struct {
-	roomID, activityID string
-}
-
 const lotteryDetailsPath = "/webcast/lottery/melon/lottery_info/"
 
 type lotteryRoomObservation struct {
