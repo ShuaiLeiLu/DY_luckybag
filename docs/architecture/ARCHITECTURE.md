@@ -109,7 +109,8 @@ handler → PostgreSQL
 | `backend/api/bag_task.go` | 591 | 状态机与推进；HTTP 适配和筛选/预算规则已独立 | 观察轮次推进边界 |
 | `backend/api/task_schedules.go` | 416 | 调度运行时；HTTP 解析与校验已独立 | 观察计划启动和收尾边界 |
 | `frontend/web/workspace.css` | 2291 | 视图样式集中；设计令牌已独立 | 按视图拆分样式 |
-| `frontend/web/workspace.js` | 2517 | 核心 UI 状态和事件；模板配置、账号浏览器分组、历史/统计和定时计划视图已独立 | 继续按视图拆分 DOM 逻辑 |
+| `frontend/web/workspace.js` | 2276 | 核心 UI 状态和事件；模板配置、诊断/通知/本地数据、账号浏览器分组、历史/统计和定时计划视图已独立 | 继续按视图拆分 DOM 逻辑 |
+| `frontend/web/workspace-settings.js` | 256 | 诊断设置、通知设置和本地键值数据；IIFE 封装，只暴露重置和按需加载 | 保持为 workspace.js 之后的自治模块 |
 | `frontend/web/workspace-browser-groups.js` | 111 | 账号分组和浏览器窗口的视图与事件 | 保持为 workspace.js 之后的视图模块 |
 | `frontend/web/workspace-reports.js` | 352 | 历史、统计和日报视图 | 保持为 workspace.js 之后的视图模块 |
 | `frontend/web/workspace-schedules.js` | 242 | 定时计划编辑、列表和面板预览 | 保持为 workspace.js 之后的视图模块 |

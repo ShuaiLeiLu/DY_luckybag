@@ -15,8 +15,9 @@
 2. 优先提取自包含的纯模块。当前 `workspace-template-config.js` 只包含模板默认值、选择表和纯函数，不访问 DOM。
 3. 脚本顺序由 `architecture_test.go` 检查：纯配置模块必须先于 `workspace.js`。
 4. 纯配置模块由 `architecture_test.go` 检查不得出现 `document`、`window` 或 `get(`。
-5. DOM 绑定的视图逻辑只有在能定义稳定输入输出并建立行为验证时才提取。`workspace-browser-groups.js`、`workspace-reports.js` 和 `workspace-schedules.js` 在加载冒烟测试通过后成为视图模块，加载顺序为 `workspace.js` 之后。
-6. 不为了减少行数而把共享全局状态的函数搬到新文件；这类搬迁不构成模块边界。
+5. DOM 绑定的视图逻辑只有在能定义稳定输入输出并建立行为验证时才提取。`workspace-settings.js`、`workspace-browser-groups.js`、`workspace-reports.js` 和 `workspace-schedules.js` 在加载冒烟测试通过后成为视图模块，加载顺序为 `workspace.js` 之后。
+6. 当一个视图拥有独立的可变状态和事件集合时，优先用 IIFE 封装，只向 `workspace.js` 暴露最小接口。`workspace-settings.js` 只暴露 `resetSettingsView` 和 `ensureDiagnosticsLoaded`。
+7. 不为了减少行数而把共享全局状态的函数搬到新文件；这类搬迁不构成模块边界。
 
 ## 后果
 

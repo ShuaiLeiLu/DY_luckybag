@@ -24,6 +24,7 @@
 | B19 | 2026-11-28 | 本次提交 | 将定时计划视图拆到 `workspace-schedules.js`，冒烟测试覆盖计划列表和刷新 | Chromium 冒烟测试、桌面/API `go test ./...` |
 | B20 | 2026-11-28 | 本次提交 | 将账号分组和浏览器窗口视图拆到 `workspace-browser-groups.js`，冒烟测试覆盖分组渲染与编辑 | Chromium 冒烟测试、桌面/API `go test ./...` |
 | B21 | 2026-11-28 | 本次提交 | 工作区收敛为 `qihang-replica/` 与 `reverse-engineering/`；删除顶层兼容链接、`legacy/` 残留和 277 个历史构建包；新增 `prune-builds.ps1` | 目录审计、构建产物保留检查 |
+| B22 | 2026-11-28 | 本次提交 | 将诊断、通知和本地键值视图封装到 `workspace-settings.js`，只暴露重置与按需加载入口 | Chromium 冒烟测试、桌面/API `go test ./...` |
 
 ## 当前基线
 
@@ -32,7 +33,7 @@
 - 治理起点：`aac6fa5`（当前提交见 `git log`）
 - 桌面模块：52 个 Go 文件，约 11,576 行
 - API 模块：53 个 Go 文件，约 11,708 行
-- 前端：`frontend/web/` 8 个文件 + `embed.go`；`workspace.js` 约 2,517 行，账号浏览器分组视图 111 行，报告视图 352 行，计划视图 242 行，模板配置 214 行，设计令牌 47 行
+- 前端：`frontend/web/` 9 个文件 + `embed.go`；`workspace.js` 约 2,276 行，诊断/通知/本地数据视图 256 行，账号浏览器分组视图 111 行，报告视图 352 行，计划视图 242 行，模板配置 214 行，设计令牌 47 行
 - 测试：81 个 Go 测试函数
 
 ## 下一批
