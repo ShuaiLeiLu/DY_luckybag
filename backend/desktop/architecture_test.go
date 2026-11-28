@@ -215,6 +215,35 @@ func TestFrontendScriptOrder(t *testing.T) {
 	}
 }
 
+func TestFrontendStyleOrder(t *testing.T) {
+	root := architectureRoot(t)
+	source := readFile(t, filepath.Join(root, "frontend", "web", "index.html"))
+	matches := regexp.MustCompile(`<link[^>]+href="\./([^"]+\.css)"`).FindAllStringSubmatch(source, -1)
+	order := make(map[string]int)
+	for index, match := range matches {
+		order[match[1]] = index
+	}
+	tokens, ok := order["workspace-tokens.css"]
+	if !ok {
+		t.Fatal("index.html does not load workspace-tokens.css")
+	}
+	workspace, ok := order["workspace.css"]
+	if !ok {
+		t.Fatal("index.html does not load workspace.css")
+	}
+	if tokens >= workspace {
+		t.Error("workspace-tokens.css must load before workspace.css")
+	}
+	workspaceSource := readFile(t, filepath.Join(root, "frontend", "web", "workspace.css"))
+	if regexp.MustCompile(`(?m)^:root\s*\{`).MatchString(workspaceSource) {
+		t.Error("design tokens must stay in workspace-tokens.css")
+	}
+	tokenSource := readFile(t, filepath.Join(root, "frontend", "web", "workspace-tokens.css"))
+	if !strings.Contains(tokenSource, "--accent:") {
+		t.Error("workspace-tokens.css is missing the accent token")
+	}
+}
+
 func TestFrontendConfigBoundary(t *testing.T) {
 	root := architectureRoot(t)
 	source := readFile(t, filepath.Join(root, "frontend", "web", "workspace-template-config.js"))
