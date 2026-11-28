@@ -214,37 +214,35 @@ func apiRoutePaths(t *testing.T, filename string) map[string]bool {
 	}
 	paths := make(map[string]bool)
 	for _, declaration := range file.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Name.Name != "api" || function.Body == nil {
+		general, ok := declaration.(*ast.GenDecl)
+		if !ok || general.Tok != token.VAR {
 			continue
 		}
-		ast.Inspect(function.Body, func(node ast.Node) bool {
-			switch value := node.(type) {
-			case *ast.CaseClause:
-				for _, expression := range value.List {
-					if text, ok := stringLiteral(expression); ok {
-						paths[text] = true
-					}
+		for _, spec := range general.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for index, name := range value.Names {
+				if name.Name != "apiRoutes" || index >= len(value.Values) {
+					continue
 				}
-			case *ast.BinaryExpr:
-				if value.Op != token.EQL && value.Op != token.NEQ {
-					return true
+				literal, ok := value.Values[index].(*ast.CompositeLit)
+				if !ok {
+					t.Fatal("apiRoutes must be a composite literal")
 				}
-				left, leftOK := value.X.(*ast.Ident)
-				right, rightOK := value.Y.(*ast.Ident)
-				if leftOK && left.Name == "path" && !rightOK {
-					if text, ok := stringLiteral(value.Y); ok {
-						paths[text] = true
+				for _, element := range literal.Elts {
+					pair, ok := element.(*ast.KeyValueExpr)
+					if !ok {
+						continue
 					}
-				}
-				if rightOK && right.Name == "path" && !leftOK {
-					if text, ok := stringLiteral(value.X); ok {
-						paths[text] = true
-					}
+					paths[basicString(t, pair.Key)] = true
 				}
 			}
-			return true
-		})
+		}
+	}
+	if len(paths) == 0 {
+		t.Fatal("apiRoutes is empty")
 	}
 	return paths
 }

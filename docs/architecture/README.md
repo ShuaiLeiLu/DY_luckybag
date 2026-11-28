@@ -18,7 +18,8 @@
 - `mygo.json` 的 `main` 指向 `./backend/desktop`，Compose 的 API 构建上下文指向 `./backend/api`。
 - 桌面端和 API 端不互相导入对方的 Go 模块。
 - 前端 `invoke(action)` 使用的 action 必须存在于桌面 `workspaceRoutes`。
-- 桌面 `workspaceRoutes` 的 API 路径必须能在 `backend/api` 的路由分派中找到。
+- 桌面 `workspaceRoutes` 的 API 路径必须能在 `backend/api` 的 `apiRoutes` 表中找到。
+- API 路由表必须为每个路径提供 handler；只有注册和登录公开；只有两个导入接口使用原始请求体。
 - `frontend/web/` 中的每个静态文件都必须被 `frontend/embed.go` 嵌入。
 - 单个 Go 源文件不超过 1200 行，防止新的单体文件继续增长。
 

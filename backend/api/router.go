@@ -9,6 +9,99 @@ import (
 	"strings"
 )
 
+type apiBodyPolicy uint8
+
+const (
+	apiBodyNone apiBodyPolicy = iota
+	apiBodyJSON
+	apiBodyRaw
+)
+
+type apiRoute struct {
+	handler func(*server, http.ResponseWriter, *http.Request)
+	public  bool
+	body    apiBodyPolicy
+}
+
+var apiRoutes = map[string]apiRoute{
+	"user/register":          {handler: (*server).register, public: true, body: apiBodyNone},
+	"user/login":             {handler: (*server).login, public: true, body: apiBodyNone},
+	"history/importSQLite":   {handler: (*server).importSQLite, body: apiBodyRaw},
+	"templates/import":       {handler: (*server).importTemplates, body: apiBodyRaw},
+	"user/logout":            {handler: (*server).logout, body: apiBodyNone},
+	"user/getUserInfo":       {handler: (*server).userInfo, body: apiBodyNone},
+	"diagnostics/get":        {handler: (*server).diagnosticsGet, body: apiBodyJSON},
+	"diagnostics/set":        {handler: (*server).diagnosticsSet, body: apiBodyJSON},
+	"database/jsondb/get":    {handler: (*server).jsonGet, body: apiBodyJSON},
+	"database/jsondb/set":    {handler: (*server).jsonSet, body: apiBodyJSON},
+	"database/jsondb/delete": {handler: (*server).jsonDelete, body: apiBodyJSON},
+	"notifications/sounds/get": {
+		handler: func(s *server, w http.ResponseWriter, r *http.Request) { s.notificationSettingsGet(w, r, false) },
+		body:    apiBodyJSON,
+	},
+	"notifications/sounds/set": {
+		handler: func(s *server, w http.ResponseWriter, r *http.Request) { s.notificationSettingsSet(w, r, false) },
+		body:    apiBodyJSON,
+	},
+	"notifications/settings/get": {
+		handler: func(s *server, w http.ResponseWriter, r *http.Request) { s.notificationSettingsGet(w, r, true) },
+		body:    apiBodyJSON,
+	},
+	"notifications/settings/set": {
+		handler: func(s *server, w http.ResponseWriter, r *http.Request) { s.notificationSettingsSet(w, r, true) },
+		body:    apiBodyJSON,
+	},
+	"notifications/feishu/test":            {handler: apiFunc(notificationFeishuTest), body: apiBodyJSON},
+	"lottery/taskTemplateList":             {handler: (*server).templateList, body: apiBodyJSON},
+	"lottery/taskTemplateSave":             {handler: (*server).templateSave, body: apiBodyJSON},
+	"lottery/taskTemplateDelete":           {handler: (*server).templateDelete, body: apiBodyJSON},
+	"lottery/taskTemplateDuplicate":        {handler: (*server).templateDuplicate, body: apiBodyJSON},
+	"templates/previewBagPlan":             {handler: apiFunc(previewBagPlan), body: apiBodyJSON},
+	"templates/inspectBagRound":            {handler: apiFunc(inspectBagRound), body: apiBodyJSON},
+	"templates/archive":                    {handler: (*server).exportTemplates, body: apiBodyJSON},
+	"history/import":                       {handler: (*server).importHistory, body: apiBodyJSON},
+	"history/list":                         {handler: (*server).listHistory, body: apiBodyJSON},
+	"reports/schedule/get":                 {handler: (*server).getDailySchedule, body: apiBodyJSON},
+	"reports/schedule/save":                {handler: (*server).saveDailySchedule, body: apiBodyJSON},
+	"reports/runs":                         {handler: (*server).listDailyReports, body: apiBodyJSON},
+	"manager/startTask":                    {handler: (*server).startTask, body: apiBodyJSON},
+	"manager/assignRoom":                   {handler: (*server).assignTaskRoom, body: apiBodyJSON},
+	"manager/stopTask":                     {handler: (*server).stopTask, body: apiBodyJSON},
+	"manager/testTaskStatus":               {handler: (*server).localBagTaskStatus, body: apiBodyJSON},
+	"manager/liveLotteryStatus":            {handler: (*server).liveLotteryTaskStatus, body: apiBodyJSON},
+	"manager/liveLotteryRunStatus":         {handler: (*server).liveLotteryRunStatus, body: apiBodyJSON},
+	"manager/startLiveLotteryBatch":        {handler: (*server).startLiveLotteryBatch, body: apiBodyJSON},
+	"manager/stopLiveLotteryBatch":         {handler: (*server).stopLiveLotteryBatch, body: apiBodyJSON},
+	"manager/stopSelectedLiveLotteryTasks": {handler: (*server).stopSelectedLiveLotteryTasks, body: apiBodyJSON},
+	"manager/stopLiveLotteryWindows":       {handler: (*server).stopLiveLotteryWindows, body: apiBodyJSON},
+	"manager/liveLotteryUpdate":            {handler: (*server).updateLiveLotteryTask, body: apiBodyJSON},
+	"manager/liveAccountObserved":          {handler: (*server).recordLiveAccountObservation, body: apiBodyJSON},
+	"manager/syncTestTaskTemplate":         {handler: (*server).syncTestTaskTemplate, body: apiBodyJSON},
+	"manager/syncLiveTemplate":             {handler: (*server).syncLiveTemplate, body: apiBodyJSON},
+	"manager/listTestTaskSyncTargets":      {handler: (*server).listLocalBagSyncCandidates, body: apiBodyJSON},
+	"manager/getGroupList":                 {handler: (*server).listBrowserGroups, body: apiBodyJSON},
+	"manager/liveCollectionScope":          {handler: (*server).liveCollectionScope, body: apiBodyJSON},
+	"browser/saveGroup":                    {handler: (*server).saveBrowserGroup, body: apiBodyJSON},
+	"browser/removeGroup":                  {handler: (*server).removeBrowserGroup, body: apiBodyJSON},
+	"browser/saveAccount":                  {handler: (*server).saveBrowserWindow, body: apiBodyJSON},
+	"browser/bindTaskTemplate":             {handler: (*server).bindWindowTaskTemplate, body: apiBodyJSON},
+	"browser/removeAccount":                {handler: (*server).removeBrowserWindow, body: apiBodyJSON},
+	"browser/openAccountBrowser":           {handler: (*server).browserWindowProfile, body: apiBodyJSON},
+	"v2/addLiveRoom":                       {handler: (*server).addCollectedBagRooms, body: apiBodyJSON},
+	"v2/checkLiveRoom":                     {handler: (*server).checkCollectedBagRooms, body: apiBodyJSON},
+	"v2/live-room/match":                   {handler: (*server).matchCollectedBagRooms, body: apiBodyJSON},
+	"taskSchedules/list":                   {handler: (*server).listTaskSchedules, body: apiBodyJSON},
+	"taskSchedules/liveDispatch":           {handler: (*server).claimLiveScheduleTasks, body: apiBodyJSON},
+	"taskSchedules/save":                   {handler: (*server).saveTaskSchedule, body: apiBodyJSON},
+	"taskSchedules/setEnabled":             {handler: (*server).setTaskScheduleEnabled, body: apiBodyJSON},
+	"taskSchedules/remove":                 {handler: (*server).removeTaskSchedule, body: apiBodyJSON},
+	"taskSchedules/importLegacy":           {handler: (*server).importLegacyTaskSchedules, body: apiBodyJSON},
+}
+
+func apiFunc(handler func(http.ResponseWriter, *http.Request)) func(*server, http.ResponseWriter, *http.Request) {
+	return func(_ *server, w http.ResponseWriter, r *http.Request) { handler(w, r) }
+}
+
 func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -23,12 +116,9 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	if path != "history/importSQLite" {
 		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 	}
-	switch path {
-	case "user/register":
-		s.register(w, r)
-		return
-	case "user/login":
-		s.login(w, r)
+	route, registered := apiRoutes[path]
+	if registered && route.public {
+		route.handler(s, w, r)
 		return
 	}
 	identity, err := s.authenticate(r)
@@ -41,12 +131,8 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), identityKey{}, identity))
-	if path == "history/importSQLite" {
-		s.importSQLite(w, r)
-		return
-	}
-	if path == "templates/import" {
-		s.importTemplates(w, r)
+	if registered && route.body == apiBodyRaw {
+		route.handler(s, w, r)
 		return
 	}
 	if path != "user/logout" && path != "user/getUserInfo" {
@@ -57,122 +143,11 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		}
 		r = r.WithContext(context.WithValue(r.Context(), bodyKey{}, values))
 	}
-	switch path {
-	case "user/logout":
-		s.logout(w, r)
-	case "user/getUserInfo":
-		s.userInfo(w, r)
-	case "diagnostics/get":
-		s.diagnosticsGet(w, r)
-	case "diagnostics/set":
-		s.diagnosticsSet(w, r)
-	case "database/jsondb/get":
-		s.jsonGet(w, r)
-	case "database/jsondb/set":
-		s.jsonSet(w, r)
-	case "database/jsondb/delete":
-		s.jsonDelete(w, r)
-	case "notifications/sounds/get":
-		s.notificationSettingsGet(w, r, false)
-	case "notifications/sounds/set":
-		s.notificationSettingsSet(w, r, false)
-	case "notifications/settings/get":
-		s.notificationSettingsGet(w, r, true)
-	case "notifications/settings/set":
-		s.notificationSettingsSet(w, r, true)
-	case "notifications/feishu/test":
-		notificationFeishuTest(w, r)
-	case "lottery/taskTemplateList":
-		s.templateList(w, r)
-	case "lottery/taskTemplateSave":
-		s.templateSave(w, r)
-	case "lottery/taskTemplateDelete":
-		s.templateDelete(w, r)
-	case "lottery/taskTemplateDuplicate":
-		s.templateDuplicate(w, r)
-	case "templates/previewBagPlan":
-		previewBagPlan(w, r)
-	case "templates/inspectBagRound":
-		inspectBagRound(w, r)
-	case "templates/archive":
-		s.exportTemplates(w, r)
-	case "history/import":
-		s.importHistory(w, r)
-	case "history/list":
-		s.listHistory(w, r)
-	case "reports/schedule/get":
-		s.getDailySchedule(w, r)
-	case "reports/schedule/save":
-		s.saveDailySchedule(w, r)
-	case "reports/runs":
-		s.listDailyReports(w, r)
-	case "manager/startTask":
-		s.startTask(w, r)
-	case "manager/assignRoom":
-		s.assignTaskRoom(w, r)
-	case "manager/stopTask":
-		s.stopTask(w, r)
-	case "manager/testTaskStatus":
-		s.localBagTaskStatus(w, r)
-	case "manager/liveLotteryStatus":
-		s.liveLotteryTaskStatus(w, r)
-	case "manager/liveLotteryRunStatus":
-		s.liveLotteryRunStatus(w, r)
-	case "manager/startLiveLotteryBatch":
-		s.startLiveLotteryBatch(w, r)
-	case "manager/stopLiveLotteryBatch":
-		s.stopLiveLotteryBatch(w, r)
-	case "manager/stopSelectedLiveLotteryTasks":
-		s.stopSelectedLiveLotteryTasks(w, r)
-	case "manager/stopLiveLotteryWindows":
-		s.stopLiveLotteryWindows(w, r)
-	case "manager/liveLotteryUpdate":
-		s.updateLiveLotteryTask(w, r)
-	case "manager/liveAccountObserved":
-		s.recordLiveAccountObservation(w, r)
-	case "manager/syncTestTaskTemplate":
-		s.syncTestTaskTemplate(w, r)
-	case "manager/syncLiveTemplate":
-		s.syncLiveTemplate(w, r)
-	case "manager/listTestTaskSyncTargets":
-		s.listLocalBagSyncCandidates(w, r)
-	case "manager/getGroupList":
-		s.listBrowserGroups(w, r)
-	case "manager/liveCollectionScope":
-		s.liveCollectionScope(w, r)
-	case "browser/saveGroup":
-		s.saveBrowserGroup(w, r)
-	case "browser/removeGroup":
-		s.removeBrowserGroup(w, r)
-	case "browser/saveAccount":
-		s.saveBrowserWindow(w, r)
-	case "browser/bindTaskTemplate":
-		s.bindWindowTaskTemplate(w, r)
-	case "browser/removeAccount":
-		s.removeBrowserWindow(w, r)
-	case "browser/openAccountBrowser":
-		s.browserWindowProfile(w, r)
-	case "v2/addLiveRoom":
-		s.addCollectedBagRooms(w, r)
-	case "v2/checkLiveRoom":
-		s.checkCollectedBagRooms(w, r)
-	case "v2/live-room/match":
-		s.matchCollectedBagRooms(w, r)
-	case "taskSchedules/list":
-		s.listTaskSchedules(w, r)
-	case "taskSchedules/liveDispatch":
-		s.claimLiveScheduleTasks(w, r)
-	case "taskSchedules/save":
-		s.saveTaskSchedule(w, r)
-	case "taskSchedules/setEnabled":
-		s.setTaskScheduleEnabled(w, r)
-	case "taskSchedules/remove":
-		s.removeTaskSchedule(w, r)
-	case "taskSchedules/importLegacy":
-		s.importLegacyTaskSchedules(w, r)
-	default:
+	if !registered {
 		write(w, response{Code: 404, Message: "本地服务未实现接口: " + path})
+		return
 	}
+	route.handler(s, w, r)
 }
 
 func decode(r *http.Request, dst any) error {

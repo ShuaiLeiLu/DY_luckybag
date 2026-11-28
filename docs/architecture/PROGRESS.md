@@ -5,6 +5,7 @@
 | B0 | 2026-11-28 | 本次提交 | 建立架构地图、状态所有权、任务池、ADR 和自动化边界测试 | `go test ./...`、`go vet ./...` |
 | B1 | 2026-11-28 | 本次提交 | 将桌面 action → API 路径表独立为 `backend/desktop/routes.go` | `go test ./...`、`go vet ./...` |
 | B2 | 2026-11-28 | 本次提交 | 拆分 API 单体：`main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go`、`helpers.go` | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
+| B3 | 2026-11-28 | 本次提交 | API 路由改为 `apiRoutes` 表，显式记录 handler、public 和 body 策略；新增路由表约束测试 | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
 
 ## 当前基线
 
@@ -18,7 +19,7 @@
 
 ## 下一批
 
-- B1：拆分 `backend/api/main.go`，先建立 schema 和 router 的明确边界。
-- B2：拆分桌面采集和直播任务大文件。
-- B3：前端提取 action 清单和纯函数。
+- B4：拆分 `backend/desktop/lottery_collection_job.go` 和 `live_lottery_task.go`。
+- B5：拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go`。
+- B6：前端提取 action 清单、常量和纯函数，保持零构建依赖。
 

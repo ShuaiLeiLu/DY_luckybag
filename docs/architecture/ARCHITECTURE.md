@@ -53,13 +53,13 @@ backend/desktop/routes.go      workspaceRoutes
 backend/desktop/workspace.go   Workspace.Request
         │  workspaceRoutes["saveTemplate"] = "/api/lottery/taskTemplateSave"
         ▼
-backend/api/router.go  server.api  switch path
+backend/api/router.go  apiRoutes 路由表
         │
         ▼
 handler → PostgreSQL
 ```
 
-`workspaceRoutes` 是 action 到 API 路径的桌面端权威表；`server.api` 是 API 路径的权威分派点。两边的对应关系由 `architecture_test.go` 自动检查。
+`workspaceRoutes` 是 action 到 API 路径的桌面端权威表；`apiRoutes` 是 API 路径、鉴权策略和请求体策略的权威表。两边的对应关系由 `architecture_test.go` 自动检查，路由表自身的 public/raw-body 约束由 `backend/api/router_test.go` 检查。
 
 ## 5. 状态所有权
 
@@ -96,7 +96,6 @@ handler → PostgreSQL
 
 ## 8. 当前规范偏离
 
-- API 路由是手写 `switch`，桌面路由是 `map`，两边靠人工同步。
 - 桌面与 API 各自定义任务、房间、模板和进度结构，缺少边界契约测试。
 - 前端没有模块系统，全部逻辑共享一个全局作用域。
 - 若干大文件超过 800 行，修改一个业务概念需要跨多个区块定位。
