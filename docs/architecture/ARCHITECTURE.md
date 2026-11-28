@@ -2,6 +2,21 @@
 
 基线日期：2026-11-28。当前仓库约 2.33 万行 Go、3430 行前端脚本和 81 个 Go 测试。
 
+## 0. 工作区布局
+
+```text
+C:\workspace\dy\
+├─ qihang-replica\        # 唯一 Git 仓库，只有 main 分支和当前工作区
+│  ├─ frontend\web\       # 前端静态资源
+│  ├─ backend\desktop\    # 桌面宿主与执行层
+│  ├─ backend\api\        # 独立 Go API
+│  └─ build\              # 生成产物，不属于源码
+├─ reverse-engineering\   # 全部逆向样本、解包、脚本和输出
+└─ README.md
+```
+
+顶层不再保留 `app/`、`src/`、`resources/`、`qihang-legacy-reference/` 或 `qihang206.exe` 兼容链接。复刻工程只引用 `reverse-engineering/` 下的真实路径，Docker 构建上下文不包含该目录。
+
 ## 1. 系统上下文
 
 ```text

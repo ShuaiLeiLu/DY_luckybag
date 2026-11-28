@@ -11,8 +11,16 @@ Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使�
 - `docs/`：PRD 和原版功能目录。
 - `scripts/`：本地构建、离线包导出和启动脚本。
 - `testdata/`：本地 QA 使用的 Chromium 资料和隔离夹具，已被 Git 忽略。
-- `legacy/`：旧 Node 前端残留，不参与构建。
 - `build/`：MyGo 和 Docker 的生成产物，不属于源码。
+
+## 前后端边界
+
+- `frontend/web/` 只负责页面、表单和视图状态。它不直接访问 HTTP API、数据库或 Playwright，所有能力通过 `invoke(action, payload)` 进入桌面绑定。
+- `backend/desktop/` 是桌面宿主和执行层：MyGo 窗口、登录会话、任务执行、Playwright 和受限的 API 代理都在这里。
+- `backend/api/` 是独立服务端，拥有 PostgreSQL schema、模板、计划、历史、采集房间和直播任务。它不导入桌面模块，也不操作浏览器。
+- `frontend/embed.go` 只把静态资源嵌入桌面二进制，不承载业务逻辑。
+
+依赖方向固定为 `frontend → desktop → api → PostgreSQL`，以及 `desktop → Playwright → 抖音页面`。完整规则见 `docs/architecture/ARCHITECTURE.md`。
 
 ## 验证
 
@@ -22,6 +30,13 @@ Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使�
 ```
 
 `verify.ps1` 使用 Docker 中的 Go 工具链运行桌面端和 API 端的测试与静态检查，并在本机有 Node.js 时检查前端脚本语法。`-BuildApi` 额外构建 API 镜像。
+
+`build/` 只保留 `.qa`、`windows-amd64`、受保护的日常运行版本和最近三个离线包。清理历史版本：
+
+```powershell
+.\scripts\prune-builds.ps1 -WhatIf
+.\scripts\prune-builds.ps1
+```
 
 前端加载冒烟测试需要 Windows 上的 Playwright 运行时：
 
@@ -195,7 +210,7 @@ docker compose pull postgres
 ## 源码与参考
 
 - `frontend/web/` 是当前界面，`frontend/embed.go` 负责把页面资源嵌入桌面端；`backend/desktop/` 是 MyGo 窗口、任务执行和受限的本地 API 绑定；`backend/api/` 是独立 Go API。
-- 已移除旧 Node 启动和测试入口、未使用的旧认证别名、批量清空接口及过时的未版本化桌面入口。旧 `node_modules/` 如仍留在本机，已移到 `legacy/node_modules/`，不参与构建或运行。原始样本和已提取证据仍在本项目之外，包括 `../app/resources/app.asar`、`../src/` 以及 `../qihang-legacy-reference/`。它们不会进入 Go 镜像。
+- 已移除旧 Node 启动和测试入口、未使用的旧认证别名、批量清空接口及过时的未版本化桌面入口。原始样本和已提取证据全部位于本项目之外的 `../reverse-engineering/`，包括 `app/resources/app.asar`、`src/` 和 `qihang-legacy-reference/`。它们不会进入 Go 镜像。
 - REA 证据 `ev_18232c88cf41c47879bb9af2dfbbb58fd6ecbeb627a5516ecad20d8683917e2d` 只覆盖选定的三个源文件，不能证明全部服务已复刻。
 - 旧库表结构由 REA SQLite 证据 `ev_2e09a93fe2438e38acd80df9ea66101f3d619c00aa08a64d55f98c89a480aa03` 核对。本机样本的四张表均为空；有数据的迁移路径使用独立测试备份验证。
 - 礼物明细字段由 REA SQLite 证据 `ev_ae41113d61b9269b48eac4f6e7d29bcafb248c8de3479a9b79ea939fdbaae64d` 核对；统计口径为本地实现，不等同于已验证与原版在线报表逐项一致。

@@ -23,6 +23,7 @@
 | B18 | 2026-11-28 | 本次提交 | 将历史/统计/日报视图拆到 `workspace-reports.js`，冒烟测试覆盖视图函数 | Chromium 冒烟测试、桌面/API `go test ./...` |
 | B19 | 2026-11-28 | 本次提交 | 将定时计划视图拆到 `workspace-schedules.js`，冒烟测试覆盖计划列表和刷新 | Chromium 冒烟测试、桌面/API `go test ./...` |
 | B20 | 2026-11-28 | 本次提交 | 将账号分组和浏览器窗口视图拆到 `workspace-browser-groups.js`，冒烟测试覆盖分组渲染与编辑 | Chromium 冒烟测试、桌面/API `go test ./...` |
+| B21 | 2026-11-28 | 本次提交 | 工作区收敛为 `qihang-replica/` 与 `reverse-engineering/`；删除顶层兼容链接、`legacy/` 残留和 277 个历史构建包；新增 `prune-builds.ps1` | 目录审计、构建产物保留检查 |
 
 ## 当前基线
 
