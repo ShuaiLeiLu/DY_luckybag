@@ -17,14 +17,11 @@ Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使�
 ## 验证
 
 ```powershell
-go test ./...
-go vet ./...
-Push-Location backend\api
-go test ./...
-go vet ./...
-Pop-Location
-docker compose build api
+.\scripts\verify.ps1
+.\scripts\verify.ps1 -BuildApi
 ```
+
+`verify.ps1` 使用 Docker 中的 Go 工具链运行桌面端和 API 端的测试与静态检查，并在本机有 Node.js 时检查前端脚本语法。`-BuildApi` 额外构建 API 镜像。
 
 ## 启动
 
