@@ -159,7 +159,12 @@ func (workspace *Workspace) startScheduledCollectionLocked(directories []string)
 	if current := workspace.collection; current != nil {
 		switch current.state.Status {
 		case "running":
-			return
+			if len(current.groupSources) == 0 || pickCollectionSource(current.groupSources) != nil {
+				return
+			}
+			current.state.Status = "stopping"
+			current.cancel()
+			fallthrough
 		case "stopping":
 			current.restartForTasks = true
 			current.restartDirectories = directories
@@ -173,7 +178,6 @@ func (workspace *Workspace) startScheduledCollectionLocked(directories []string)
 func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string, directories []string, fallback string) {
 	defer job.cancel()
 	var sources []*collectionSource
-	var sessions []*liveAccountSession
 	var rateLimit error
 	check := workspace.browserSessionCheck(ctx, token)
 	reconnected := make(chan struct{}, 1)
@@ -202,7 +206,6 @@ func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *
 			continue
 		}
 		sources = append(sources, source)
-		sessions = append(sessions, source.session)
 	}
 	closePages := sync.OnceFunc(func() {
 		for _, source := range sources {
@@ -225,14 +228,14 @@ func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *
 	}
 	if err == nil {
 		workspace.mu.Lock()
-		job.sourceSessions, job.state.SourceCount = sessions, len(sources)
+		job.groupSources, job.state.SourceCount = sources, len(sources)
 		workspace.mu.Unlock()
 	}
 	if job.startup != nil {
 		job.startup <- err
 	}
 	if err == nil {
-		err = workspace.scanLotterySources(ctx, token, sources, nil, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, submitted int) {
+		err = workspace.scanLotterySources(ctx, token, sources, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, submitted int) {
 			workspace.mu.Lock()
 			job.state.Checked += checked
 			job.state.Submitted += submitted

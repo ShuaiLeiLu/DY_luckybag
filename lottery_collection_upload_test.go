@@ -1,8 +1,14 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCollectionUploadKeepsInFlightRoomIdentity(t *testing.T) {
@@ -24,7 +30,7 @@ func TestCollectionUploadKeepsInFlightRoomIdentity(t *testing.T) {
 		t.Fatalf("wrong pending records: %+v", retry)
 	}
 
-	queue.acknowledge(inFlight)
+	queue.removePrefix(inFlight)
 	next := queue.snapshot(minimumEnd)
 	if len(next.Lotteries) != 1 || len(next.RedBags) != 1 ||
 		next.Lotteries[0].LotteryID != "1002" || next.RedBags[0].RedBagID != original.LotteryID {
@@ -46,9 +52,60 @@ func TestCollectionUploadSplitsRequestsAtLocalLimit(t *testing.T) {
 		if err != nil || len(payload) > 1<<20 || batch.count() != 1 || batch.Lotteries[0].LotteryID != id {
 			t.Fatalf("invalid request for %s: %d items, %d bytes, %v", id, batch.count(), len(payload), err)
 		}
-		queue.acknowledge(batch)
+		queue.removePrefix(batch)
 	}
 	if pending := queue.snapshot(100); pending.count() != 0 {
 		t.Fatalf("%d activities left after accepting both valid batches", pending.count())
+	}
+}
+
+func TestCollectionUploadContinuesAfterOversizedActivity(t *testing.T) {
+	queue := &collectionUploadQueue{ready: make(chan struct{}, 1)}
+	expires := time.Now().Add(2 * time.Minute).Unix()
+	queue.add(browserActivities{
+		Lotteries: []collectedBrowserLottery{
+			{LotteryID: "1001", WebRID: "2001", Conditions: strings.Repeat("x", 1<<20), EndTime: expires},
+			{LotteryID: "1002", WebRID: "2002", EndTime: expires},
+		},
+		RedBags: []collectedBrowserRedBag{{RedBagID: "1001", WebRID: "2003", EndTime: expires}},
+	})
+
+	workspace := newWorkspace()
+	workspace.token = "collection-upload-fixture"
+	var uploaded []string
+	requests := 0
+	workspace.client.Transport = matchResultTransport(func(request *http.Request) (*http.Response, error) {
+		requests++
+		payload, err := io.ReadAll(request.Body)
+		if err != nil {
+			return nil, err
+		}
+		if len(payload) > 1<<20 {
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"code":400,"message":"payload too large"}`))}, nil
+		}
+		var batch browserActivities
+		if err := json.Unmarshal(payload, &batch); err != nil {
+			return nil, err
+		}
+		for _, lottery := range batch.Lotteries {
+			uploaded = append(uploaded, "lottery:"+lottery.LotteryID)
+		}
+		for _, redBag := range batch.RedBags {
+			uploaded = append(uploaded, "redBag:"+redBag.RedBagID)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"code":200}`))}, nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var submitted int
+	err := workspace.uploadCollectedActivities(ctx, workspace.token, queue, func(_, count int) {
+		submitted += count
+		if submitted == 2 {
+			cancel()
+		}
+	})
+	slices.Sort(uploaded)
+	if err != nil || !slices.Equal(uploaded, []string{"lottery:1002", "redBag:1001"}) || submitted != 2 || requests != 2 || queue.snapshot(0).count() != 0 {
+		t.Fatalf("upload = %v; submitted = %d, requests = %d, err = %v", uploaded, submitted, requests, err)
 	}
 }

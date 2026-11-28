@@ -258,12 +258,7 @@ func (workspace *Workspace) assignAccountRoom(ctx context.Context, directory, to
 	if result.Code != 200 || !assignment.matched() {
 		return result
 	}
-	kind := "lottery"
-	if assignment.Room.RedBagID != "" {
-		kind = "redBag"
-	}
-	lottery := assignedLottery{roomID: assignment.Room.RoomID, activityID: assignment.Room.LotteryID}
-	panel, err := workspace.browsers.navigateTaskRoom(directory, liveHome+assignment.Room.WebRID, kind, time.Unix(assignment.Room.EndTime, 0), lottery, assignment.RoomLoadTimeoutSeconds, workspace.browserSessionCheck(ctx, token))
+	panel, err := workspace.browsers.navigateTaskRoom(ctx, directory, assignment, workspace.browserSessionCheck(ctx, token))
 	if errors.Is(err, errRoomAssignmentExpired) {
 		return apiResponse{Code: 409, Message: "匹配到的活动已结束。", Data: result.Data}
 	}

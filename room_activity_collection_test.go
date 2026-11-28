@@ -6,11 +6,74 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mxschmitt/playwright-go"
 )
+
+func TestCollectionReleasesBrowserPagesAfterBatch(t *testing.T) {
+	chromium := launchIsolatedChromium(t)
+	isolated, err := chromium.NewContext(playwright.BrowserNewContextOptions{ServiceWorkers: playwright.ServiceWorkerPolicyBlock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = isolated.Close() })
+	account, err := isolated.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing, err := isolated.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const webRID, roomID, activityID = "12345", "100000000012345", "100000000000000001"
+	end := time.Now().Add(2 * time.Minute).Unix()
+	base := strings.TrimSuffix(liveHome, "/")
+	entryURL := base + roomEntryPath + "?web_rid=" + webRID
+	detailsURL := base + lotteryDetailsPath + "?room_id=" + roomID
+	var pageCount atomic.Int32
+	if err := isolated.Route("**/*", func(route playwright.Route) {
+		contentType := "application/json"
+		var body string
+		switch route.Request().URL() {
+		case liveHome + webRID:
+			pageCount.Store(int32(len(isolated.Pages())))
+			contentType = "text/html"
+			body = fmt.Sprintf(`<script>fetch(%q).then(r=>r.json()).then(()=>fetch(%q))</script>`, entryURL, detailsURL)
+		case entryURL:
+			body = fmt.Sprintf(`{"status_code":0,"data":{"data":[{"id_str":%q,"user_count":20}]}}`, roomID)
+		case detailsURL:
+			body = fmt.Sprintf(`{"status_code":0,"data":{"lottery_info":{"lottery_id_str":%q,"draw_time":%d,"lucky_count":2,"conditions":[{"type":3}]}}}`, activityID, end)
+		default:
+			_ = route.Abort()
+			return
+		}
+		_ = route.Fulfill(playwright.RouteFulfillOptions{ContentType: playwright.String(contentType), Body: body})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	workspace := newWorkspace()
+	workspace.token = "collection-fixture"
+	source := &collectionSource{listing: listing}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	var activities []collectedBrowserLottery
+	var checked int
+	err = workspace.collectSourceRoomBatch(ctx, workspace.token, source, []*collectionSource{source}, defaultCollectionThreads,
+		collectionRoomIDs{Lottery: []string{webRID}},
+		func(result browserActivities) bool { activities = append(activities, result.Lotteries...); return true },
+		func(count, _ int) { checked += count },
+	)
+	if err != nil || checked != 1 || len(activities) != 1 || activities[0].LotteryID != activityID || activities[0].RoomID != roomID {
+		t.Fatalf("collection result = %+v, checked = %d, err = %v", activities, checked, err)
+	}
+	if pageCount.Load() != 3 || len(isolated.Pages()) != 2 || listing.IsClosed() || account.IsClosed() {
+		t.Fatalf("pages during collection = %d, after = %d; account/listing must remain open", pageCount.Load(), len(isolated.Pages()))
+	}
+}
 
 type collectionDetailTestClient struct {
 	playwright.APIRequestContext

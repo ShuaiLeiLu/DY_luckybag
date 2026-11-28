@@ -1486,7 +1486,9 @@ function showAssignedRoom(assignment, result) {
   const activity = result.panel?.kind === 'redBag' ? '红包' : '福袋';
   const failure = {
     roomChanged: `浏览器从直播间 ${result.room.webRid} 跳转到了其他页面。`,
-    activityChanged: '直播间当前福袋已更换。',
+    activityChanged: '直播间的福袋活动或开奖时间已变更。',
+    activityIconClickFailed: `未能点击${activity}图标。`,
+    activityPanelOpenFailed: `点击${activity}图标后未出现面板。`,
     unavailable: `未能打开${activity}面板。`,
     detailsUnavailable: '福袋面板已打开，暂未读到倒计时。',
     expired: '活动已结束。',
@@ -1497,6 +1499,7 @@ function showAssignedRoom(assignment, result) {
   }
   const panelMessage = result.panel?.participated ? '福袋面板显示已参与。' : ({
     visible: `已打开${activity}面板。`,
+    activityUnconfirmed: `已打开${activity}面板，暂无法确认它属于分配的活动。`,
     commentRequired: '福袋面板显示参与需要发评论。',
   }[result.panel?.status] ?? '');
   const { countdownSeconds, participants, bagCount } = result.panel ?? {};

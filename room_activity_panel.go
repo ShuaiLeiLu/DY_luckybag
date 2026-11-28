@@ -213,13 +213,6 @@ func confirmedRoomPanel(frame playwright.Frame, panelSelector, markerSelector st
 	return nil
 }
 
-func lotteryActivityID(request playwright.Request) string {
-	if details := readBrowserLottery(request); details != nil {
-		return details.ID
-	}
-	return ""
-}
-
 func liveRoomResponseURL(request playwright.Request, frame playwright.Frame, started float64) *url.URL {
 	if request.Method() != "GET" || (request.ResourceType() != "xhr" && request.ResourceType() != "fetch") ||
 		request.Frame() != frame || request.Timing().StartTime < started || request.RedirectedFrom() != nil {
@@ -555,12 +548,18 @@ func openRoomActivityPanelWithin(page playwright.Page, destination, kind string,
 			return result
 		}
 	}
+	return readOpenRoomActivityPanel(page, kind, expires)
+}
+
+func readOpenRoomActivityPanel(page playwright.Page, kind string, expires time.Time) (result roomActivityPanel) {
+	result.Kind, result.Status = kind, "unavailable"
 	remaining := time.Until(expires)
 	if remaining <= 0 {
 		result.Status = "expired"
 		return result
 	}
 	timeout := playwright.Float(max(1, min(remaining.Seconds()*1000, 1000)))
+	_, panelSelector := activityPanelSelectors(kind)
 	if kind == "redBag" {
 		content := page.FrameLocator(panelSelector).Locator(redBagContentSelector).First()
 		if err := content.WaitFor(playwright.LocatorWaitForOptions{
@@ -570,6 +569,7 @@ func openRoomActivityPanelWithin(page playwright.Page, destination, kind string,
 		}
 		return result
 	}
+	panel := page.Locator(panelSelector)
 	body, err := panel.InnerText(playwright.LocatorInnerTextOptions{Timeout: timeout})
 	if err == nil {
 		result.lotteryPanelStats = readLotteryPanelStats(body)
