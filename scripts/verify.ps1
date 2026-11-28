@@ -23,9 +23,10 @@ $desktopVersion = Get-GoVersion (Join-Path $project 'go.mod')
 $apiVersion = Get-GoVersion (Join-Path $project 'backend\api\go.mod')
 
 if (Get-Command node -ErrorAction SilentlyContinue) {
-    foreach ($file in @('frontend\web\workspace-template-config.js', 'frontend\web\workspace.js')) {
-        & node --check (Join-Path $project $file)
-        if ($LASTEXITCODE -ne 0) { throw "JavaScript 语法检查失败：$file" }
+    $scripts = Get-ChildItem (Join-Path $project 'frontend\web') -Filter '*.js' | Sort-Object Name
+    foreach ($file in $scripts) {
+        & node --check $file.FullName
+        if ($LASTEXITCODE -ne 0) { throw "JavaScript 语法检查失败：$($file.Name)" }
     }
 } else {
     Write-Warning '未找到 node，跳过 JavaScript 语法检查。'

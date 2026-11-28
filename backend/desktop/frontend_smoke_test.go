@@ -86,9 +86,14 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		}]);
 		await refreshTaskSchedules();
 		await refreshScheduleBrowserGroups();
+		renderBrowserGroups([{ id: 1, name: '测试分组', windows: [] }]);
+		renderBrowserWindows();
+		editBrowserGroup();
+		editBrowserWindow();
 		return {
 			config: typeof templateFilterDefaults,
 			workspace: typeof renderTaskAccounts,
+			browserGroups: typeof loadBrowserGroups,
 			reports: typeof loadHistory,
 			schedules: typeof editTaskSchedule,
 			range: templateRedRange({ redBagSubTypes: ['common_diamond'], redBagRange: 'diamond' }),
@@ -103,8 +108,8 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		t.Fatalf("unexpected frontend result: %#v", value)
 	}
 	limitOK := result["limit"] == 5 || result["limit"] == float64(5)
-	if result["config"] != "object" || result["workspace"] != "function" || result["reports"] != "function" ||
-		result["schedules"] != "function" ||
+	if result["config"] != "object" || result["workspace"] != "function" || result["browserGroups"] != "function" ||
+		result["reports"] != "function" || result["schedules"] != "function" ||
 		result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}
