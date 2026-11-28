@@ -19,6 +19,7 @@
 - 桌面端和 API 端不互相导入对方的 Go 模块。
 - 前端 `invoke(action)` 使用的 action 必须存在于桌面 `workspaceRoutes`。
 - 桌面 `workspaceRoutes` 的 API 路径必须能在 `backend/api` 的 `apiRoutes` 表中找到。
+- 未被前端 `workspaceRoutes` 暴露的 API 路由必须在 `architecture_test.go` 的桌面内部 allowlist 中声明。
 - API 路由表必须为每个路径提供 handler；只有注册和登录公开；只有两个导入接口使用原始请求体。
 - 桌面与 API 的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 必须保持 JSON 字段契约。
 - `workspace-template-config.js` 必须先于 `workspace.js` 加载，且保持 DOM-free；模板默认值和纯函数只能在该文件维护。

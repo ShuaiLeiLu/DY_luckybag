@@ -12,7 +12,7 @@
 | ID | 优先级 | 任务 | 证据 | 状态 |
 | --- | --- | --- | --- | --- |
 | ARCH-001 | P0 | 建立架构地图、状态所有权、ADR、进度和任务池 | 本目录 | 完成 |
-| ARCH-002 | P0 | 增加 action → workspaceRoutes → API 路径契约测试 | `architecture_test.go` | 完成 |
+| ARCH-002 | P0 | 增加 action → workspaceRoutes → API 路径双向契约测试，并显式声明桌面内部路由 | `architecture_test.go` | 完成 |
 | ARCH-003 | P0 | 增加前端嵌入资源覆盖检查 | `architecture_test.go` | 完成 |
 | ARCH-004 | P1 | 拆分 `backend/api/main.go`：启动、schema、router、模板、通用存储 | 已拆为 `main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go` | 完成 |
 | ARCH-005 | P1 | 提取 API schema 为单一权威 SQL 文件/常量 | 已独立到 `schema.go` | 完成 |

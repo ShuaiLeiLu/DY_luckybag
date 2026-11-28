@@ -90,6 +90,7 @@ func TestWorkspaceRouteContract(t *testing.T) {
 	if len(routes) == 0 {
 		t.Fatal("workspaceRoutes is empty")
 	}
+	workspaceAPIPaths := make(map[string]bool)
 
 	for _, action := range frontendInvokeActions(t, filepath.Join(root, "frontend", "web", "workspace.js")) {
 		if _, ok := routes[action]; !ok {
@@ -107,11 +108,47 @@ func TestWorkspaceRouteContract(t *testing.T) {
 			}
 		case strings.HasPrefix(route, "/api/"):
 			apiPath := strings.TrimPrefix(route, "/api/")
+			workspaceAPIPaths[apiPath] = true
 			if !apiPaths[apiPath] {
 				t.Errorf("workspaceRoutes[%q] = %s has no API dispatch case %q", action, route, apiPath)
 			}
 		default:
 			t.Errorf("workspaceRoutes[%q] = %q is not an API path", action, route)
+		}
+	}
+
+	desktopOnly := map[string]string{
+		"browser/openAccountBrowser":           "desktop opens the bound browser profile",
+		"history/importSQLite":                 "desktop imports a local SQLite backup",
+		"manager/liveAccountObserved":          "desktop reports account observations",
+		"manager/liveCollectionScope":          "desktop resolves the collection scope",
+		"manager/liveLotteryRunStatus":         "desktop polls live task status",
+		"manager/liveLotteryStatus":            "desktop polls a live task",
+		"manager/liveLotteryUpdate":            "desktop advances a live task",
+		"manager/startLiveLotteryBatch":        "desktop starts a live batch",
+		"manager/stopLiveLotteryBatch":         "desktop stops a live batch",
+		"manager/stopLiveLotteryWindows":       "desktop removes task windows",
+		"manager/stopSelectedLiveLotteryTasks": "desktop stops selected live tasks",
+		"taskSchedules/importLegacy":           "desktop imports legacy schedules",
+		"taskSchedules/liveDispatch":           "desktop claims scheduled live tasks",
+		"templates/archive":                    "desktop exports a template archive",
+		"templates/import":                     "desktop imports a template archive",
+		"user/getUserInfo":                     "desktop refreshes the local session",
+		"v2/addLiveRoom":                       "desktop uploads collected rooms",
+		"v2/checkLiveRoom":                     "desktop checks collected rooms",
+		"v2/live-room/match":                   "desktop matches collected rooms",
+	}
+	for apiPath := range apiPaths {
+		if workspaceAPIPaths[apiPath] {
+			continue
+		}
+		if _, ok := desktopOnly[apiPath]; !ok {
+			t.Errorf("API route %q is neither in workspaceRoutes nor declared desktop-only", apiPath)
+		}
+	}
+	for apiPath := range desktopOnly {
+		if !apiPaths[apiPath] {
+			t.Errorf("desktop-only route %q is not present in the API route table", apiPath)
 		}
 	}
 }

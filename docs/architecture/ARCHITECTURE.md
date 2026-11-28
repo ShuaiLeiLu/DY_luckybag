@@ -59,7 +59,7 @@ backend/api/router.go  apiRoutes 路由表
 handler → PostgreSQL
 ```
 
-`workspaceRoutes` 是 action 到 API 路径的桌面端权威表；`apiRoutes` 是 API 路径、鉴权策略和请求体策略的权威表。两边的对应关系由 `architecture_test.go` 自动检查，路由表自身的 public/raw-body 约束由 `backend/api/router_test.go` 检查。
+`workspaceRoutes` 是 action 到 API 路径的桌面端权威表；`apiRoutes` 是 API 路径、鉴权策略和请求体策略的权威表。两边的对应关系由 `architecture_test.go` 双向检查：前端可达路径必须存在，桌面内部路径必须在显式 allowlist 中声明。路由表自身的 public/raw-body 约束由 `backend/api/router_test.go` 检查。
 
 ## 5. 状态所有权
 
