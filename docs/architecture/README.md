@@ -12,7 +12,7 @@
 
 ## 自动化检查
 
-`backend/desktop/architecture_test.go` 随桌面模块测试运行，当前约束：
+桌面模块的架构、配置和前端契约测试随 `go test ./...` 运行，当前约束：
 
 - 前端、桌面后端和 API 后端的固定目录存在，旧的根目录 `public/`、`server/` 不再出现。
 - `mygo.json` 的 `main` 指向 `./backend/desktop`，Compose 的 API 构建上下文指向 `./backend/api`。
@@ -29,11 +29,14 @@
 - 单个 Go 源文件不超过 800 行，防止新的单体文件继续增长。
 - 前端脚本和样式有行数预算；新增文件默认不超过 800 行，`workspace.js` 和 `workspace.css` 是仅有的临时例外。
 - API 端口、Compose 映射、Dockerfile EXPOSE 和默认数据库 DSN 必须一致。
+- 旧 SHA-256 密码兼容路径和 bcrypt 登录路径必须同时可验证。
 - 在本机整理后的工作区中，`verify.ps1` 还会检查单一 `main` 分支、单一 worktree 和顶层无兼容链接。
 
 运行：
 
 ```powershell
+go test ./...
+Set-Location backend\api
 go test ./...
 ```
 
