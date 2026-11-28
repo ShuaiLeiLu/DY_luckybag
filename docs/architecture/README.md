@@ -23,10 +23,12 @@
 - 前端 `window.mygo.call('Workspace.*')` 调用的每个方法都必须存在于桌面 `Workspace` 类型。
 - API 路由表必须为每个路径提供 handler；只有注册和登录公开；只有两个导入接口使用原始请求体。
 - 桌面与 API 的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 必须保持 JSON 字段契约。
-- `workspace-template-config.js` 必须先于 `workspace.js` 加载，且保持 DOM-free；`workspace-reports.js` 和 `workspace-schedules.js` 必须在 `workspace.js` 之后加载。
+- `workspace-template-config.js` 必须先于 `workspace.js` 加载，且保持 DOM-free；`workspace-collection.js`、`workspace-settings.js`、`workspace-browser-groups.js`、`workspace-reports.js` 和 `workspace-schedules.js` 必须在 `workspace.js` 之后加载。
 - `workspace-tokens.css` 必须先于 `workspace.css` 加载；设计令牌只能在该文件维护。
 - `frontend/web/` 中的每个静态文件都必须被 `frontend/embed.go` 嵌入。
 - 单个 Go 源文件不超过 800 行，防止新的单体文件继续增长。
+- 前端脚本和样式有行数预算；新增文件默认不超过 800 行，`workspace.js` 和 `workspace.css` 是仅有的临时例外。
+- API 端口、Compose 映射、Dockerfile EXPOSE 和默认数据库 DSN 必须一致。
 
 运行：
 
