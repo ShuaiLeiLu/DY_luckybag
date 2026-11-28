@@ -103,6 +103,10 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 			reports: typeof loadHistory,
 			schedules: typeof editTaskSchedule,
 			settingsValue: get('diagnostics-value').value,
+			settingsEnabled: !get('auto-pause-live').disabled,
+			collectionStartDisabled: get('start-lottery-collection').disabled,
+			collectionStopDisabled: get('stop-lottery-collection').disabled,
+			browserGroupOptions: get('browser-group-list').options.length,
 			range: templateRedRange({ redBagSubTypes: ['common_diamond'], redBagRange: 'diamond' }),
 			limit: templateRoomAccountLimit({ value: '5' }),
 		};
@@ -115,9 +119,12 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		t.Fatalf("unexpected frontend result: %#v", value)
 	}
 	limitOK := result["limit"] == 5 || result["limit"] == float64(5)
+	browserGroupOK := result["browserGroupOptions"] == 1 || result["browserGroupOptions"] == float64(1)
 	if result["config"] != "object" || result["workspace"] != "function" || result["collection"] != "function" ||
 		result["settings"] != "function" || result["browserGroups"] != "function" || result["reports"] != "function" || result["schedules"] != "function" ||
-		result["settingsValue"] != "{}" || result["range"] != "diamond" || !limitOK {
+		result["settingsValue"] != "{}" || result["settingsEnabled"] != true ||
+		result["collectionStartDisabled"] != false || result["collectionStopDisabled"] != true || !browserGroupOK ||
+		result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}
 	if len(browserErrors) != 0 {
