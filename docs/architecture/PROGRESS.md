@@ -11,20 +11,21 @@
 | B6 | 2026-11-28 | 本次提交 | 前端提取模板默认值与纯函数到 `workspace-template-config.js`；增加脚本顺序和 DOM-free 边界检查 | 桌面 `go test ./...`、`go vet ./...`、jsdom 加载与纯函数断言 |
 | B7 | 2026-11-28 | 本次提交 | API 路由双向契约：桌面内部路由进入显式 allowlist，未声明的新路由会使测试失败 | 桌面 `go test ./...`、`go vet ./...` |
 | B8 | 2026-11-28 | 本次提交 | 静态检查清理未使用代码；记录 Playwright 弃用 API 迁移项 | `staticcheck -checks U1000`、桌面 `go test ./...` |
+| B9 | 2026-11-28 | 本次提交 | 福袋任务筛选、预算和中奖停止规则独立为 `bag_task_rules.go`，并补充规则测试 | API `go test ./...`、`go vet ./...` |
 
 ## 当前基线
 
 - 仓库：`qihang-replica`
 - 分支：`main`（治理分支已合并并删除，工作区已回收）
 - 基线提交：`aac6fa5`
-- 桌面模块：51 个 Go 文件，约 11,307 行
-- API 模块：49 个 Go 文件，约 11,452 行
+- 桌面模块：51 个 Go 文件，约 11,467 行
+- API 模块：51 个 Go 文件，约 11,619 行
 - 前端：5 个文件，`workspace.js` 约 3,216 行，模板配置模块 214 行
-- 测试：66 个 Go 测试函数
+- 测试：74 个 Go 测试函数
 
 ## 下一批
 
 - B5：前端提取 action 清单、常量和纯函数，保持零构建依赖。
-- B9：评估按视图拆分 `workspace.js` 的 DOM 逻辑。
-- B10：评估 Playwright `ElementHandle` 到 `Locator` 的迁移。
+- B10：评估按视图拆分 `workspace.js` 的 DOM 逻辑。
+- B11：评估 Playwright `ElementHandle` 到 `Locator` 的迁移。
 

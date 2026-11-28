@@ -19,7 +19,7 @@
 | ARCH-006 | P1 | 将 API 路由分派改为可测试的路由表，保留鉴权和 body 规则 | `backend/api/router.go`、`router_test.go` | 完成 |
 | ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 750 行 + `lottery_collection_rooms.go`、`lottery_collection_discovery.go` | 完成 |
 | ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 637 行 + `live_lottery_commands.go` | 完成 |
-| ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go` | 626/797 行 + `live_lottery_http.go`、`bag_task_http.go` | 完成 |
+| ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go` | 626/591 行 + `live_lottery_http.go`、`bag_task_http.go`、`bag_task_rules.go` | 完成 |
 | ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | `apiResponse` / `response` | 待做 |
 | ARCH-011 | P2 | 为重复的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 建立字段契约测试 | `architecture_test.go` 的 `TestBoundaryDTOContract` | 完成 |
 | ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 模板默认值与纯函数已到 `workspace-template-config.js` | 部分完成 |
