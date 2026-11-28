@@ -17,9 +17,9 @@
 | ARCH-004 | P1 | 拆分 `backend/api/main.go`：启动、schema、router、模板、通用存储 | 已拆为 `main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go` | 完成 |
 | ARCH-005 | P1 | 提取 API schema 为单一权威 SQL 文件/常量 | 已独立到 `schema.go` | 完成 |
 | ARCH-006 | P1 | 将 API 路由分派改为可测试的路由表，保留鉴权和 body 规则 | `backend/api/router.go`、`router_test.go` | 完成 |
-| ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 1098 行 | 待做 |
-| ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 905 行 | 待做 |
-| ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` | 868 行 | 待做 |
+| ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 750 行 + `lottery_collection_rooms.go`、`lottery_collection_discovery.go` | 完成 |
+| ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 637 行 + `live_lottery_commands.go` | 完成 |
+| ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go` | 626/797 行 + `live_lottery_http.go`、`bag_task_http.go` | 完成 |
 | ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | `apiResponse` / `response` | 待做 |
 | ARCH-011 | P2 | 收敛重复的 `activityTimingRange`、`liveAccountObservationResult` 等边界结构 | 桌面/API 各一份 | 待做 |
 | ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 6835 行文本 | 待做 |
@@ -39,7 +39,7 @@
 
 ## 4. 规范偏离清单
 
-- 大文件超过 800 行：`lottery_collection_job.go`、`live_lottery_task.go`、`live_lottery_tasks.go`、`bag_task.go`。
+- Go 源文件已全部拆分到 800 行以内，架构测试强制该预算。
 - 前端没有模块边界，所有逻辑共享全局作用域。
 - 缺少自动检查：跨模块导入、资源嵌入覆盖、action/path 漂移、文件规模。
 - 迁移 SQL 已独立到 `schema.go`，但仍是单一大 SQL 常量；后续按领域拆分时需要保持执行顺序。

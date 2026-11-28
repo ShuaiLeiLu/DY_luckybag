@@ -1,6 +1,6 @@
 # 系统架构地图
 
-基线日期：2026-11-28。当前仓库约 2.1 万行 Go、6800 行前端资源和 57 个 Go 测试。
+基线日期：2026-11-28。当前仓库约 2.28 万行 Go、3270 行前端脚本和 66 个 Go 测试。
 
 ## 1. 系统上下文
 
@@ -88,11 +88,11 @@ handler → PostgreSQL
 
 | 文件 | 行数 | 问题 | 处理方向 |
 | --- | ---: | --- | --- |
-| `backend/desktop/lottery_collection_job.go` | 1098 | 采集生命周期、队列、页面、解析混在一个文件 | 按生命周期/队列/解析拆分 |
-| `backend/desktop/live_lottery_task.go` | 905 | 启动、停止、状态、执行混在一起 | 按命令/查询/执行拆分 |
-| `backend/api/live_lottery_tasks.go` | 868 | 多个命令和查询共处一文件 | 按命令/查询拆分 |
-| `backend/api/bag_task.go` | 860 | 任务状态机和处理器混合 | 提取状态机与 HTTP 适配 |
-| `frontend/web/workspace.js` | 6835 行文本 | 单文件承载全部 UI 状态和视图 | 先提取纯工具/常量，再按视图拆分 |
+| `backend/desktop/lottery_collection_job.go` | 750 | 采集生命周期与状态；房间集合与发现逻辑已独立 | 后续按执行与队列继续拆分 |
+| `backend/desktop/live_lottery_task.go` | 637 | 执行循环；启动/停止/状态已独立 | 观察执行阶段边界 |
+| `backend/api/live_lottery_tasks.go` | 626 | 任务模型与更新事务；HTTP 适配已独立 | 后续拆分更新事务 |
+| `backend/api/bag_task.go` | 797 | 状态机与推进；HTTP 适配已独立 | 后续拆分筛选和预算规则 |
+| `frontend/web/workspace.js` | 3270 | 单文件承载全部 UI 状态和视图 | 先提取纯工具/常量，再按视图拆分 |
 
 ## 8. 当前规范偏离
 

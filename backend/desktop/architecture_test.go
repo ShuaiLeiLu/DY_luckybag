@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-const architectureFileLineBudget = 1200
+const architectureFileLineBudget = 800
 
 func architectureRoot(t *testing.T) string {
 	t.Helper()

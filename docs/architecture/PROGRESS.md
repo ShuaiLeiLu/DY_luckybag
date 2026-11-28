@@ -6,20 +6,21 @@
 | B1 | 2026-11-28 | 本次提交 | 将桌面 action → API 路径表独立为 `backend/desktop/routes.go` | `go test ./...`、`go vet ./...` |
 | B2 | 2026-11-28 | 本次提交 | 拆分 API 单体：`main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go`、`helpers.go` | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
 | B3 | 2026-11-28 | 本次提交 | API 路由改为 `apiRoutes` 表，显式记录 handler、public 和 body 策略；新增路由表约束测试 | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
+| B4 | 2026-11-28 | 本次提交 | 拆分四个大文件：采集发现、直播命令、直播 HTTP、福袋 HTTP；Go 单文件预算降至 800 行 | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
 
 ## 当前基线
 
 - 仓库：`qihang-replica`
-- 分支：`codex/architecture-governance`
-- 基线提交：`b8e4f8e`
-- 桌面模块：46 个 Go 文件，约 10,385 行
-- API 模块：40 个 Go 文件，约 10,809 行
-- 前端：4 个文件，约 6,835 行文本
-- 测试：57 个 Go 测试函数
+- 分支：`main`（治理分支已合并并删除，工作区已回收）
+- 基线提交：`aac6fa5`
+- 桌面模块：51 个 Go 文件，约 11,307 行
+- API 模块：49 个 Go 文件，约 11,452 行
+- 前端：4 个文件，`workspace.js` 约 3,270 行
+- 测试：66 个 Go 测试函数
 
 ## 下一批
 
-- B4：拆分 `backend/desktop/lottery_collection_job.go` 和 `live_lottery_task.go`。
-- B5：拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go`。
-- B6：前端提取 action 清单、常量和纯函数，保持零构建依赖。
+- B5：前端提取 action 清单、常量和纯函数，保持零构建依赖。
+- B6：评估桌面/API 边界 DTO 的重复定义，先建立契约测试再收敛。
+- B7：清理未使用函数并补充关键状态机测试。
 
