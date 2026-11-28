@@ -32,6 +32,7 @@
 | ARCH-019 | P2 | 提取设计令牌为单一权威样式文件 | `frontend/web/workspace-tokens.css` | 完成 |
 | ARCH-020 | P2 | 增加前端 `Workspace.*` 调用与桌面方法绑定契约测试 | `architecture_test.go` 的 `TestWorkspaceBindingContract` | 完成 |
 | ARCH-021 | P2 | 将迁移 SQL 提为具名常量并加指纹测试 | `schema.go` 的 `schemaSQL`、`schema_test.go` | 完成 |
+| ARCH-022 | P2 | 锁定 API 端口和数据库 DSN 在桌面、Compose、Dockerfile、构建脚本中的一致性 | `configuration_test.go` 的 `TestServiceConfigurationContract` | 完成 |
 
 ## 3. 重复实现清单
 
@@ -51,6 +52,7 @@
 - 已具备跨模块导入、资源嵌入、action/path 双向契约、脚本顺序、DTO 字段和文件规模检查；仍缺前端运行时行为自动化测试。
 - 迁移 SQL 已独立到 `schema.go`，但仍是单一大 SQL 常量；后续按领域拆分时需要保持执行顺序。
 - API 路由表与桌面路由表分别维护路径字符串，已由 `architecture_test.go` 和 `router_test.go` 双重校验。
+- API 端口和默认数据库 DSN 仍分别写在桌面、Compose、Dockerfile 和本地构建脚本中，已由 `configuration_test.go` 锁定一致性；修改时必须同步更新并运行该测试。
 - `workspace.css` 仍有 2291 行；设计令牌已独立，视图样式尚未按视图拆分。
 
 ## 5. 待确认

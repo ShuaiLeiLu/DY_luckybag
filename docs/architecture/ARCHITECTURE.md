@@ -56,6 +56,7 @@ C:\workspace\dy\
 4. 桌面端不保存可恢复的业务真相。模板、计划、历史、采集房间和直播任务以 PostgreSQL 为准。
 5. 桌面端只保存执行期状态和本机文件状态，例如 Playwright 资料目录、窗口置顶和当前页面。
 6. API 不感知 WebView2、Playwright 页面或桌面窗口句柄。
+7. API 端口和默认数据库 DSN 在桌面、Compose、Dockerfile 和本地构建脚本中必须一致，由 `configuration_test.go` 检查。
 
 ## 4. 调用契约链
 
