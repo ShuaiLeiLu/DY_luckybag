@@ -104,7 +104,8 @@ handler → PostgreSQL
 
 | 文件 | 行数 | 问题 | 处理方向 |
 | --- | ---: | --- | --- |
-| `backend/desktop/lottery_collection_job.go` | 750 | 采集生命周期与状态；房间集合与发现逻辑已独立 | 后续按执行与队列继续拆分 |
+| `backend/desktop/lottery_collection_job.go` | 425 | 采集生命周期与状态；房间集合、发现和扫描队列已独立 | 保持为采集状态机 |
+| `backend/desktop/lottery_collection_scan.go` | 336 | 扫描循环、工作页绑定、房间批量采集 | 保持为采集执行管线 |
 | `backend/desktop/live_lottery_task.go` | 637 | 执行循环；启动/停止/状态已独立 | 观察执行阶段边界 |
 | `backend/api/live_lottery_tasks.go` | 626 | 任务模型与更新事务；HTTP 适配已独立 | 后续拆分更新事务 |
 | `backend/api/bag_task.go` | 591 | 状态机与推进；HTTP 适配和筛选/预算规则已独立 | 观察轮次推进边界 |

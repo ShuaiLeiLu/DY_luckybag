@@ -17,7 +17,7 @@
 | ARCH-004 | P1 | 拆分 `backend/api/main.go`：启动、schema、router、模板、通用存储 | 已拆为 `main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go` | 完成 |
 | ARCH-005 | P1 | 提取 API schema 为单一权威 SQL 文件/常量 | 已独立到 `schema.go` | 完成 |
 | ARCH-006 | P1 | 将 API 路由分派改为可测试的路由表，保留鉴权和 body 规则 | `backend/api/router.go`、`router_test.go` | 完成 |
-| ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 750 行 + `lottery_collection_rooms.go`、`lottery_collection_discovery.go` | 完成 |
+| ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 425 行 + `lottery_collection_rooms.go`、`lottery_collection_discovery.go`、`lottery_collection_scan.go` | 完成 |
 | ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 637 行 + `live_lottery_commands.go` | 完成 |
 | ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go` | 626/591 行 + `live_lottery_http.go`、`bag_task_http.go`、`bag_task_rules.go` | 完成 |
 | ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | 已评估：保持进程内显式 envelope，见 ADR-0003；`write`/`serverError` 已是现有辅助 | 不合并 |

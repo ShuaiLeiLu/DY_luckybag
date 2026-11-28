@@ -28,6 +28,7 @@
 | B23 | 2026-11-28 | 本次提交 | 将直播采集的轮询、状态、来源选择和看板徽标封装到 `workspace-collection.js` | Chromium 冒烟测试、桌面/API `go test ./...` |
 | B24 | 2026-11-28 | 本次提交 | 增加服务配置契约测试，锁定 API 端口、Compose 映射、Dockerfile EXPOSE 和默认数据库 DSN | 桌面 `go test ./...` |
 | B25 | 2026-11-28 | 本次提交 | 冒烟测试增加设置、采集和账号分组的 DOM 状态断言 | Chromium 冒烟测试 |
+| B26 | 2026-11-28 | 本次提交 | 将采集扫描循环、工作页绑定和房间批量采集拆到 `lottery_collection_scan.go` | 桌面/API `go test ./...`、`go vet ./...` |
 
 ## 当前基线
 
