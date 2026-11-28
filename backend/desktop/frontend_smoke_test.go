@@ -84,8 +84,9 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected frontend result: %#v", value)
 	}
+	limitOK := result["limit"] == 5 || result["limit"] == float64(5)
 	if result["config"] != "object" || result["workspace"] != "function" ||
-		result["range"] != "diamond" || result["limit"] != float64(5) {
+		result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}
 	if len(browserErrors) != 0 {
