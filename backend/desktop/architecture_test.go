@@ -228,6 +228,13 @@ func TestFrontendScriptOrder(t *testing.T) {
 	if config >= workspace {
 		t.Error("workspace-template-config.js must load before workspace.js")
 	}
+	collection, ok := order["workspace-collection.js"]
+	if !ok {
+		t.Fatal("index.html does not load workspace-collection.js")
+	}
+	if collection <= workspace {
+		t.Error("workspace-collection.js must load after workspace.js")
+	}
 	settings, ok := order["workspace-settings.js"]
 	if !ok {
 		t.Fatal("index.html does not load workspace-settings.js")

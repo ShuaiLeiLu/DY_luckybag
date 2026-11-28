@@ -90,11 +90,14 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		renderBrowserWindows();
 		editBrowserGroup();
 		editBrowserWindow();
+		resetCollectionView();
+		await loadBoardCollectionSnapshot();
 		resetSettingsView();
 		await ensureDiagnosticsLoaded();
 		return {
 			config: typeof templateFilterDefaults,
 			workspace: typeof renderTaskAccounts,
+			collection: typeof resetCollectionView,
 			settings: typeof resetSettingsView,
 			browserGroups: typeof loadBrowserGroups,
 			reports: typeof loadHistory,
@@ -112,8 +115,8 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		t.Fatalf("unexpected frontend result: %#v", value)
 	}
 	limitOK := result["limit"] == 5 || result["limit"] == float64(5)
-	if result["config"] != "object" || result["workspace"] != "function" || result["settings"] != "function" ||
-		result["browserGroups"] != "function" || result["reports"] != "function" || result["schedules"] != "function" ||
+	if result["config"] != "object" || result["workspace"] != "function" || result["collection"] != "function" ||
+		result["settings"] != "function" || result["browserGroups"] != "function" || result["reports"] != "function" || result["schedules"] != "function" ||
 		result["settingsValue"] != "{}" || result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}

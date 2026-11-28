@@ -30,10 +30,6 @@ let editingBrowserGroup;
 let editingBrowserWindow;
 let taskAccountGeneration = 0;
 let roomAssignment;
-let lotteryCollectionPoll;
-let lotteryCollectionGeneration = 0;
-let lotteryCollectionSourceGeneration = 0;
-let lotteryCollectionState;
 let liveLotteryTask;
 let liveLotteryPoll;
 let liveLotteryGeneration = 0;
@@ -121,12 +117,7 @@ function showAuth(text = '', failed = false) {
   get('auth').hidden = false;
   get('account-name').textContent = '';
   get('live-room-form').reset();
-  clearTimeout(lotteryCollectionPoll);
-  lotteryCollectionGeneration++;
-  lotteryCollectionSourceGeneration++;
-  get('lottery-collection-source').replaceChildren(new Option('独立采集窗口', ''));
-  message('lottery-collection-source-status', '');
-  showLotteryCollection();
+  if (typeof resetCollectionView === 'function') resetCollectionView();
   clearTimeout(liveLotteryPoll);
   liveLotteryGeneration++;
   viewedLiveSchedule = undefined;
@@ -231,8 +222,7 @@ async function checkHealth() {
 
 function openView(view, scheduleId) {
   clearTimeout(taskSchedulePoll);
-  clearTimeout(lotteryCollectionPoll);
-  lotteryCollectionGeneration++;
+  if (typeof leaveCollectionView === 'function') leaveCollectionView();
   clearTimeout(liveLotteryPoll);
   liveLotteryGeneration++;
   viewedLiveSchedule = view === 'task-board' ? scheduleId : undefined;
@@ -251,94 +241,12 @@ function openView(view, scheduleId) {
     void loadBoardCollectionSnapshot();
   }
   if (view === 'live-room' && authenticated) {
-    void refreshLotteryCollection();
-    void loadLotteryCollectionSources();
+    if (typeof enterCollectionView === 'function') void enterCollectionView();
   }
   if (view === 'diagnostics' && authenticated) {
     get('read-notification-sounds').click();
     void readLiveTaskConcurrency();
     void ensureDiagnosticsLoaded().catch(error => message('workspace-message', error.message, true));
-  }
-}
-
-function showLotteryCollection(state) {
-  lotteryCollectionState = state;
-  const running = state?.status === 'running';
-  const stopping = state?.status === 'stopping';
-  const threads = get('lottery-collection-thread-count');
-  threads.disabled = running || stopping;
-  threads.value = String(state?.threadCount ?? 5);
-  const scope = get('lottery-collection-scope');
-  scope.disabled = stopping || (running && state.automatic);
-  scope.value = state?.scope ?? 'all';
-  const source = get('lottery-collection-source');
-  source.disabled = running || stopping;
-  if (source.disabled) source.value = String(state?.sourceWindowId ?? '');
-  get('start-lottery-collection').disabled = running || stopping;
-  get('stop-lottery-collection').disabled = !running;
-  const counts = `已检查 ${state?.checked ?? 0} 个直播间，提交 ${state?.submitted ?? 0} 条活动。`;
-  const account = state?.accountSession === 'offline' ? '采集窗口尚未登录，请在采集窗口登录。'
-    : state?.accountSession === 'online' ? '采集窗口已连接。' : '';
-  const sources = state?.sourceCount ? `已验证 ${state.sourceCount} 个采集会话。` : '';
-  const text = {
-    running: `${state?.automatic ? '正在随直播任务采集。' : '采集中。'}${account}${sources}${counts}`,
-    stopping: `正在停止采集。${counts}`,
-    stopped: `采集已停止。${counts}`,
-    failed: state?.message || '直播活动采集失败。',
-  }[state?.status] ?? '';
-  const status = get('lottery-collection-status');
-  const failed = state?.status === 'failed';
-  if (status.textContent !== text || status.dataset.error !== String(failed)) {
-    message('lottery-collection-status', text, failed);
-  }
-  syncCollectionUi(state);
-}
-
-async function loadLotteryCollectionSources() {
-  const generation = ++lotteryCollectionSourceGeneration;
-  try {
-    const catalog = await invoke('listBrowserGroups');
-    if (generation !== lotteryCollectionSourceGeneration || !authenticated || get('live-room').hidden) return;
-    const source = get('lottery-collection-source');
-    const active = ['running', 'stopping'].includes(lotteryCollectionState?.status);
-    const selected = active ? String(lotteryCollectionState?.sourceWindowId ?? '') : source.value;
-    const groups = catalog.filter(group => group.windows.length > 0).map(group => {
-      const options = document.createElement('optgroup');
-      options.label = group.name;
-      options.append(...group.windows.map(windowRecord => new Option(windowRecord.name, String(windowRecord.id))));
-      return options;
-    });
-    source.replaceChildren(new Option('独立采集窗口', ''), ...groups);
-    source.value = [...source.options].some(option => option.value === selected) ? selected : '';
-    message('lottery-collection-source-status', '');
-  } catch (error) {
-    if (generation === lotteryCollectionSourceGeneration && authenticated && !get('live-room').hidden) {
-      message('lottery-collection-source-status', error.message || '无法读取账号窗口。', true);
-    }
-  }
-}
-
-async function refreshLotteryCollection(method = 'LotteryCollectionStatus', ...values) {
-  clearTimeout(lotteryCollectionPoll);
-  const generation = ++lotteryCollectionGeneration;
-  if (method !== 'LotteryCollectionStatus') {
-    get('start-lottery-collection').disabled = true;
-    get('stop-lottery-collection').disabled = true;
-    get('lottery-collection-thread-count').disabled = true;
-    get('lottery-collection-scope').disabled = true;
-    get('lottery-collection-source').disabled = true;
-  }
-  try {
-    const state = unwrap(await window.mygo.call(`Workspace.${method}`, ...values));
-    if (generation !== lotteryCollectionGeneration) return;
-    showLotteryCollection(state);
-    if (state.status === 'running' || state.status === 'stopping') {
-      lotteryCollectionPoll = setTimeout(refreshLotteryCollection, 1500);
-    }
-  } catch (error) {
-    if (generation !== lotteryCollectionGeneration) return;
-    showLotteryCollection(lotteryCollectionState);
-    message('lottery-collection-status', error.message || '无法读取采集状态。', true);
   }
 }
 
@@ -1713,19 +1621,6 @@ get('live-room-form').addEventListener('submit', event => {
     message('workspace-message', '已在 Playwright 浏览器打开直播间。');
   });
 });
-get('start-lottery-collection').addEventListener('click', () => {
-  const selected = get('lottery-collection-source').value;
-  if (selected) void refreshLotteryCollection('StartWindowLotteryCollection', Number(selected));
-  else void refreshLotteryCollection('StartLotteryCollection');
-});
-get('stop-lottery-collection').addEventListener('click', () => void refreshLotteryCollection('StopLotteryCollection'));
-get('lottery-collection-thread-count').addEventListener('change', event => {
-  const value = event.currentTarget.valueAsNumber;
-  void refreshLotteryCollection('SetLotteryCollectionThreadCount', Number.isNaN(value) ? 1 : value);
-});
-get('lottery-collection-scope').addEventListener('change', event => {
-  void refreshLotteryCollection('SetLotteryCollectionScope', event.currentTarget.value);
-});
 get('bind-window-template').addEventListener('click', () => {
   const windowIds = selectedTaskAccounts().map(input => Number(input.value));
   const templateId = Number(get('test-bag-start-template').value);
@@ -2040,36 +1935,6 @@ void restoreRememberedLogin();
 void readWindowPin();
 void checkHealth();
 
-/* ==================== QIHANG 2.0.6 WORKSPACE UI SYNC ==================== */
-function syncCollectionUi(state) {
-  const statusMap = { running: '采集中', stopping: '停止中', stopped: '已停止', failed: '采集异常' };
-  const label = statusMap[state?.status] ?? '未启动';
-  const running = state?.status === 'running';
-  const failed = state?.status === 'failed';
-  const checked = state?.checked ?? 0;
-  const submitted = state?.submitted ?? 0;
-  const session = state?.accountSession === 'online' ? '已连接'
-    : state?.accountSession === 'offline' ? '未登录' : '待连接';
-
-  for (const id of ['board-collect-dot', 'collect-page-dot']) {
-    const dot = get(id);
-    if (!dot) continue;
-    dot.classList.toggle('active', running);
-    dot.classList.toggle('error', failed);
-  }
-  if (get('board-collect-state')) get('board-collect-state').textContent = running ? `采集中 · ${state?.threadCount ?? 5} 线程` : label;
-  if (get('board-collect-metrics')) {
-    get('board-collect-metrics').textContent = state?.status
-      ? `已检查 ${checked} 个直播间 · 已提交 ${submitted} 条活动 · 会话 ${session}`
-      : '就绪 · 随直播任务自动协同采集';
-  }
-  if (get('collect-metric-status')) get('collect-metric-status').textContent = label;
-  if (get('collect-metric-checked')) get('collect-metric-checked').textContent = String(checked);
-  if (get('collect-metric-submitted')) get('collect-metric-submitted').textContent = String(submitted);
-  if (get('collect-metric-session')) get('collect-metric-session').textContent = session;
-  if (get('summary-collect-state')) get('summary-collect-state').textContent = label;
-}
-
 function syncAccountWorkspaceView() {
   const tbody = get('account-grid-rows');
   const selectedInputs = selectedTaskAccounts();
@@ -2174,15 +2039,6 @@ function syncAccountWorkspaceView() {
   if (get('summary-test-found')) get('summary-test-found').textContent = String(testActs.length);
   if (get('summary-test-joined')) get('summary-test-joined').textContent = String(testBagTask?.progress?.joined ?? 0);
   if (get('summary-test-wins')) get('summary-test-wins').textContent = String(testActs.filter(a => a.stage === 'won').length);
-}
-
-async function loadBoardCollectionSnapshot() {
-  try {
-    const state = unwrap(await window.mygo.call('Workspace.LotteryCollectionStatus'));
-    if (authenticated) syncCollectionUi(state);
-  } catch {
-    // Keep current toolbar badge if background fetch fails.
-  }
 }
 
 function syncActiveTemplateCard() {
