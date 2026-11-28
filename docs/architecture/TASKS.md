@@ -20,7 +20,7 @@
 | ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 750 行 + `lottery_collection_rooms.go`、`lottery_collection_discovery.go` | 完成 |
 | ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 637 行 + `live_lottery_commands.go` | 完成 |
 | ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go` | 626/591 行 + `live_lottery_http.go`、`bag_task_http.go`、`bag_task_rules.go` | 完成 |
-| ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | `apiResponse` / `response` | 待做 |
+| ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | 已评估：保持进程内显式 envelope，见 ADR-0003；`write`/`serverError` 已是现有辅助 | 不合并 |
 | ARCH-011 | P2 | 为重复的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 建立字段契约测试 | `architecture_test.go` 的 `TestBoundaryDTOContract` | 完成 |
 | ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 模板默认值与纯函数已到 `workspace-template-config.js` | 部分完成 |
 | ARCH-013 | P2 | 用静态检查清理未使用代码 | `staticcheck -checks U1000` 通过；移除未使用的 `assignedLottery` | 完成 |
