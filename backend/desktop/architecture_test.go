@@ -265,6 +265,46 @@ func TestFrontendScriptOrder(t *testing.T) {
 	}
 }
 
+func TestFrontendFileBudget(t *testing.T) {
+	root := architectureRoot(t)
+	limits := map[string]int{
+		"frontend/web/workspace.js":                 2200,
+		"frontend/web/workspace.css":                2350,
+		"frontend/web/workspace-reports.js":         400,
+		"frontend/web/workspace-schedules.js":       300,
+		"frontend/web/workspace-settings.js":        320,
+		"frontend/web/workspace-collection.js":      220,
+		"frontend/web/workspace-template-config.js": 260,
+		"frontend/web/workspace-browser-groups.js":  160,
+		"frontend/web/workspace-tokens.css":         100,
+	}
+	for name := range limits {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); err != nil {
+			t.Errorf("frontend budget entry for missing file %s: %v", name, err)
+		}
+	}
+	for _, pattern := range []string{"*.js", "*.css"} {
+		files, err := filepath.Glob(filepath.Join(root, "frontend", "web", pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, filename := range files {
+			relative, err := filepath.Rel(root, filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			relative = filepath.ToSlash(relative)
+			limit, ok := limits[relative]
+			if !ok {
+				limit = 800
+			}
+			if lines := countLines(t, filename); lines > limit {
+				t.Errorf("%s has %d lines, budget %d", relative, lines, limit)
+			}
+		}
+	}
+}
+
 func TestFrontendStyleOrder(t *testing.T) {
 	root := architectureRoot(t)
 	source := readFile(t, filepath.Join(root, "frontend", "web", "index.html"))
