@@ -31,6 +31,7 @@
 | ARCH-018 | P2 | 拆分 `task_schedules.go` 的 HTTP 解析/校验与调度运行时 | 416/332 行 + `task_schedules_http.go` | 完成 |
 | ARCH-019 | P2 | 提取设计令牌为单一权威样式文件 | `frontend/web/workspace-tokens.css` | 完成 |
 | ARCH-020 | P2 | 增加前端 `Workspace.*` 调用与桌面方法绑定契约测试 | `architecture_test.go` 的 `TestWorkspaceBindingContract` | 完成 |
+| ARCH-021 | P2 | 将迁移 SQL 提为具名常量并加指纹测试 | `schema.go` 的 `schemaSQL`、`schema_test.go` | 完成 |
 
 ## 3. 重复实现清单
 

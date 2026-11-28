@@ -2,8 +2,7 @@ package main
 
 import "context"
 
-func (s *server) migrate(ctx context.Context) error {
-	_, err := s.db.Exec(ctx, `create table if not exists users (id bigserial primary key, username text unique not null, password_hash text not null, salt text not null, created_at timestamptz not null default now());
+const schemaSQL = `create table if not exists users (id bigserial primary key, username text unique not null, password_hash text not null, salt text not null, created_at timestamptz not null default now());
 create table if not exists local_sessions (token_hash bytea primary key, user_id bigint not null references users(id) on delete cascade, expires_at timestamptz not null);
 create index if not exists local_sessions_expiry on local_sessions(expires_at);
 alter table local_sessions add column if not exists desktop_profile_id text;
@@ -272,7 +271,10 @@ insert into local_history(user_id,kind,fingerprint,occurred_at,group_name,item,q
 		and (h.legacy_details->>'detail_key') collate "C"=p.detail_key
 	)
 	on conflict(user_id,kind,fingerprint) do nothing;
-`+liveDailyHistoryMigration)
+` + liveDailyHistoryMigration
+
+func (s *server) migrate(ctx context.Context) error {
+	_, err := s.db.Exec(ctx, schemaSQL)
 	if err != nil {
 		return err
 	}
