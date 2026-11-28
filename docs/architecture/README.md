@@ -21,6 +21,7 @@
 - 桌面 `workspaceRoutes` 的 API 路径必须能在 `backend/api` 的 `apiRoutes` 表中找到。
 - API 路由表必须为每个路径提供 handler；只有注册和登录公开；只有两个导入接口使用原始请求体。
 - 桌面与 API 的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 必须保持 JSON 字段契约。
+- `workspace-template-config.js` 必须先于 `workspace.js` 加载，且保持 DOM-free；模板默认值和纯函数只能在该文件维护。
 - `frontend/web/` 中的每个静态文件都必须被 `frontend/embed.go` 嵌入。
 - 单个 Go 源文件不超过 800 行，防止新的单体文件继续增长。
 

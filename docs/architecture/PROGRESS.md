@@ -8,6 +8,7 @@
 | B3 | 2026-11-28 | 本次提交 | API 路由改为 `apiRoutes` 表，显式记录 handler、public 和 body 策略；新增路由表约束测试 | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
 | B4 | 2026-11-28 | 本次提交 | 拆分四个大文件：采集发现、直播命令、直播 HTTP、福袋 HTTP；Go 单文件预算降至 800 行 | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
 | B5 | 2026-11-28 | 本次提交 | 为跨进程边界 DTO 和响应 envelope 增加 JSON 字段契约测试 | 桌面 `go test ./...`、`go vet ./...` |
+| B6 | 2026-11-28 | 本次提交 | 前端提取模板默认值与纯函数到 `workspace-template-config.js`；增加脚本顺序和 DOM-free 边界检查 | 桌面 `go test ./...`、`go vet ./...`、jsdom 加载与纯函数断言 |
 
 ## 当前基线
 
@@ -16,12 +17,12 @@
 - 基线提交：`aac6fa5`
 - 桌面模块：51 个 Go 文件，约 11,307 行
 - API 模块：49 个 Go 文件，约 11,452 行
-- 前端：4 个文件，`workspace.js` 约 3,429 行
-- 测试：64 个 Go 测试函数
+- 前端：5 个文件，`workspace.js` 约 3,216 行，模板配置模块 214 行
+- 测试：66 个 Go 测试函数
 
 ## 下一批
 
 - B5：前端提取 action 清单、常量和纯函数，保持零构建依赖。
-- B6：清理未使用函数并补充关键状态机测试。
-- B7：评估前端提取纯函数和 action 清单的收益与风险。
+- B7：清理未使用函数并补充关键状态机测试。
+- B8：评估按视图拆分 `workspace.js` 的 DOM 逻辑。
 

@@ -157,6 +157,37 @@ func TestFrontendAssetsEmbedded(t *testing.T) {
 	}
 }
 
+func TestFrontendScriptOrder(t *testing.T) {
+	root := architectureRoot(t)
+	source := readFile(t, filepath.Join(root, "frontend", "web", "index.html"))
+	matches := regexp.MustCompile(`<script[^>]+src="\./([^"]+)"`).FindAllStringSubmatch(source, -1)
+	order := make(map[string]int)
+	for index, match := range matches {
+		order[match[1]] = index
+	}
+	config, ok := order["workspace-template-config.js"]
+	if !ok {
+		t.Fatal("index.html does not load workspace-template-config.js")
+	}
+	workspace, ok := order["workspace.js"]
+	if !ok {
+		t.Fatal("index.html does not load workspace.js")
+	}
+	if config >= workspace {
+		t.Error("workspace-template-config.js must load before workspace.js")
+	}
+}
+
+func TestFrontendConfigBoundary(t *testing.T) {
+	root := architectureRoot(t)
+	source := readFile(t, filepath.Join(root, "frontend", "web", "workspace-template-config.js"))
+	for _, forbidden := range []string{"document.", "window.", "get("} {
+		if strings.Contains(source, forbidden) {
+			t.Errorf("workspace-template-config.js must stay DOM-free, found %q", forbidden)
+		}
+	}
+}
+
 func TestBoundaryDTOContract(t *testing.T) {
 	root := architectureRoot(t)
 	tests := []struct {

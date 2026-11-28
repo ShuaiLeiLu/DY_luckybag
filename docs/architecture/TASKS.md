@@ -22,9 +22,10 @@
 | ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go` | 626/797 行 + `live_lottery_http.go`、`bag_task_http.go` | 完成 |
 | ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | `apiResponse` / `response` | 待做 |
 | ARCH-011 | P2 | 为重复的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 建立字段契约测试 | `architecture_test.go` 的 `TestBoundaryDTOContract` | 完成 |
-| ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 6835 行文本 | 待做 |
+| ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 模板默认值与纯函数已到 `workspace-template-config.js` | 部分完成 |
 | ARCH-013 | P2 | 用 `deadcode`/静态检查清理未使用函数 | 待扫描 | 待做 |
 | ARCH-014 | P3 | 为模板/任务 JSON 建立显式 schema 和边界校验 | 目前多处 map/struct 解析 | 待确认 |
+| ARCH-015 | P2 | 按视图拆分 `workspace.js` 的 DOM 逻辑 | 仍为 3216 行单文件 | 待确认 |
 
 ## 3. 重复实现清单
 
