@@ -1,0 +1,53 @@
+# 架构优化任务池
+
+## 1. 优先级定义
+
+- P0：契约漂移或跨层耦合，可能导致功能错误。
+- P1：高复杂度热点，影响变更定位和并行开发。
+- P2：可维护性和一致性改进，风险较低。
+- P3：长期演进，需产品决策或较大迁移。
+
+## 2. 任务池
+
+| ID | 优先级 | 任务 | 证据 | 状态 |
+| --- | --- | --- | --- | --- |
+| ARCH-001 | P0 | 建立架构地图、状态所有权、ADR、进度和任务池 | 本目录 | 完成 |
+| ARCH-002 | P0 | 增加 action → workspaceRoutes → API 路径契约测试 | `architecture_test.go` | 完成 |
+| ARCH-003 | P0 | 增加前端嵌入资源覆盖检查 | `architecture_test.go` | 完成 |
+| ARCH-004 | P1 | 拆分 `backend/api/main.go`：启动、schema、router、模板、通用存储 | 875 行单体文件 | 待做 |
+| ARCH-005 | P1 | 提取 API schema 为单一权威 SQL 文件/常量 | 迁移在 `main.go` | 待做 |
+| ARCH-006 | P1 | 将 API 路由分派改为可测试的路由表，保留鉴权和 body 规则 | 手写 switch | 待做 |
+| ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 1098 行 | 待做 |
+| ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 905 行 | 待做 |
+| ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` | 868 行 | 待做 |
+| ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | `apiResponse` / `response` | 待做 |
+| ARCH-011 | P2 | 收敛重复的 `activityTimingRange`、`liveAccountObservationResult` 等边界结构 | 桌面/API 各一份 | 待做 |
+| ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 6835 行文本 | 待做 |
+| ARCH-013 | P2 | 用 `deadcode`/静态检查清理未使用函数 | 待扫描 | 待做 |
+| ARCH-014 | P3 | 为模板/任务 JSON 建立显式 schema 和边界校验 | 目前多处 map/struct 解析 | 待确认 |
+
+## 3. 重复实现清单
+
+| 语义 | 现有位置 | 权威实现 | 处理 |
+| --- | --- | --- | --- |
+| action → API 路径 | `workspaceRoutes`、`server.api` | 桌面表 + API 分派，契约测试 | 保持双端显式，自动校验 |
+| API 响应 envelope | `apiResponse`（桌面）、`response`（API） | 各进程边界各自定义 | 不强行共享，统一字段语义 |
+| 房间/活动时间范围 | 桌面 `activityTimingRange`、API `activityTimingRange` | API 持久化规则，桌面执行读取 | 评估提取契约包或保持显式 DTO |
+| 账号观察结果 | 桌面/API `liveAccountObservationResult` | API 持久化 | 评估共享 JSON 契约 |
+| 模板结构 | 前端表单、API JSONB、桌面代理 | API 持久化 + 前端编辑 | 禁止桌面再定义持久字段 |
+| 任务状态字符串 | 前端、桌面、API | API 状态机 | 逐步提取常量并加测试 |
+
+## 4. 规范偏离清单
+
+- 大文件超过 800 行：`lottery_collection_job.go`、`live_lottery_task.go`、`api/main.go`、`live_lottery_tasks.go`、`bag_task.go`。
+- `api/main.go` 同时承担启动、迁移、路由、模板和通用存储。
+- 前端没有模块边界，所有逻辑共享全局作用域。
+- 缺少自动检查：跨模块导入、资源嵌入覆盖、action/path 漂移、文件规模。
+- 迁移 SQL 与启动代码耦合，schema 变更定位困难。
+
+## 5. 待确认
+
+- 是否引入前端构建链或 ES modules；当前保持零构建依赖。
+- 是否建立跨模块 `contracts` Go 包；需评估双模块依赖和版本管理成本。
+- 是否把部分桌面执行状态持久化；当前设计以 API 为业务真相。
+

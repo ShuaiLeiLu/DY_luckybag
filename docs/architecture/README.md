@@ -1,0 +1,30 @@
+# 架构治理索引
+
+本目录是启航本地工作台的架构权威说明。代码和自动化检查优先于本文；文档与检查不一致时，先修正检查或文档，再继续重构。
+
+| 文件 | 用途 |
+| --- | --- |
+| `ARCHITECTURE.md` | 系统上下文、模块职责、依赖方向、技术栈和复杂度热点 |
+| `STATE.md` | 状态与数据的所有权、持久化位置和生命周期 |
+| `TASKS.md` | 重复实现清单、规范偏离清单和优化任务池 |
+| `PROGRESS.md` | 每批治理的提交、验证和后续动作 |
+| `decisions/` | 架构决策记录（ADR） |
+
+## 自动化检查
+
+`backend/desktop/architecture_test.go` 随桌面模块测试运行，当前约束：
+
+- 前端、桌面后端和 API 后端的固定目录存在，旧的根目录 `public/`、`server/` 不再出现。
+- `mygo.json` 的 `main` 指向 `./backend/desktop`，Compose 的 API 构建上下文指向 `./backend/api`。
+- 桌面端和 API 端不互相导入对方的 Go 模块。
+- 前端 `invoke(action)` 使用的 action 必须存在于桌面 `workspaceRoutes`。
+- 桌面 `workspaceRoutes` 的 API 路径必须能在 `backend/api` 的路由分派中找到。
+- `frontend/web/` 中的每个静态文件都必须被 `frontend/embed.go` 嵌入。
+- 单个 Go 源文件不超过 1200 行，防止新的单体文件继续增长。
+
+运行：
+
+```powershell
+go test ./...
+```
+

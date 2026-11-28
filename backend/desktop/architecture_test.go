@@ -1,0 +1,351 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+const architectureFileLineBudget = 1200
+
+func architectureRoot(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate architecture test file")
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	if _, err := os.Stat(filepath.Join(root, "mygo.json")); err != nil {
+		t.Fatalf("architecture root %s does not contain mygo.json: %v", root, err)
+	}
+	return root
+}
+
+func TestArchitectureLayout(t *testing.T) {
+	root := architectureRoot(t)
+	for _, name := range []string{
+		"frontend/web/index.html",
+		"frontend/web/workspace.css",
+		"frontend/web/workspace.js",
+		"frontend/embed.go",
+		"backend/desktop",
+		"backend/api",
+		"mygo.json",
+		"docker-compose.yml",
+	} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); err != nil {
+			t.Errorf("required architecture path %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"public", "server"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+			t.Errorf("legacy top-level directory %s must not return", name)
+		}
+	}
+
+	var config struct {
+		Main string `json:"main"`
+	}
+	readJSON(t, filepath.Join(root, "mygo.json"), &config)
+	if config.Main != "./backend/desktop" {
+		t.Errorf("mygo.json main = %q, want ./backend/desktop", config.Main)
+	}
+	compose := readFile(t, filepath.Join(root, "docker-compose.yml"))
+	if !strings.Contains(compose, "context: ./backend/api") {
+		t.Error("docker-compose.yml must build the API from ./backend/api")
+	}
+}
+
+func TestArchitectureImports(t *testing.T) {
+	root := architectureRoot(t)
+	for _, file := range goFiles(t, filepath.Join(root, "backend", "api")) {
+		for _, imported := range goImports(t, file) {
+			if strings.HasPrefix(imported, "qihang.local/desktop") {
+				t.Errorf("%s imports desktop module %s", file, imported)
+			}
+		}
+	}
+	for _, file := range goFiles(t, filepath.Join(root, "backend", "desktop")) {
+		for _, imported := range goImports(t, file) {
+			if imported == "qihang.local/server" || strings.HasPrefix(imported, "qihang.local/server/") {
+				t.Errorf("%s imports API module %s", file, imported)
+			}
+		}
+	}
+}
+
+func TestWorkspaceRouteContract(t *testing.T) {
+	root := architectureRoot(t)
+	routes := readWorkspaceRoutes(t, filepath.Join(root, "backend", "desktop", "workspace.go"))
+	if len(routes) == 0 {
+		t.Fatal("workspaceRoutes is empty")
+	}
+
+	for _, action := range frontendInvokeActions(t, filepath.Join(root, "frontend", "web", "workspace.js")) {
+		if _, ok := routes[action]; !ok {
+			t.Errorf("frontend invoke(%q) has no workspaceRoutes entry", action)
+		}
+	}
+
+	apiSource := readFile(t, filepath.Join(root, "backend", "api", "main.go"))
+	apiPaths := apiRoutePaths(t, filepath.Join(root, "backend", "api", "main.go"))
+	for action, route := range routes {
+		switch {
+		case route == "/health":
+			if !strings.Contains(apiSource, `HandleFunc("/health"`) {
+				t.Errorf("workspaceRoutes[%q] uses /health but API has no health handler", action)
+			}
+		case strings.HasPrefix(route, "/api/"):
+			apiPath := strings.TrimPrefix(route, "/api/")
+			if !apiPaths[apiPath] {
+				t.Errorf("workspaceRoutes[%q] = %s has no API dispatch case %q", action, route, apiPath)
+			}
+		default:
+			t.Errorf("workspaceRoutes[%q] = %q is not an API path", action, route)
+		}
+	}
+}
+
+func TestFrontendAssetsEmbedded(t *testing.T) {
+	root := architectureRoot(t)
+	source := readFile(t, filepath.Join(root, "frontend", "embed.go"))
+	directive := regexp.MustCompile(`(?m)^//go:embed\s+(.+)$`).FindStringSubmatch(source)
+	if directive == nil {
+		t.Fatal("frontend/embed.go has no go:embed directive")
+	}
+	var patterns []string
+	for _, pattern := range strings.Fields(directive[1]) {
+		patterns = append(patterns, strings.TrimPrefix(pattern, "all:"))
+	}
+	web := filepath.Join(root, "frontend", "web")
+	err := filepath.WalkDir(web, func(name string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		relative, err := filepath.Rel(web, name)
+		if err != nil {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		embedded := false
+		for _, pattern := range patterns {
+			if matched, _ := path.Match(pattern, "web/"+relative); matched {
+				embedded = true
+				break
+			}
+		}
+		if !embedded {
+			t.Errorf("frontend asset %s is not embedded by frontend/embed.go", relative)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGoFileLineBudget(t *testing.T) {
+	root := architectureRoot(t)
+	for _, directory := range []string{"backend/desktop", "backend/api"} {
+		for _, file := range goFiles(t, filepath.Join(root, filepath.FromSlash(directory))) {
+			lines := countLines(t, file)
+			if lines > architectureFileLineBudget {
+				t.Errorf("%s has %d lines, budget is %d; split it before adding more", file, lines, architectureFileLineBudget)
+			}
+		}
+	}
+}
+
+func readWorkspaceRoutes(t *testing.T, filename string) map[string]string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := make(map[string]string)
+	for _, declaration := range file.Decls {
+		general, ok := declaration.(*ast.GenDecl)
+		if !ok || general.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range general.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for index, name := range value.Names {
+				if name.Name != "workspaceRoutes" || index >= len(value.Values) {
+					continue
+				}
+				literal, ok := value.Values[index].(*ast.CompositeLit)
+				if !ok {
+					t.Fatal("workspaceRoutes must be a composite literal")
+				}
+				for _, element := range literal.Elts {
+					pair, ok := element.(*ast.KeyValueExpr)
+					if !ok {
+						continue
+					}
+					routes[basicString(t, pair.Key)] = basicString(t, pair.Value)
+				}
+			}
+		}
+	}
+	return routes
+}
+
+func apiRoutePaths(t *testing.T, filename string) map[string]bool {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := make(map[string]bool)
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Name.Name != "api" || function.Body == nil {
+			continue
+		}
+		ast.Inspect(function.Body, func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.CaseClause:
+				for _, expression := range value.List {
+					if text, ok := stringLiteral(expression); ok {
+						paths[text] = true
+					}
+				}
+			case *ast.BinaryExpr:
+				if value.Op != token.EQL && value.Op != token.NEQ {
+					return true
+				}
+				left, leftOK := value.X.(*ast.Ident)
+				right, rightOK := value.Y.(*ast.Ident)
+				if leftOK && left.Name == "path" && !rightOK {
+					if text, ok := stringLiteral(value.Y); ok {
+						paths[text] = true
+					}
+				}
+				if rightOK && right.Name == "path" && !leftOK {
+					if text, ok := stringLiteral(value.X); ok {
+						paths[text] = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	return paths
+}
+
+func frontendInvokeActions(t *testing.T, filename string) []string {
+	t.Helper()
+	source := readFile(t, filename)
+	matches := regexp.MustCompile(`invoke\(\s*['"]([A-Za-z0-9_]+)['"]`).FindAllStringSubmatch(source, -1)
+	seen := make(map[string]bool)
+	var actions []string
+	for _, match := range matches {
+		if !seen[match[1]] {
+			seen[match[1]] = true
+			actions = append(actions, match[1])
+		}
+	}
+	return actions
+}
+
+func goFiles(t *testing.T, directory string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(directory, func(name string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && strings.HasSuffix(name, ".go") {
+			files = append(files, name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func goImports(t *testing.T, filename string) []string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), filename, nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imports []string
+	for _, imported := range file.Imports {
+		imports = append(imports, strings.Trim(imported.Path.Value, `"`))
+	}
+	return imports
+}
+
+func basicString(t *testing.T, expression ast.Expr) string {
+	t.Helper()
+	text, ok := stringLiteral(expression)
+	if !ok {
+		t.Fatalf("expected string literal, got %T", expression)
+	}
+	return text
+}
+
+func stringLiteral(expression ast.Expr) (string, bool) {
+	literal, ok := expression.(*ast.BasicLit)
+	if !ok || literal.Kind != token.STRING {
+		return "", false
+	}
+	return strings.Trim(literal.Value, "`\""), true
+}
+
+func readFile(t *testing.T, filename string) string {
+	t.Helper()
+	content, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
+
+func readJSON(t *testing.T, filename string, destination any) {
+	t.Helper()
+	content, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(content, destination); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func countLines(t *testing.T, filename string) int {
+	t.Helper()
+	file, err := os.Open(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	lines := 0
+	for scanner.Scan() {
+		lines++
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
