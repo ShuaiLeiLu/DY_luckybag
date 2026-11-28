@@ -14,8 +14,8 @@
 | ARCH-001 | P0 | 建立架构地图、状态所有权、ADR、进度和任务池 | 本目录 | 完成 |
 | ARCH-002 | P0 | 增加 action → workspaceRoutes → API 路径契约测试 | `architecture_test.go` | 完成 |
 | ARCH-003 | P0 | 增加前端嵌入资源覆盖检查 | `architecture_test.go` | 完成 |
-| ARCH-004 | P1 | 拆分 `backend/api/main.go`：启动、schema、router、模板、通用存储 | 875 行单体文件 | 待做 |
-| ARCH-005 | P1 | 提取 API schema 为单一权威 SQL 文件/常量 | 迁移在 `main.go` | 待做 |
+| ARCH-004 | P1 | 拆分 `backend/api/main.go`：启动、schema、router、模板、通用存储 | 已拆为 `main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go` | 完成 |
+| ARCH-005 | P1 | 提取 API schema 为单一权威 SQL 文件/常量 | 已独立到 `schema.go` | 完成 |
 | ARCH-006 | P1 | 将 API 路由分派改为可测试的路由表，保留鉴权和 body 规则 | 手写 switch | 待做 |
 | ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 1098 行 | 待做 |
 | ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 905 行 | 待做 |
@@ -39,11 +39,10 @@
 
 ## 4. 规范偏离清单
 
-- 大文件超过 800 行：`lottery_collection_job.go`、`live_lottery_task.go`、`api/main.go`、`live_lottery_tasks.go`、`bag_task.go`。
-- `api/main.go` 同时承担启动、迁移、路由、模板和通用存储。
+- 大文件超过 800 行：`lottery_collection_job.go`、`live_lottery_task.go`、`live_lottery_tasks.go`、`bag_task.go`。
 - 前端没有模块边界，所有逻辑共享全局作用域。
 - 缺少自动检查：跨模块导入、资源嵌入覆盖、action/path 漂移、文件规模。
-- 迁移 SQL 与启动代码耦合，schema 变更定位困难。
+- 迁移 SQL 已独立到 `schema.go`，但仍是单一大 SQL 常量；后续按领域拆分时需要保持执行顺序。
 
 ## 5. 待确认
 

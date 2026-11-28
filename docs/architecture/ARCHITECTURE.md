@@ -53,7 +53,7 @@ backend/desktop/routes.go      workspaceRoutes
 backend/desktop/workspace.go   Workspace.Request
         │  workspaceRoutes["saveTemplate"] = "/api/lottery/taskTemplateSave"
         ▼
-backend/api/main.go  server.api  switch path
+backend/api/router.go  server.api  switch path
         │
         ▼
 handler → PostgreSQL
@@ -90,14 +90,12 @@ handler → PostgreSQL
 | --- | ---: | --- | --- |
 | `backend/desktop/lottery_collection_job.go` | 1098 | 采集生命周期、队列、页面、解析混在一个文件 | 按生命周期/队列/解析拆分 |
 | `backend/desktop/live_lottery_task.go` | 905 | 启动、停止、状态、执行混在一起 | 按命令/查询/执行拆分 |
-| `backend/api/main.go` | 875 | 启动、迁移、路由、模板和通用存储混在一起 | 拆成 `main.go`、`schema.go`、`router.go`、领域处理器 |
 | `backend/api/live_lottery_tasks.go` | 868 | 多个命令和查询共处一文件 | 按命令/查询拆分 |
 | `backend/api/bag_task.go` | 860 | 任务状态机和处理器混合 | 提取状态机与 HTTP 适配 |
 | `frontend/web/workspace.js` | 6835 行文本 | 单文件承载全部 UI 状态和视图 | 先提取纯工具/常量，再按视图拆分 |
 
 ## 8. 当前规范偏离
 
-- API schema 迁移仍写在 `main.go`，没有独立的 schema 权威文件。
 - API 路由是手写 `switch`，桌面路由是 `map`，两边靠人工同步。
 - 桌面与 API 各自定义任务、房间、模板和进度结构，缺少边界契约测试。
 - 前端没有模块系统，全部逻辑共享一个全局作用域。

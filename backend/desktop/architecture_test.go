@@ -97,7 +97,7 @@ func TestWorkspaceRouteContract(t *testing.T) {
 	}
 
 	apiSource := readFile(t, filepath.Join(root, "backend", "api", "main.go"))
-	apiPaths := apiRoutePaths(t, filepath.Join(root, "backend", "api", "main.go"))
+	apiPaths := apiRoutePaths(t, filepath.Join(root, "backend", "api", "router.go"))
 	for action, route := range routes {
 		switch {
 		case route == "/health":

@@ -4,6 +4,7 @@
 | --- | --- | --- | --- | --- |
 | B0 | 2026-11-28 | 本次提交 | 建立架构地图、状态所有权、任务池、ADR 和自动化边界测试 | `go test ./...`、`go vet ./...` |
 | B1 | 2026-11-28 | 本次提交 | 将桌面 action → API 路径表独立为 `backend/desktop/routes.go` | `go test ./...`、`go vet ./...` |
+| B2 | 2026-11-28 | 本次提交 | 拆分 API 单体：`main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go`、`helpers.go` | 桌面/API 的 `go test ./...`、`go vet ./...`、`docker compose build api` |
 
 ## 当前基线
 
