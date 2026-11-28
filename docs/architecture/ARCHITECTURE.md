@@ -1,6 +1,6 @@
 # 系统架构地图
 
-基线日期：2026-11-28。当前仓库约 2.28 万行 Go、3270 行前端脚本和 66 个 Go 测试。
+基线日期：2026-11-28。当前仓库约 2.28 万行 Go、3429 行前端脚本和 64 个 Go 测试。
 
 ## 1. 系统上下文
 
@@ -92,7 +92,7 @@ handler → PostgreSQL
 | `backend/desktop/live_lottery_task.go` | 637 | 执行循环；启动/停止/状态已独立 | 观察执行阶段边界 |
 | `backend/api/live_lottery_tasks.go` | 626 | 任务模型与更新事务；HTTP 适配已独立 | 后续拆分更新事务 |
 | `backend/api/bag_task.go` | 797 | 状态机与推进；HTTP 适配已独立 | 后续拆分筛选和预算规则 |
-| `frontend/web/workspace.js` | 3270 | 单文件承载全部 UI 状态和视图 | 先提取纯工具/常量，再按视图拆分 |
+| `frontend/web/workspace.js` | 3429 | 单文件承载全部 UI 状态和视图 | 先提取纯工具/常量，再按视图拆分 |
 
 ## 8. 当前规范偏离
 
