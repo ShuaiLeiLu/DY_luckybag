@@ -35,6 +35,7 @@
 | ARCH-022 | P2 | 锁定 API 端口和数据库 DSN 在桌面、Compose、Dockerfile、构建脚本中的一致性 | `configuration_test.go` 的 `TestServiceConfigurationContract` | 完成 |
 | ARCH-023 | P2 | 给前端脚本和样式设置文件行数预算，新增文件默认 800 行 | `architecture_test.go` 的 `TestFrontendFileBudget` | 完成 |
 | ARCH-024 | P2 | 将单一 main 分支、单一 worktree 和逆向资料独立目录变成可执行检查 | `scripts/check-workspace-layout.ps1` | 完成 |
+| ARCH-025 | P3 | 评估 `workspace.css` 按视图拆分 | 已评估：全局级联、无构建链，拆分只增加加载顺序耦合；见 ADR-0005 | 不拆分 |
 
 ## 3. 重复实现清单
 
@@ -56,7 +57,7 @@
 - API 路由表与桌面路由表分别维护路径字符串，已由 `architecture_test.go` 和 `router_test.go` 双重校验。
 - API 端口和默认数据库 DSN 仍分别写在桌面、Compose、Dockerfile 和本地构建脚本中，已由 `configuration_test.go` 锁定一致性；修改时必须同步更新并运行该测试。
 - 前端文件已设置行数预算；`workspace.js` 和 `workspace.css` 是仅有的两个临时例外，拆分后必须同步下调预算。
-- `workspace.css` 仍有 2291 行；设计令牌已独立，视图样式尚未按视图拆分。
+- `workspace.css` 仍有 2291 行；设计令牌已独立，已评估保持单文件并把预算冻结在 2350 行，见 ADR-0005。
 
 ## 5. 待确认
 
