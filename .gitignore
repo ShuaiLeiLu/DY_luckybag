@@ -1,5 +1,8 @@
 /build/
 /fixture/
 /isolated-ambiguous-fixture/
+/testdata/fixture/
+/testdata/isolated-ambiguous-fixture/
 /logs/
 /node_modules/
+/legacy/node_modules/

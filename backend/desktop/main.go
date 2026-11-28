@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"io/fs"
 	"log"
@@ -15,10 +14,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-)
 
-//go:embed public/local/index.html public/local/workspace.css public/local/workspace.js
-var frontend embed.FS
+	"qihang.local/desktop/frontend"
+)
 
 func localPage(rawURL string) bool {
 	destination, err := url.Parse(rawURL)
@@ -46,7 +44,7 @@ func desktopProfileID() string {
 }
 
 func main() {
-	assets, err := fs.Sub(frontend, "public/local")
+	assets, err := fs.Sub(frontend.Assets, "web")
 	if err != nil {
 		log.Fatal(err)
 	}

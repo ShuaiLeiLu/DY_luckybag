@@ -20,7 +20,7 @@ try {
     $env:GOARCH = 'amd64'
     $env:CGO_ENABLED = '0'
     $env:GOPROXY = 'off'
-    Push-Location -LiteralPath (Join-Path $project 'server')
+    Push-Location -LiteralPath (Join-Path $project 'backend\api')
     try {
         & $Go mod verify
         if ($LASTEXITCODE -ne 0) { throw 'Go 模块未缓存或校验失败；请先下载已锁定的模块。' }

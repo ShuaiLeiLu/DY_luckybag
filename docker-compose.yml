@@ -16,7 +16,7 @@ services:
   api:
     image: qihang-replica-api:0.1.280
     build:
-      context: ./server
+      context: ./backend/api
       dockerfile: Dockerfile
     container_name: qihang-api
     environment:

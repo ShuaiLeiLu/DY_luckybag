@@ -2,6 +2,18 @@
 
 Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使用 WebView2），界面嵌入可执行文件。桌面端通过 MyGo 绑定访问本机 Go API，Go API 和 PostgreSQL 由 Docker Compose 启动。账号浏览器运行时随离线包提供 Playwright、Node.js 和 Chromium。
 
+## 目录结构
+
+- `frontend/web/`：桌面界面 HTML、CSS 和 JavaScript。
+- `frontend/embed.go`：把 `frontend/web/` 嵌入桌面可执行文件的 Go embed 包。
+- `backend/desktop/`：MyGo 桌面窗口、任务执行、Playwright 自动化和本地 API 绑定。
+- `backend/api/`：独立 Go API 服务，使用自己的 `go.mod`，由 Docker Compose 构建。
+- `docs/`：PRD 和原版功能目录。
+- `scripts/`：本地构建、离线包导出和启动脚本。
+- `testdata/`：本地 QA 使用的 Chromium 资料和隔离夹具，已被 Git 忽略。
+- `legacy/`：旧 Node 前端残留，不参与构建。
+- `build/`：MyGo 和 Docker 的生成产物，不属于源码。
+
 ## 启动
 
 在 Docker Desktop 启动后，在本目录执行：
@@ -166,8 +178,8 @@ docker compose pull postgres
 
 ## 源码与参考
 
-- `public/local/` 是当前界面；`main.go` 和 `workspace.go` 是 MyGo 窗口和受限的本地 API 绑定；`server/` 是 Go API。
-- 已移除旧 Node 启动和测试入口、未使用的旧认证别名、批量清空接口及过时的未版本化桌面入口。旧 `node_modules/` 如仍留在本机，不参与构建或运行。原始样本和已提取证据仍在本项目之外，包括 `../app/resources/app.asar`、`../src/` 以及 `../qihang-legacy-reference/`。它们不会进入 Go 镜像。
+- `frontend/web/` 是当前界面，`frontend/embed.go` 负责把页面资源嵌入桌面端；`backend/desktop/` 是 MyGo 窗口、任务执行和受限的本地 API 绑定；`backend/api/` 是独立 Go API。
+- 已移除旧 Node 启动和测试入口、未使用的旧认证别名、批量清空接口及过时的未版本化桌面入口。旧 `node_modules/` 如仍留在本机，已移到 `legacy/node_modules/`，不参与构建或运行。原始样本和已提取证据仍在本项目之外，包括 `../app/resources/app.asar`、`../src/` 以及 `../qihang-legacy-reference/`。它们不会进入 Go 镜像。
 - REA 证据 `ev_18232c88cf41c47879bb9af2dfbbb58fd6ecbeb627a5516ecad20d8683917e2d` 只覆盖选定的三个源文件，不能证明全部服务已复刻。
 - 旧库表结构由 REA SQLite 证据 `ev_2e09a93fe2438e38acd80df9ea66101f3d619c00aa08a64d55f98c89a480aa03` 核对。本机样本的四张表均为空；有数据的迁移路径使用独立测试备份验证。
 - 礼物明细字段由 REA SQLite 证据 `ev_ae41113d61b9269b48eac4f6e7d29bcafb248c8de3479a9b79ea939fdbaae64d` 核对；统计口径为本地实现，不等同于已验证与原版在线报表逐项一致。
