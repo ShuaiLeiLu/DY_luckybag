@@ -36,6 +36,7 @@
 | ARCH-023 | P2 | 给前端脚本和样式设置文件行数预算，新增文件默认 800 行 | `architecture_test.go` 的 `TestFrontendFileBudget` | 完成 |
 | ARCH-024 | P2 | 将单一 main 分支、单一 worktree 和逆向资料独立目录变成可执行检查 | `scripts/check-workspace-layout.ps1` | 完成 |
 | ARCH-025 | P3 | 评估 `workspace.css` 按视图拆分 | 已评估：全局级联、无构建链，拆分只增加加载顺序耦合；见 ADR-0005 | 不拆分 |
+| ARCH-026 | P2 | 为旧 SHA-256 密码兼容路径和 bcrypt 登录路径增加测试 | `backend/api/auth_test.go` 的 `TestVerifyPasswordSupportsBcryptAndLegacySHA256` | 完成 |
 
 ## 3. 重复实现清单
 
