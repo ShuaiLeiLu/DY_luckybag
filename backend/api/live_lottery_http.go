@@ -184,6 +184,9 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 		if task.scheduleEnded(now) {
 			return pgx.ErrNoRows
 		}
+		if receiptSource == "platform" && !task.matchesReceiptActivity(input) {
+			return pgx.ErrNoRows
+		}
 		if status == "assigned" {
 			assignment := task.matchAssignment
 			if task.Status != "waiting" || assignment == nil || assignment.Settled || input["assignmentKey"] != assignment.Key ||
