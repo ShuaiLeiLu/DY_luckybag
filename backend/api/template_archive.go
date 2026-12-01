@@ -55,7 +55,7 @@ func parseTemplateArchive(raw []byte) (templateArchive, string) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&archive) != nil || archive.Format != templateArchiveFormat || (archive.Version != 1 && archive.Version != templateArchiveVersion) {
-		return archive, "文件不是受支持的启航本地模板备份"
+		return archive, "文件不是受支持的智算本地模板备份"
 	}
 	return validateTemplateArchive(archive)
 }

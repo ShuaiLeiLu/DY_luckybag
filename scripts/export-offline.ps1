@@ -48,7 +48,7 @@ if ($PlaywrightRuntimeArchive) {
 } else {
     if (!(Test-Path -LiteralPath (Join-Path $browserRuntime 'driver\node.exe') -PathType Leaf) -or
         !(Test-Path -LiteralPath (Join-Path $browserRuntime 'browsers\chromium-1228\chrome-win64\chrome.exe') -PathType Leaf)) {
-        throw "请先安装启航专用的 Playwright Chromium 运行时：$browserRuntime"
+        throw "请先安装智算专用的 Playwright Chromium 运行时：$browserRuntime"
     }
     $chromeRoot = Join-Path $browserRuntime 'browsers\chromium-1228\chrome-win64'
     $linuxNames = @('bin','boot','dev','etc','go','home','lib','lib64','mnt','opt','proc','root','run','sbin','srv','sys','tmp','usr','var','w')
@@ -107,7 +107,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-offline.ps1') -Destination $Destination
     $configuration | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $Destination 'compose.json') -Encoding utf8
     @'
-# 启航本地工作台 · Windows x64 离线部署
+# 智算本地工作台 · Windows x64 离线部署
 
 前提：Windows x64、已启用 Linux 容器的 Docker Desktop、已安装 Microsoft Edge WebView2 Runtime。
 

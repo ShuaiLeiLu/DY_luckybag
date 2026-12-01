@@ -1,47 +1,54 @@
 :root {
   color-scheme: light;
 
-  /* 品牌与文字（暖色：红褐框架、柿子橙主色、琥珀金点缀） */
-  --frame: #3a1d17;
-  --frame-deep: #230f0b;
-  --text: #2e1f1a;
-  --text-2: #604c44;
-  --text-3: #8a746a;
-  --gold: #f4b544;
+  /* 文字（对应 macOS 的 label / secondaryLabel / tertiaryLabel） */
+  --text: #1d1d1f;
+  --text-2: #4a4a4f;
+  --text-3: #69696e;
 
-  /* 主色与状态色 */
-  --accent: #c24e19;
-  --accent-hover: #d6622a;
-  --accent-strong: #98390d;
-  --accent-soft: #fdf0e6;
-  --accent-line: #f2c9ac;
-  --accent-ring: #c24e192e;
-  --success: #39743a;
-  --success-bright: #5fae5f;
-  --success-soft: #edf5e8;
-  --success-line: #cce1c3;
-  --danger: #b4213c;
-  --danger-soft: #fcecef;
-  --danger-line: #efc3cb;
+  /* 强调色：暖橙，只用于主要操作与选中状态 */
+  --accent: #c4500a;
+  --accent-hover: #b04707;
+  --accent-strong: #9a3d05;
+  --accent-soft: #fdf0e7;
+  --accent-line: #f0c4a4;
+  --accent-ring: #c4500a47;
 
-  /* 表面与分隔 */
+  /* 语义状态色 */
+  --success: #1d7a36;
+  --success-bright: #34c759;
+  --success-soft: #eaf7ed;
+  --success-line: #c3e7cb;
+  --danger: #d1101f;
+  --danger-soft: #fff0f1;
+  --danger-line: #f6c4c8;
+
+  /* 表面 */
+  --canvas: #f5f5f7;
+  --sidebar: #ececee;
   --surface: #ffffff;
-  --surface-2: #fcf9f6;
-  --canvas: #f6f1ed;
-  --hover: #fdf5ee;
-  --line: #ebe1da;
-  --line-strong: #dccdc3;
-  --line-soft: #f3ece7;
+  --surface-2: #f9f9fa;
+  --hover: #f2f2f4;
+  --fill: #0000000a;
+  --fill-2: #7676801f;
+  --scrim: #00000040;
 
+  /* 分隔线 */
+  --line: #00000017;
+  --line-strong: #00000029;
+  --line-soft: #0000000f;
+
+  /* 同心圆角：控件 < 分组 < 窗口 */
   --radius-sm: 6px;
   --radius: 10px;
-  --radius-lg: 16px;
+  --radius-lg: 14px;
   --control: 28px;
-  --control-sm: 26px;
-  --shadow: 0 1px 2px #3a1d1712;
-  --shadow-pop: 0 24px 60px -16px #14050266;
+  --control-sm: 24px;
+  --shadow: 0 1px 2px #0000000a;
+  --shadow-control: 0 0.5px 2px #0000001f;
+  --shadow-pop: 0 0 0 0.5px #00000024, 0 24px 64px -12px #00000052;
 
-  --font-display: "DIN Alternate", Bahnschrift, "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
-  --font-body: "HarmonyOS Sans SC", MiSans, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }

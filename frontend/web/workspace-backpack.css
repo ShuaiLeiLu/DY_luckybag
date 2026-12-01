@@ -9,8 +9,8 @@
 .backpack-query-panel {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px 11px;
+  gap: 10px;
+  padding: 12px 14px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -20,7 +20,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 8px;
+  gap: 8px 12px;
 }
 .backpack-query-row label {
   display: inline-flex;
@@ -29,12 +29,11 @@
   color: var(--text-2);
   font-size: 12px;
 }
-.backpack-query-row input,
-.backpack-query-row select {
-  width: 130px;
-  height: 28px;
-  min-height: 28px;
-}
+.backpack-query-row input:not([type="checkbox"]),
+.backpack-query-row select { width: 130px; height: 28px; min-height: 28px; }
+/* 多选分组列表需要显示出两行 */
+.backpack-query-row .backpack-group-picker select[multiple] { height: 52px; padding: 3px; }
+.backpack-group-picker select[multiple] option { padding: 1px 6px; border-radius: 4px; }
 .backpack-group-picker select { width: 190px; }
 .backpack-room-field { flex: 1 1 260px; }
 .backpack-room-field input { flex: 1; width: auto; min-width: 190px; }
@@ -93,18 +92,8 @@
 .backpack-account-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
   margin-bottom: 7px;
 }
-.backpack-account-tab {
-  height: 27px;
-  min-height: 27px;
-  border: 0;
-  background: var(--surface-2);
-  box-shadow: none;
-  color: var(--text-2);
-}
-.backpack-account-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .backpack-summary-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
