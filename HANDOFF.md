@@ -1973,7 +1973,7 @@ REA 复核：原包 SHA-256 为 `b9606ff28657be6684f03e4e1b2218be422b7e026422643
 
 ### E351 · E294–E299 真实证据归档与口径修正（E300 编号冲突，顺延）
 
-编号说明：`build/.qa` 已存在 `e300-list-gifts-data.*`、`e300-predicate-location.*`、`e300-real-lottery-network.cjs` 等 E300 文件，E301–E350 也已有证据文件；按任务要求不使用 E300，改用下一可用编号 E351。`e300-real-lottery-network.cjs` 目前没有 JSON/TXT/日志输出，不作为证据。
+编号说明：本节归档 E294–E299。E300 的既有网络诊断输出另见 E355 复核。
 
 证据：`build/.qa/e294-login-check.json`、`build/.qa/e295-get-account-live-probe.jsonl`、`build/.qa/e295-get-account-live-probe-3.log`、`build/.qa/e296-ck-handler.log`、`build/.qa/e296-cookie-header.txt`、`build/.qa/e297-real-lottery-evidence.txt`、`build/.qa/e297-live-observe.log`、`build/.qa/e297-real-lottery-live.png`、`build/.qa/e297-real-lottery-result.png`、`build/.qa/e297-real-lottery-participation.png`、`build/.qa/e298-redbag-discovery.json`、`build/.qa/e298-redbag-discovery.txt`、`build/.qa/e299-free-redbag-discovery.json`、`build/.qa/e299-free-redbag-discovery.txt`。
 
@@ -1991,7 +1991,7 @@ REA 复核：原包 SHA-256 为 `b9606ff28657be6684f03e4e1b2218be422b7e026422643
 
 **状态同步。** PRD-07 仍为部分完成：E297 只覆盖一条真实免费福袋的活动详情、任务与本机入库；真实红包详情入库、两类持续采集和已登录多窗口现场验收仍缺，E298/E299 的只读发现不能替代。PRD-11 保持未勾选：E297 的 joined/lost 是页面 DOM + 本机库，不是平台网络回执，粉丝团福袋仍未验证。PRD-13 保持未勾选：E298/E299 只读发现，无参与、领取、入库或扣费。PRD-17 保持未勾选：E297 是手动开始任务，E298/E299 是只读发现，没有真实定时运行。PRD-11、PRD-13、PRD-17 不得提前勾选。
 
-**仍阻塞。** 同一 activity_id、同一账号窗口的平台参与与开奖网络回执（请求 URL、请求体、响应体、状态码或平台侧可核对记录）尚未取得；E295 被 harness 阻断；E298/E299 未进入本机采集队列；当前运行库缺少工作区源码已声明的 `joined_receipt_source`/`settled_receipt_source` 列，无法从库中复核 `receiptSource` 字段；`e300-real-lottery-network.cjs` 尚无输出，不能作为证据。平台回执闭环仍需在获准测试场次补齐。
+**仍待验收。** E295 被测试工具阻断，E298/E299 未进入本机采集队列。E355 已复核 E300 的同场网络响应，以及正式库的回执列与存量记录。真实平台回执仍需通过正式任务链完成同场入库。
 
 ### E352 · 启航 2.0.10 四项更新对照
 
@@ -2023,3 +2023,12 @@ REA 复核：原包 SHA-256 为 `b9606ff28657be6684f03e4e1b2218be422b7e026422643
 - 本机隔离测试通过。桌面测试覆盖账号资料解析、两类任务停止、忽略后分房和窗口保留或关闭。`tools/verify-local-online.ps1 -VerifyBrowserRetry -VerifyMuted` 在独立 PostgreSQL 核对两类禁言、默认关窗、保留窗口、忽略、关闭标签、重复报告和用户隔离。Windows 桌面全量 Go 测试启用独立 Playwright 1.61.1，`scripts/verify.ps1` 通过。
 
 测试版桌面文件 `build/.qa/QihangLocal-e354.exe`，22,676,992 字节，SHA-256 `db92f4a046e2041782774e7c1b7cf10bbbe7fb40360a92929f237ac3c78dd479`。API 镜像 `qihang-replica-api:e354-muted-qa`，镜像 ID `sha256:1e79e413869af23e92029090dda1a37255a92f7e6b265dbae3dea36faaa98471`。正式运行栈保留原部署。真实禁言账号和飞书收件待验收，自动参与与开奖的真实平台回执仍待补齐。
+
+### E355 · 福袋同场平台回执归属
+
+- REA 以 `ev_5f9a26e7b6b07c16572236dfa748f063b59afd94932bfaf6ad881f28fa3d08ec` 复核启航 2.0.10 原包身份和选定的任务运行时、消息通道源码。原版点击和判定流程沿用 E164、E171 的隔离证据。平台响应字段来自 E300 现场记录。
+- 复核 `build/.qa/e300-real-lottery-network.json` 的免费福袋 `7714140156407646986`，房间内部编号 `7714120635794230042`。平台在 09:33:43 返回评论条件提交成功，原始响应体 SHA-256 为 `b61d0d8d096efad2accfd33374137f5e91d148c0aad7dd676aaef5a4c4f7d247`。09:36:37 的同一活动开奖响应报告实际开奖时间，候选账号与同页请求中的账号相符，原始响应体 SHA-256 为 `09a9e5358554e7950dd99f9609c22ef882c97e7e0cfa25ba5c17df9ca878cc7e`。页面没有出现「已参与」，开奖页显示「没抽中福袋」。E300 为独立浏览器诊断，正式库中有 E297 的两条 DOM 结果，平台响应哈希均为空。
+- 本机用浏览器发出参与请求的时间与当前点击对应，拒绝点击前发出、点击后返回的响应。开奖响应携带内部房间编号时核对其与当前房间一致，API 保存平台回执时同时核对活动、房间内外编号和截止时间。旧镜像 E354 对错误房间的开奖报告返回成功。E355 同一隔离用例返回 409，正确房间可继续正常结算。
+- 独立 Chromium 回放无「已参与」标记的一场免费福袋。先登记准备，再上报浏览器观察到的参与响应哈希，最后读取同面板未中奖并返回开奖响应哈希。另用独立 PostgreSQL 经 Go API 回放 E300 两个摘要，结算行保存两份平台响应哈希和各自来源，重复报告保留一条记录。内部提交哈希与平台响应哈希分别核对。Windows 桌面全量 Go 测试启用 Playwright 1.61.1，`scripts/verify.ps1` 通过。
+
+测试版桌面为 `build/.qa/QihangLocal-e355.exe`，22,680,576 字节，SHA-256 `343c2842d07bfb2d5ad8bdcc3006e55227dd0414f9b1a51b54c3e0e4a81a3db2`。API 镜像为 `qihang-replica-api:e355-receipt-qa`，镜像 ID `sha256:d6b4e56acdf5153f4d0977ac4abe6d3b9f55c032436528f1de21ed5fba2bd5ab`。获准环境中的本机任务要保存同一真实福袋的两份平台响应哈希后才能通过完整验收。红包领取与开奖仍缺平台网络样本。
