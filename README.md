@@ -1,4 +1,4 @@
-# 启航本地工作台
+# 智算本地工作台
 
 Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使用 WebView2），界面嵌入可执行文件。桌面端通过 MyGo 绑定访问本机 Go API，Go API 和 PostgreSQL 由 Docker Compose 启动。账号浏览器运行时随离线包提供 Playwright、Node.js 和 Chromium。
 

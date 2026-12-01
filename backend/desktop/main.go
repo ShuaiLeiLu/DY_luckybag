@@ -59,7 +59,7 @@ func main() {
 	var window *mygo.Window
 	mygo.App.WhenReady(func() {
 		window = mygo.NewWindow(mygo.WindowOptions{
-			Title: "启航 · 本地工作台", Width: 1070, Height: 740, MinWidth: 480, MinHeight: 520,
+			Title: "智算 · 本地工作台", Width: 1070, Height: 740, MinWidth: 480, MinHeight: 520,
 			AlwaysOnTop: loadWindowPin(),
 			Page:        mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		})

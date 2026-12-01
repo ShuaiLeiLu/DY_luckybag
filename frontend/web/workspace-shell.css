@@ -1,67 +1,57 @@
-/* ==================== ORIGINAL 4-TAB SHELL ==================== */
+/* ==================== 偏好设置窗口与弹窗 ==================== */
 .settings-backdrop {
   position: fixed;
   inset: 0;
   z-index: 70;
   border: 0;
   border-radius: 0;
-  background: #09121d99;
+  background: var(--scrim);
   box-shadow: none;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  backdrop-filter: blur(6px);
 }
 .settings-drawer {
   position: fixed;
   z-index: 80;
-  inset: 0 0 0 auto;
-  width: min(760px, 100vw);
-  height: 100vh;
-  padding: 12px;
-  gap: 8px;
-  background: var(--bg);
-  border-left: 1px solid var(--line);
-  box-shadow: -18px 0 48px #07111f38;
-}
-.settings-drawer .settings-grid {
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 2px;
+  inset: 50% auto auto 50%;
+  width: min(660px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 32px));
+  padding: 14px 18px 18px;
+  gap: 12px;
+  background: var(--canvas);
+  box-shadow: var(--shadow-pop);
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
 }
 .settings-tabs {
   display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  align-self: center;
+  flex: 0 0 auto;
+  width: min(320px, 100%);
 }
-.settings-tab {
-  flex: 1;
-  height: 30px;
-  min-height: 30px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-2);
-}
-.settings-tab[aria-selected="true"] { color: var(--accent); background: var(--accent-soft); font-weight: 700; }
-.settings-tab-panel { min-height: 0; overflow-y: auto; }
+.settings-tab-panel { min-height: 0; overflow-y: auto; flex: 1; padding: 0 2px; }
 .settings-tab-panel[hidden] { display: none !important; }
 .settings-tab-panel > .config-section { margin: 0; }
 .account-settings-identity {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  padding: 10px;
-  background: var(--surface-2);
+  padding: 12px 14px;
+  background: var(--surface);
   border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
+  border-color: var(--line);
 }
 .account-settings-identity div { display: flex; flex-direction: column; gap: 3px; }
 .account-settings-card {
-  padding: 10px;
-  background: var(--surface-2);
+  padding: 11px 14px;
+  background: var(--surface);
   border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
+  border-color: var(--line);
 }
 .account-settings-card > summary { cursor: pointer; color: var(--text); font-weight: 700; }
 .account-settings-card[open] > summary { margin-bottom: 10px; }
@@ -74,7 +64,8 @@
   display: grid;
   place-items: center;
   padding: 18px;
-  background: #09121da8;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
 }
 .browser-cookie-dialog {
   display: flex;
@@ -84,8 +75,8 @@
   min-height: 0;
   overflow: hidden;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 0;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-pop);
 }
 .browser-cookie-dialog--manual { width: min(560px, 100%); }
@@ -107,6 +98,8 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--line-soft);
 }
+.browser-cookie-toolbar select[multiple] { height: 52px; padding: 3px; }
+.browser-cookie-toolbar select[multiple] option { padding: 1px 6px; border-radius: 4px; }
 .browser-cookie-summary {
   color: var(--text-2);
   font-size: 12px;
@@ -124,10 +117,62 @@
 .browser-cookie-table__actions { display: flex; gap: 4px; }
 .collect-toolbar__actions input {
   width: 48px;
-  height: 24px;
+  height: var(--control-sm);
   min-height: 24px;
   padding: 0 5px;
   text-align: center;
 }
 .task-concurrency-inline { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-size: 12px; }
 .task-concurrency-inline input { width: 56px; height: 24px; min-height: 24px; padding: 0 5px; }
+
+/* 偏好设置：分组标题在框外，选项成行排列在白色分组内 */
+.settings-drawer .settings-header-bar { flex: 0 0 auto; padding: 0; }
+.settings-drawer .settings-header-bar h2 { font-size: 17px; }
+.settings-drawer .config-section { overflow: visible; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.settings-drawer .config-body { padding: 0; }
+/* 分类名已经在分段控件里，不再重复标题 */
+.settings-drawer .config-section__header:not(:has(button, input, select)) { display: none; }
+.settings-drawer .global-settings-rule,
+.settings-drawer .notification-channel,
+.settings-drawer .notification-category { padding: 0 0 18px; border: 0; }
+.settings-drawer .notification-section-heading { margin: 0 4px 6px; }
+.settings-drawer .notification-section-heading strong { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.settings-drawer .global-settings-rule > .muted { margin: 0 4px 6px; }
+.settings-drawer :is(.rule-field-grid, .notification-option-grid) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.settings-drawer .rule-field-grid > label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 6px 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+.settings-drawer .rule-field-grid > label > :is(select, input) { width: min(280px, 56%); flex: 0 0 auto; }
+.settings-drawer .rule-field-grid > .checkbox-row,
+.settings-drawer .notification-option-grid > .checkbox-row {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+.settings-drawer :is(.rule-field-grid, .notification-option-grid) > .checkbox-row > input[type="checkbox"] { order: 2; margin-left: auto; }
+.settings-drawer :is(.rule-field-grid, .notification-option-grid) > * + * { border-top: 1px solid var(--line-soft); }
+
+@media (max-width: 560px) {
+  .settings-drawer .rule-field-grid > label { flex-direction: column; align-items: stretch; }
+  .settings-drawer .rule-field-grid > label > :is(select, input) { width: 100%; }
+}

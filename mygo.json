@@ -6,7 +6,7 @@
   "main": "./backend/desktop",
   "out": "build",
   "windows": {
-    "displayName": "启航本地工作台",
+    "displayName": "智算本地工作台",
     "installDirName": "QihangLocal"
   }
 }

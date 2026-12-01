@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
-  <title>启航 · 本地工作台</title>
+  <title>智算 · 本地工作台</title>
   <link rel="stylesheet" href="./workspace-tokens.css">
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./workspace-shell.css">
@@ -29,60 +29,25 @@
   <div class="app-root">
     <!-- ==================== AUTH SCREEN (LoginWealthScene + login/index.vue) ==================== -->
     <section id="auth" class="auth-shell" aria-labelledby="auth-title">
-      <div class="auth-background" aria-hidden="true">
-        <svg class="brand-scene" viewBox="0 0 800 560" preserveAspectRatio="xMidYMid slice">
-          <g class="brand-scene__mark">
-            <polygon class="brand-scene__diamond" points="210,72 356,218 210,364 64,218"/>
-            <polygon class="brand-scene__frame" fill="none" stroke="#0878b9" points="210,104 324,218 210,332 96,218"/>
-            <path class="brand-scene__s" d="M244 156 L176 156 L146 186 L176 218 L244 218 L274 250 L244 282 L176 282"/>
-            <path class="brand-scene__s-accent" d="M254 176 L192 176 M166 262 L230 262"/>
-            <circle class="brand-scene__orbit" cx="210" cy="218" r="176"/>
-            <g class="brand-scene__nodes">
-              <circle cx="210" cy="42" r="4"/>
-              <circle cx="386" cy="218" r="3.5"/>
-              <circle cx="210" cy="394" r="3.5"/>
-              <circle cx="34" cy="218" r="4"/>
-              <circle cx="334" cy="94" r="3"/>
-              <circle cx="86" cy="342" r="3"/>
-            </g>
-          </g>
-        </svg>
-      </div>
-
-      <div class="brand-rail" aria-hidden="true">
-        <div class="brand-lockup">
-          <span class="brand-mark">
-            <svg viewBox="0 0 32 32" width="30" height="30">
-              <rect x="2" y="2" width="28" height="28" rx="4" fill="#092b56"/>
-              <polygon points="16,5 27,16 16,27 5,16" fill="none" stroke="#1298c8" stroke-width="1.6"/>
-              <path d="M19.5 11.5H13.5L11.5 13.8L13.5 16H18.5L20.5 18.2L18.5 20.5H12.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="bevel"/>
-              <circle cx="22.5" cy="10.5" r="2" fill="#38a84a"/>
-            </svg>
-          </span>
-          <div>
-            <div class="brand-name">启航</div>
-            <div class="brand-edition">LOCAL WORKSPACE · 单机部署</div>
-          </div>
-        </div>
-        <div class="rail-index">
-          <span>启</span>
-          <span class="rail-index__seal">航</span>
-        </div>
-      </div>
-
       <div class="auth-stage">
         <div class="auth-panel">
-          <div class="panel-index">01 / LOCAL DESKTOP EDITION</div>
-          <div class="auth-tabs" role="tablist" aria-label="账号操作">
-            <button id="auth-tab-login" type="button" class="auth-tab auth-tab--active" role="tab" aria-selected="true">登录</button>
-            <button id="auth-tab-register" type="button" class="auth-tab" role="tab" aria-selected="false">创建账号</button>
-          </div>
+          <svg class="app-icon" viewBox="0 0 64 64" aria-hidden="true">
+            <defs><linearGradient id="zs-icon-login" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f68b3d"/><stop offset="1" stop-color="#c4500a"/></linearGradient></defs>
+            <path d="M32 2C9.5 2 2 9.5 2 32s7.5 30 30 30 30-7.5 30-30S54.5 2 32 2z" fill="url(#zs-icon-login)"/>
+            <path d="M18 10v44M32 10v44M46 10v44" stroke="#ffffff" stroke-opacity=".3" stroke-width="2" stroke-linecap="round"/>
+            <path d="M10 22h44" stroke="#ffffff" stroke-opacity=".9" stroke-width="2.6" stroke-linecap="round"/>
+            <rect x="12.5" y="43.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="26.5" y="43.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="26.5" y="35.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="43.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="35.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="27.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="11.5" width="11" height="7" rx="3.5" fill="#ffd79e"/>
+          </svg>
           <div class="auth-heading">
             <div class="auth-heading__row">
               <h1 id="auth-title">登录本地工作台</h1>
               <span id="auth-mode" class="auth-mode-badge">登录</span>
             </div>
             <p id="auth-help">请输入你在这台电脑上创建的账号。</p>
+          </div>
+          <div class="auth-tabs" role="tablist" aria-label="账号操作">
+            <button id="auth-tab-login" type="button" class="auth-tab auth-tab--active" role="tab" aria-selected="true">登录</button>
+            <button id="auth-tab-register" type="button" class="auth-tab" role="tab" aria-selected="false">创建账号</button>
           </div>
           <form id="auth-form" class="auth-form stack">
             <div class="auth-field">
@@ -113,7 +78,6 @@
         </div>
         <div class="auth-footer">
           <span>此账号仅在本机 PostgreSQL 使用</span>
-          <span>QIHANG LOCAL</span>
         </div>
       </div>
     </section>
@@ -122,26 +86,27 @@
     <section id="workspace" class="app-shell" hidden aria-labelledby="workspace-title">
       <header class="workspace-topbar">
         <div class="workspace-brand">
-          <svg class="workspace-brand__mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
-            <rect x="2" y="2" width="28" height="28" rx="4" fill="#092b56"/>
-            <polygon points="16,5 27,16 16,27 5,16" fill="none" stroke="#1298c8" stroke-width="1.6"/>
-            <path d="M19.5 11.5H13.5L11.5 13.8L13.5 16H18.5L20.5 18.2L18.5 20.5H12.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="bevel"/>
-            <circle cx="22.5" cy="10.5" r="2" fill="#38a84a"/>
+          <svg class="workspace-brand__mark" viewBox="0 0 64 64" aria-hidden="true">
+            <defs><linearGradient id="zs-icon-sidebar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f68b3d"/><stop offset="1" stop-color="#c4500a"/></linearGradient></defs>
+            <path d="M32 2C9.5 2 2 9.5 2 32s7.5 30 30 30 30-7.5 30-30S54.5 2 32 2z" fill="url(#zs-icon-sidebar)"/>
+            <path d="M18 10v44M32 10v44M46 10v44" stroke="#ffffff" stroke-opacity=".3" stroke-width="2" stroke-linecap="round"/>
+            <path d="M10 22h44" stroke="#ffffff" stroke-opacity=".9" stroke-width="2.6" stroke-linecap="round"/>
+            <rect x="12.5" y="43.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="26.5" y="43.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="26.5" y="35.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="43.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="35.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="27.5" width="11" height="7" rx="3.5" fill="#ffffff"/><rect x="40.5" y="11.5" width="11" height="7" rx="3.5" fill="#ffd79e"/>
           </svg>
-          <h1 id="workspace-title" class="workspace-brand__name" tabindex="-1">启航</h1>
+          <h1 id="workspace-title" class="workspace-brand__name" tabindex="-1">智算</h1>
         </div>
 
         <nav class="sections workspace-tabs" aria-label="工作台页面">
-<button type="button" class="nav-tab" data-view="task-board" aria-current="page" aria-controls="task-board">
+<button type="button" class="nav-tab" data-view="task-board" title="面板" aria-current="page" aria-controls="task-board">
 <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M464 144H160c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V160c0-8.8-7.2-16-16-16zm-52 268H212V212h200v200zm452-268H560c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V160c0-8.8-7.2-16-16-16zm-52 268H612V212h200v200zM464 544H160c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V560c0-8.8-7.2-16-16-16zm-52 268H212V612h200v200zm452-268H560c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V560c0-8.8-7.2-16-16-16zm-52 268H612V612h200v200z"/></svg><span>面板</span>
 </button>
-<button type="button" class="nav-tab" data-view="templates" aria-controls="templates">
+<button type="button" class="nav-tab" data-view="templates" title="任务模板" aria-controls="templates">
 <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M880 112H144c-17.7 0-32 14.3-32 32v736c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V144c0-17.7-14.3-32-32-32zm-40 728H184V184h656v656zM304 304h416v56H304zm0 152h416v56H304zm0 152h280v56H304z"/></svg><span>任务模板</span>
 </button>
-<button type="button" class="nav-tab" data-view="history" aria-controls="history">
+<button type="button" class="nav-tab" data-view="history" title="统计" aria-controls="history">
 <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M888 792H200V168c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v688c0 4.4 3.6 8 8 8h752c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm-72-352h-96v280h96V440zm-160-96h-96v376h96V344zm-160 160h-96v216h96V504z"/></svg><span>统计</span>
 </button>
-<button type="button" class="nav-tab" data-view="backpack" aria-controls="backpack">
+<button type="button" class="nav-tab" data-view="backpack" title="我的背包" aria-controls="backpack">
 <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M832 312H696v-56c0-79.5-64.5-144-144-144h-80c-79.5 0-144 64.5-144 144v56H192c-17.7 0-32 14.3-32 32v472c0 17.7 14.3 32 32 32h640c17.7 0 32-14.3 32-32V344c0-17.7-14.3-32-32-32zM328 256c0-44.2 35.8-80 80-80h80c44.2 0 80 35.8 80 80v56H328v-56zm464 560H232V384h560v432zM424 480h176v56H424z"/></svg><span>我的背包</span>
 </button>
 </nav>
@@ -151,7 +116,7 @@
             <span class="label">已运行:</span>
             <span id="app-uptime" class="time">00:00:00</span>
           </div>
-          <button id="board-open-settings" type="button" class="btn-sm" aria-label="打开设置" title="设置">设置</button>
+          <button id="board-open-settings" type="button" class="sidebar-item" aria-label="打开设置" title="设置"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span></button>
           <div class="account">
             <span class="account-pill"><span class="account-dot" aria-hidden="true"></span><strong id="account-name"></strong></span>
             <button id="logout" type="button" class="btn-sm">退出</button>
@@ -314,15 +279,15 @@
               <!-- Bottom Summary Strip (AccountWorkspace.vue .account-summary) -->
               <div class="account-summary" aria-label="面板汇总">
                 <div class="account-summary__grid">
-                  <div class="account-summary__cell account-summary__cell--head">窗口数：<strong id="summary-windows">0</strong></div>
-                  <div class="account-summary__cell">参与次数：<strong id="summary-participation">0</strong></div>
-                  <div class="account-summary__cell">福袋中奖次数：<strong id="summary-lottery-wins">0</strong></div>
-                  <div class="account-summary__cell">福袋中奖钻石：<strong id="summary-lottery-diamonds">0</strong></div>
-                  <div class="account-summary__cell">福袋消耗钻石：<strong id="summary-lottery-spend">0</strong></div>
-                  <div class="account-summary__cell">红包中奖钻石：<strong id="summary-redbag-diamonds">0</strong></div>
-                  <div class="account-summary__cell">红包中奖次数：<strong id="summary-redbag-wins">0</strong></div>
-                  <div class="account-summary__cell">红包消耗钻石：<strong id="summary-redbag-spend">0</strong></div>
-                  <div class="account-summary__cell">实时钻石数：<strong id="summary-wallet">0</strong></div>
+                  <div class="account-summary__cell account-summary__cell--head">窗口数<strong id="summary-windows">0</strong></div>
+                  <div class="account-summary__cell">参与次数<strong id="summary-participation">0</strong></div>
+                  <div class="account-summary__cell">福袋中奖次数<strong id="summary-lottery-wins">0</strong></div>
+                  <div class="account-summary__cell">福袋中奖钻石<strong id="summary-lottery-diamonds">0</strong></div>
+                  <div class="account-summary__cell">福袋消耗钻石<strong id="summary-lottery-spend">0</strong></div>
+                  <div class="account-summary__cell">红包中奖钻石<strong id="summary-redbag-diamonds">0</strong></div>
+                  <div class="account-summary__cell">红包中奖次数<strong id="summary-redbag-wins">0</strong></div>
+                  <div class="account-summary__cell">红包消耗钻石<strong id="summary-redbag-spend">0</strong></div>
+                  <div class="account-summary__cell">实时钻石数<strong id="summary-wallet">0</strong></div>
                 </div>
               </div>
             </div>
@@ -1450,7 +1415,7 @@
         <span class="statusbar-ticker__label">状态</span>
         <p id="workspace-message" class="statusbar-message message" role="status"></p>
       </div>
-      <div class="statusbar-declaration">启航本地工作台 · PostgreSQL 单机运行</div>
+      <div class="statusbar-declaration">智算本地工作台 · PostgreSQL 单机运行</div>
     </footer>
   </div>
 </body>

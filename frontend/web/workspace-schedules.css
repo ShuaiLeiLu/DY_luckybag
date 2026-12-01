@@ -15,8 +15,9 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: #09121da8;
+  background: var(--scrim);
   box-shadow: none;
+  backdrop-filter: blur(6px);
 }
 .schedule-modal__dialog {
   position: relative;
@@ -26,9 +27,9 @@
   height: min(760px, 92vh);
   min-height: 0;
   overflow: hidden;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  background: var(--canvas);
+  border: 0;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-pop);
 }
 .schedule-modal__titlebar {
@@ -49,11 +50,8 @@
   display: flex;
   gap: 6px;
   margin-bottom: 10px;
-}
-.schedule-filter .is-active {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
+  align-self: flex-start;
+  width: fit-content;
 }
 .schedule-load-error {
   display: flex;
