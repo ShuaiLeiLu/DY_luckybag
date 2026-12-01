@@ -24,6 +24,8 @@ type notificationSettings struct {
 	NotifyRedBag              bool   `json:"notifyRedBagWin,omitempty"`
 	NotifyCaptcha             bool   `json:"notifyOnCaptcha,omitempty"`
 	NotifyOffline             bool   `json:"notifyOnOffline,omitempty"`
+	NotifyMuted               bool   `json:"notifyOnMuted,omitempty"`
+	NotifyMissingLottery      bool   `json:"notifyOnMissingLottery,omitempty"`
 	NotifyInsufficientBalance bool   `json:"notifyOnInsufficientBalance,omitempty"`
 	ScheduleStart             bool   `json:"notifyOnScheduleStart,omitempty"`
 	ScheduleEnd               bool   `json:"notifyOnScheduleEnd,omitempty"`
@@ -40,6 +42,8 @@ const notificationSettingsFields = `coalesce(value->'playWinSound' = 'true'::jso
 		coalesce(value->'notifyRedBagWin' = 'true'::jsonb,false),
 		coalesce(value->'notifyOnCaptcha' = 'true'::jsonb,false),
 		coalesce(value->'notifyOnOffline' = 'true'::jsonb,false),
+		coalesce(value->'notifyOnMuted' = 'true'::jsonb,false),
+		coalesce(value->'notifyOnMissingLottery' = 'true'::jsonb,false),
 		coalesce(value->'notifyOnInsufficientBalance' = 'true'::jsonb,false),` +
 	scheduleStartNotificationSetting + "," + scheduleEndNotificationSetting + "," + scheduleStatisticsNotificationSetting + `,
 		coalesce(value->'dailyReportEnabled'='true'::jsonb,false),
@@ -48,7 +52,8 @@ const notificationSettingsFields = `coalesce(value->'playWinSound' = 'true'::jso
 
 func scanNotificationSettings(row pgx.Row) (notificationSettings, error) {
 	var settings notificationSettings
-	err := row.Scan(&settings.Win, &settings.Error, &settings.FeishuWebhook, &settings.NotifyLottery, &settings.NotifyRedBag, &settings.NotifyCaptcha, &settings.NotifyOffline, &settings.NotifyInsufficientBalance,
+	err := row.Scan(&settings.Win, &settings.Error, &settings.FeishuWebhook, &settings.NotifyLottery, &settings.NotifyRedBag, &settings.NotifyCaptcha, &settings.NotifyOffline,
+		&settings.NotifyMuted, &settings.NotifyMissingLottery, &settings.NotifyInsufficientBalance,
 		&settings.ScheduleStart, &settings.ScheduleEnd, &settings.ScheduleStats, &settings.DailyEnabled, &settings.DailyTime, &settings.DailyRange)
 	return settings, err
 }
@@ -94,7 +99,8 @@ func (s *server) notificationSettingsSet(w http.ResponseWriter, r *http.Request,
 			patch["feishuWebhook"] = address
 			rearmDaily = true
 		}
-		for _, key := range []string{"notifyLotteryWin", "notifyRedBagWin", "notifyOnCaptcha", "notifyOnOffline", "notifyOnInsufficientBalance", "notifyOnScheduleStart",
+		for _, key := range []string{"notifyLotteryWin", "notifyRedBagWin", "notifyOnCaptcha", "notifyOnOffline", "notifyOnMuted", "notifyOnMissingLottery",
+			"notifyOnInsufficientBalance", "notifyOnScheduleStart",
 			"notifyOnScheduleEnd", "notifyOnScheduleEndStatistics", "dailyReportEnabled"} {
 			if value, present := input[key]; present {
 				if _, valid := value.(bool); !valid {

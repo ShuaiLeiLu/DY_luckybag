@@ -98,8 +98,8 @@ func TestCollectionUploadContinuesAfterOversizedActivity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var submitted int
-	err := workspace.uploadCollectedActivities(ctx, workspace.token, queue, func(_, count int) {
-		submitted += count
+	err := workspace.uploadCollectedActivities(ctx, workspace.token, queue, func(_, lotteries, redBags int) {
+		submitted += lotteries + redBags
 		if submitted == 2 {
 			cancel()
 		}

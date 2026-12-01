@@ -27,9 +27,11 @@ const lotteryInsufficientBalanceStatus = "insufficientBalance"
 var lotteryClubEnrollment = regexp.MustCompile(`^加入粉丝团\s*(?:1\s*钻(?:石)?|[（(]\s*1\s*钻(?:石)?\s*[）)])$`)
 
 type browserTaskPreparation struct {
-	spendDiamonds int64
-	redBag        *redBagParticipation
-	joinedAt      time.Time
+	spendDiamonds       int64
+	redBag              *redBagParticipation
+	joinedAt            time.Time
+	receiptSource       string
+	platformReceiptHash string
 }
 
 type browserTaskAdvance func(stage string, preparation browserTaskPreparation) apiResponse
@@ -38,6 +40,8 @@ type lotteryBrowserResult struct {
 	status              string
 	message             string
 	prize               *lotteryBrowserPrize
+	receiptSource       string
+	platformReceiptHash string
 	retryRoomNavigation bool
 	reportMatchMessage  bool
 }
@@ -67,15 +71,10 @@ func roomVerificationOutcome() lotteryBrowserResult {
 	return lotteryBrowserResult{status: roomVerificationStatus, message: "直播间出现滑块验证，请检查账号窗口。"}
 }
 
-func roomShowsInsufficientLotteryBalance(page playwright.Page) bool {
+func roomShowsInsufficientBalance(page playwright.Page) bool {
 	value, err := page.Evaluate(`() => {
-		const recharge = document.querySelector('#recharge-web');
-		if (recharge && (recharge.offsetWidth || recharge.offsetHeight || recharge.getClientRects().length)) {
-			const bounds = recharge.getBoundingClientRect();
-			if (bounds.width > 0 && bounds.height > 0 && bounds.bottom > 0 && bounds.right > 0 &&
-				bounds.top < window.innerHeight && bounds.left < window.innerWidth) return true;
-		}
-		return /钻石余额不足|余额不足\s*[，,]?\s*请(先)?充值/.test(document.body?.innerText ?? '');
+		const text = document.querySelector('#recharge-web')?.innerText;
+		return /钻石余额不足|余额不足\s*[，,]?\s*请(先)?充值/.test(text);
 	}`)
 	return err == nil && value == true
 }
@@ -150,6 +149,8 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 	}
 	observation := observeLotteryRoom(page, room.RoomID)
 	defer page.RemoveListener("requestfinished", observation.onFinished)
+	platform := observeLotteryPlatformReceipts(page, room.RoomID, room.LotteryID, room.EndTime)
+	defer page.RemoveListener("requestfinished", platform.onFinished)
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = 30
 	}
@@ -310,7 +311,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 		if roomRequiresVerification(page) {
 			return roomVerificationOutcome()
 		}
-		if roomShowsInsufficientLotteryBalance(page) && inRoom() && sameActivity() && liveType == expectedType {
+		if roomShowsInsufficientBalance(page) && inRoom() && sameActivity() && liveType == expectedType {
 			return lotteryBrowserResult{status: lotteryInsufficientBalanceStatus}
 		}
 		for {
@@ -334,6 +335,9 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 		}
 	}
 	already, _ = badge.IsVisible()
+	var platformJoinedHash string
+	var platformJoinedAt time.Time
+	var participationClickAt time.Time
 	if !already {
 		commentUntil := minTime(expires, time.Now().Add(lotteryCommentWait))
 		unavailable := func() string {
@@ -374,8 +378,13 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 			return unconfirmed("点击参与福袋失败")
 		}
 		already = locatorVisible(badge)
-		if !already && !clickActivityControl(button, deadline(commentUntil), 2500*time.Millisecond, lotteryCommentClickDelay) {
-			return unconfirmed("点击参与福袋失败")
+		var clickedAt time.Time
+		if !already {
+			clickedAt = time.Now()
+			participationClickAt = clickedAt
+			if !clickActivityControl(button, deadline(commentUntil), 2500*time.Millisecond, lotteryCommentClickDelay) {
+				return unconfirmed("点击参与福袋失败")
+			}
 		}
 		ackUntil := minTime(expires, time.Now().Add(8*time.Second))
 		refreshAt := time.Now().Add(lotteryCommentRefreshDelay)
@@ -383,6 +392,12 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 		for time.Now().Before(deadline(ackUntil)) && inRoom() && sameActivity() {
 			if roomRequiresVerification(page) {
 				return roomVerificationOutcome()
+			}
+			if !clickedAt.IsZero() {
+				if hash, at, ok := platform.joinedSince(clickedAt); ok {
+					platformJoinedHash, platformJoinedAt = hash, at
+					break
+				}
 			}
 			if visible, _ := badge.IsVisible(); visible {
 				already = true
@@ -415,20 +430,49 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 	if !inRoom() || !sameActivity() {
 		return unconfirmed("未看到当前福袋的已参与标记")
 	}
-	if !already {
+	if !already && platformJoinedHash == "" {
 		return unconfirmed("检查参与状态失败")
 	}
 	joinedAt := time.Now()
-	joinedPanel := confirmedRoomPanel(frame, lotteryPanelSelector, joinedSelector)
-	if joinedPanel == nil {
-		return unconfirmed("无法确认显示已参与的福袋面板")
+	if !platformJoinedAt.IsZero() {
+		joinedAt = platformJoinedAt
 	}
-	defer func() { _ = joinedPanel.Dispose() }()
-	if !inRoom() || !sameActivity() || !roomPanelStillCurrent(joinedPanel, lotteryPanelSelector) {
-		return unconfirmed("确认参与时福袋面板已更换")
+	joinedSource, joinedPlatformHash := "dom", ""
+	if platformJoinedHash != "" {
+		joinedSource, joinedPlatformHash = "platform", platformJoinedHash
+	} else {
+		waitAfter := joinedAt
+		if !participationClickAt.IsZero() {
+			waitAfter = participationClickAt
+		}
+		if hash, at, ok := platform.waitJoined(ctx, waitAfter, minTime(expires, time.Now().Add(8*time.Second))); ok {
+			joinedSource, joinedPlatformHash, joinedAt = "platform", hash, at
+		}
+	}
+	joinedPanel := confirmedRoomPanel(frame, lotteryPanelSelector, joinedSelector)
+	defer func() {
+		if joinedPanel != nil {
+			_ = joinedPanel.Dispose()
+		}
+	}()
+	if joinedPanel == nil && joinedPlatformHash != "" {
+		if candidate, err := frame.QuerySelector(lotteryPanelSelector); err == nil {
+			joinedPanel = candidate
+		}
+	}
+	if joinedPanel == nil {
+		if joinedSource == "dom" {
+			return unconfirmed("无法确认显示已参与的福袋面板")
+		}
+	} else {
+		if !inRoom() || !sameActivity() || !roomPanelStillCurrent(joinedPanel, lotteryPanelSelector) {
+			return unconfirmed("确认参与时福袋面板已更换")
+		}
 	}
 	observation.watchDrawReplies()
-	if result := advance("joined", browserTaskPreparation{joinedAt: joinedAt}); result.Code != 200 {
+	if result := advance("joined", browserTaskPreparation{
+		joinedAt: joinedAt, receiptSource: joinedSource, platformReceiptHash: joinedPlatformHash,
+	}); result.Code != 200 {
 		return unconfirmed("本机未能保存参与确认")
 	}
 	draw := roomDrawObservation{
@@ -484,12 +528,25 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 				}
 				var prize *lotteryBrowserPrize
 				if result == "won" {
-					prize = waitForLotteryPrize(ctx, joinedPanel, drawUntil, deadline, stillCurrent)
+					if joinedPanel == nil {
+						if candidate, err := panel.ElementHandle(playwright.LocatorElementHandleOptions{Timeout: playwright.Float(500)}); err == nil && candidate != nil {
+							joinedPanel, draw.joinedPanel = candidate, candidate
+						}
+					}
+					if joinedPanel != nil {
+						prize = waitForLotteryPrize(ctx, joinedPanel, drawUntil, deadline, stillCurrent)
+					}
 				}
 				if !stillCurrent() {
 					break
 				}
-				return lotteryBrowserResult{status: result, prize: prize}
+				settledSource, settledPlatformHash := "dom", ""
+				if hash, _, ok := platform.waitSettled(ctx, joinedAt, minTime(drawUntil, time.Now().Add(5*time.Second))); ok {
+					settledSource, settledPlatformHash = "platform", hash
+				}
+				return lotteryBrowserResult{
+					status: result, prize: prize, receiptSource: settledSource, platformReceiptHash: settledPlatformHash,
+				}
 			}
 			if visible, _ := panel.IsVisible(); !visible && !reopened && !draw.cleared {
 				icon := page.Locator(".dVxrjT_h")
@@ -505,6 +562,12 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 		}
 		if !waitLotteryTick(ctx, 250*time.Millisecond) {
 			break
+		}
+	}
+	if hash, _, ok := platform.waitSettled(ctx, joinedAt, minTime(drawUntil, time.Now().Add(5*time.Second))); ok {
+		return lotteryBrowserResult{
+			status: "unconfirmed", message: "平台已确认开奖，未确认本机开奖结果",
+			receiptSource: "platform", platformReceiptHash: hash,
 		}
 	}
 	return unconfirmed("未在当前福袋面板确认开奖")

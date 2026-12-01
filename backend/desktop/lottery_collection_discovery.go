@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -198,8 +200,62 @@ func readCollectionFeed(request playwright.APIRequestContext, endpoint string) c
 }
 
 type collectionFeedResponse struct {
-	StatusCode *int              `json:"status_code"`
-	Data       []json.RawMessage `json:"data"`
+	StatusCode *int               `json:"status_code"`
+	Data       collectionFeedData `json:"data"`
+}
+
+type collectionFeedData []json.RawMessage
+
+func (data *collectionFeedData) UnmarshalJSON(raw []byte) error {
+	items, err := decodeCollectionFeedData(raw)
+	if err != nil {
+		return err
+	}
+	*data = items
+	return nil
+}
+
+func decodeCollectionFeedData(raw []byte) ([]json.RawMessage, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil, nil
+	}
+	switch raw[0] {
+	case '[':
+		var items []json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return nil, err
+		}
+		return items, nil
+	case '{':
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &object); err != nil {
+			return nil, err
+		}
+		if nested, exists := object["data"]; exists {
+			if items, err := decodeCollectionFeedData(nested); err == nil && len(items) != 0 {
+				return items, nil
+			}
+		}
+		keys := make([]string, 0, len(object))
+		for key := range object {
+			if _, err := strconv.ParseUint(key, 10, 64); err == nil {
+				keys = append(keys, key)
+			}
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			left, _ := strconv.ParseUint(keys[i], 10, 64)
+			right, _ := strconv.ParseUint(keys[j], 10, 64)
+			return left < right
+		})
+		items := make([]json.RawMessage, 0, len(keys))
+		for _, key := range keys {
+			items = append(items, object[key])
+		}
+		return items, nil
+	default:
+		return nil, errors.New("unsupported collection feed data container")
+	}
 }
 
 func (reply collectionFeedResponse) rooms() (collectionRoomIDs, bool) {

@@ -18,14 +18,32 @@ type browserGroup struct {
 }
 
 type browserWindow struct {
-	ID           int64   `json:"id"`
-	Name         string  `json:"name"`
-	TemplateID   *int64  `json:"templateId,omitempty"`
-	TemplateName *string `json:"templateName,omitempty"`
+	ID                        int64    `json:"id"`
+	Name                      string   `json:"name"`
+	TemplateID                *int64   `json:"templateId,omitempty"`
+	TemplateName              *string  `json:"templateName,omitempty"`
+	WalletDiamonds            string   `json:"walletDiamonds"`
+	LotteryParticipationCount int64    `json:"lotteryParticipationCount"`
+	WinningCount              int64    `json:"winningCount"`
+	TotalDiamonds             int64    `json:"totalDiamonds"`
+	SpendDiamond              int64    `json:"spendDiamond"`
+	RedBagParticipationCount  int64    `json:"redBagParticipationCount"`
+	RedBagWinningCount        int64    `json:"redBagWinningCount"`
+	RedBagTotalDiamonds       int64    `json:"redBagTotalDiamonds"`
+	RedBagSpendDiamond        int64    `json:"redBagSpendDiamond"`
+	ExceptionTags             []string `json:"exceptionTags"`
 }
 
 func (s *server) listBrowserGroups(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), `select g.id,g.name,b.id,b.name,t.id,t.name
+	exceptionTags, err := s.readExceptionTags(r.Context(), who(r))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	rows, err := s.db.Query(r.Context(), `select g.id,g.name,b.id,b.name,t.id,t.name,
+		coalesce(b.wallet_diamonds,0)::text,
+		0::bigint,0::bigint,0::bigint,0::bigint,
+		0::bigint,0::bigint,0::bigint,0::bigint
 		from browser_groups g left join browser_windows b on b.user_id=g.user_id and b.group_id=g.id
 		left join task_templates t on t.id=b.task_template_id and t.username=$2
 		where g.user_id=$1 order by g.name,g.id,b.name,b.id`, currentUser(r).UserID, who(r))
@@ -41,7 +59,12 @@ func (s *server) listBrowserGroups(w http.ResponseWriter, r *http.Request) {
 		var windowName *string
 		var templateID *int64
 		var templateName *string
-		if err := rows.Scan(&group.ID, &group.Name, &windowID, &windowName, &templateID, &templateName); err != nil {
+		var walletDiamonds string
+		var lotteryParticipationCount, winningCount, totalDiamonds, spendDiamond int64
+		var redBagParticipationCount, redBagWinningCount, redBagTotalDiamonds, redBagSpendDiamond int64
+		if err := rows.Scan(&group.ID, &group.Name, &windowID, &windowName, &templateID, &templateName,
+			&walletDiamonds, &lotteryParticipationCount, &winningCount, &totalDiamonds, &spendDiamond,
+			&redBagParticipationCount, &redBagWinningCount, &redBagTotalDiamonds, &redBagSpendDiamond); err != nil {
 			serverError(w, err)
 			return
 		}
@@ -51,7 +74,19 @@ func (s *server) listBrowserGroups(w http.ResponseWriter, r *http.Request) {
 		}
 		if windowID != nil {
 			current := &groups[len(groups)-1]
-			current.Windows = append(current.Windows, browserWindow{ID: *windowID, Name: *windowName, TemplateID: templateID, TemplateName: templateName})
+			current.Windows = append(current.Windows, browserWindow{
+				ID: *windowID, Name: *windowName, TemplateID: templateID, TemplateName: templateName,
+				WalletDiamonds:            walletDiamonds,
+				LotteryParticipationCount: lotteryParticipationCount,
+				WinningCount:              winningCount,
+				TotalDiamonds:             totalDiamonds,
+				SpendDiamond:              spendDiamond,
+				RedBagParticipationCount:  redBagParticipationCount,
+				RedBagWinningCount:        redBagWinningCount,
+				RedBagTotalDiamonds:       redBagTotalDiamonds,
+				RedBagSpendDiamond:        redBagSpendDiamond,
+				ExceptionTags:             append([]string{}, exceptionTags[*windowID]...),
+			})
 		}
 	}
 	if err := rows.Err(); err != nil {

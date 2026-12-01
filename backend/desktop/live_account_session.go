@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -123,38 +124,73 @@ func readLiveAccountStatus(request playwright.Request, path string) string {
 	return ""
 }
 
-func readTaskStartupAccount(ctx context.Context, request playwright.APIRequestContext) string {
+type liveTaskProfile struct {
+	status    string
+	mutedDays float64
+}
+
+func legacyCommunicationBanDays(profile map[string]any) float64 {
+	user, _ := profile["user"].(map[string]any)
+	raw, ok := user["user_ban_info"].(string)
+	if !ok {
+		return 0
+	}
+	var restriction struct {
+		CommunicationBan any `json:"communication_ban"`
+	}
+	if json.Unmarshal([]byte(raw), &restriction) != nil {
+		return 0
+	}
+	value := unwrapBrowserSingleArray(restriction.CommunicationBan)
+	var seconds float64
+	switch value := value.(type) {
+	case float64:
+		seconds = value
+	case string:
+		seconds = browserStringNumber(value)
+	case bool:
+		if _, direct := restriction.CommunicationBan.(bool); direct && value {
+			seconds = 1
+		}
+	}
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		return 0
+	}
+	return seconds / (24 * 60 * 60)
+}
+
+func readTaskStartupAccount(ctx context.Context, request playwright.APIRequestContext) liveTaskProfile {
 	if ctx.Err() != nil {
-		return ""
+		return liveTaskProfile{}
 	}
 	legacyURL := liveHome + strings.TrimPrefix(liveAccountProfilePath, "/")
 	body, err := readAccountInventoryResponse(request, legacyURL, 64<<10)
 	var legacy map[string]any
 	if err != nil || ctx.Err() != nil || json.Unmarshal(body, &legacy) != nil || legacy == nil {
-		return ""
+		return liveTaskProfile{}
 	}
 	if status := legacyLiveAccountStatus(legacy); status == "online" {
-		return status
+		return liveTaskProfile{status: status, mutedDays: legacyCommunicationBanDays(legacy)}
 	}
 	// A legacy error with no user record does not identify the current live session.
 	modernURL := liveHome + strings.TrimPrefix(liveSelfAccountPath, "/") + liveBrowserQuery
 	body, err = readAccountInventoryResponse(request, modernURL, 64<<10)
 	var profile liveSelfAccountResponse
 	if ctx.Err() != nil {
-		return ""
+		return liveTaskProfile{}
 	}
 	if err == nil && json.Unmarshal(body, &profile) == nil && profile.StatusCode != nil && *profile.StatusCode == 0 && profile.Data.IsAnonymous != nil {
 		if *profile.Data.IsAnonymous {
-			return "offline"
+			return liveTaskProfile{status: "offline"}
 		}
 		if profile.signedIn() {
-			return "online"
+			return liveTaskProfile{status: "online"}
 		}
 	}
 	if legacy["user"] != nil {
-		return legacyLiveAccountStatus(legacy)
+		return liveTaskProfile{status: legacyLiveAccountStatus(legacy)}
 	}
-	return ""
+	return liveTaskProfile{}
 }
 
 type liveAccountObservationResult struct {

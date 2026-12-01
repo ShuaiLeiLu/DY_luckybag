@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -37,16 +36,20 @@ var (
 )
 
 type lotteryCollectionState struct {
-	Status         string  `json:"status"`
-	Checked        int     `json:"checked"`
-	Submitted      int     `json:"submitted"`
-	Message        string  `json:"message,omitempty"`
-	Automatic      bool    `json:"automatic,omitempty"`
-	ThreadCount    float64 `json:"threadCount"`
-	Scope          string  `json:"scope"`
-	AccountSession string  `json:"accountSession,omitempty"`
-	SourceWindowID int64   `json:"sourceWindowId,omitempty"`
-	SourceCount    int     `json:"sourceCount,omitempty"`
+	Status               string  `json:"status"`
+	Checked              int     `json:"checked"`
+	Submitted            int     `json:"submitted"`
+	LotteryLiveRoomCount int     `json:"lotteryLiveRoomCount"`
+	RedBagLiveRoomCount  int     `json:"redBagLiveRoomCount"`
+	AvailableCK          int     `json:"availableCk"`
+	TotalCK              int     `json:"totalCk"`
+	Message              string  `json:"message,omitempty"`
+	Automatic            bool    `json:"automatic,omitempty"`
+	ThreadCount          float64 `json:"threadCount"`
+	Scope                string  `json:"scope"`
+	AccountSession       string  `json:"accountSession,omitempty"`
+	SourceWindowID       int64   `json:"sourceWindowId,omitempty"`
+	SourceCount          int     `json:"sourceCount,omitempty"`
 }
 
 type lotteryCollectionJob struct {
@@ -59,17 +62,17 @@ type lotteryCollectionJob struct {
 	startup            chan error
 }
 
-func (workspace *Workspace) StartLotteryCollection(ctx context.Context) apiResponse {
+func (workspace *Workspace) StartLotteryCollection(ctx context.Context, cookies []string) apiResponse {
 	if !workspace.trustedCaller(ctx) {
 		return apiResponse{Code: 403, Message: "只允许从本地工作台采集直播活动。"}
 	}
 	workspace.mu.Lock()
 	defer workspace.mu.Unlock()
-	return workspace.startLotteryCollectionLocked(false)
+	return workspace.startLotteryCollectionLocked(false, cookies)
 }
 
-func (workspace *Workspace) startLotteryCollectionLocked(automatic bool) apiResponse {
-	return workspace.startLotteryCollectionInBrowserLocked(automatic, "", 0)
+func (workspace *Workspace) startLotteryCollectionLocked(automatic bool, cookies []string) apiResponse {
+	return workspace.startLotteryCollectionInBrowserLocked(automatic, "", 0, cookies)
 }
 
 func (workspace *Workspace) StartWindowLotteryCollection(ctx context.Context, windowID int64) apiResponse {
@@ -82,10 +85,10 @@ func (workspace *Workspace) StartWindowLotteryCollection(ctx context.Context, wi
 	if workspace.token != token || ctx.Err() != nil {
 		return apiResponse{Code: 409, Message: "本地会话已变更，请重试。"}
 	}
-	return workspace.startLotteryCollectionInBrowserLocked(false, directory, windowID)
+	return workspace.startLotteryCollectionInBrowserLocked(false, directory, windowID, nil)
 }
 
-func (workspace *Workspace) startLotteryCollectionInBrowserLocked(automatic bool, directory string, windowID int64) apiResponse {
+func (workspace *Workspace) startLotteryCollectionInBrowserLocked(automatic bool, directory string, windowID int64, cookies []string) apiResponse {
 	if workspace.token == "" || workspace.userID <= 0 {
 		return apiResponse{Code: 401, Message: "请先登录本地工作台。"}
 	}
@@ -98,12 +101,23 @@ func (workspace *Workspace) startLotteryCollectionInBrowserLocked(automatic bool
 		}
 		return collectionResponse(workspace.lotteryCollectionStateLocked())
 	}
-	if directory == "" {
-		var err error
-		directory, err = manualLiveRoomDirectory(workspace.userID)
-		if err != nil {
-			return apiResponse{Code: 500, Message: "无法找到 Playwright 资料目录。"}
+	cookies = normalizeCollectionCookies(cookies)
+	if len(cookies) != 0 && directory == "" {
+		state := lotteryCollectionState{
+			Status: "running", Automatic: automatic, ThreadCount: workspace.collectionThreadCountLocked(),
+			AvailableCK: len(cookies), TotalCK: len(cookies), SourceWindowID: windowID,
 		}
+		return workspace.beginCollectionJobLocked(state, nil, func(ctx context.Context, job *lotteryCollectionJob, token string) {
+			workspace.runCookieLotteryCollection(ctx, job, token, cookies, nil)
+		})
+	}
+	if directory == "" {
+		state := lotteryCollectionState{
+			Status: "running", Automatic: automatic, ThreadCount: workspace.collectionThreadCountLocked(), SourceWindowID: windowID,
+		}
+		return workspace.beginCollectionJobLocked(state, nil, func(ctx context.Context, job *lotteryCollectionJob, token string) {
+			workspace.runRunningAccountLotteryCollection(ctx, job, token)
+		})
 	}
 	state := lotteryCollectionState{
 		Status: "running", Automatic: automatic, ThreadCount: workspace.collectionThreadCountLocked(), SourceWindowID: windowID,
@@ -117,6 +131,9 @@ func (workspace *Workspace) beginCollectionJobLocked(state lotteryCollectionStat
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &lotteryCollectionJob{cancel: cancel, startup: startup, state: state}
 	workspace.collection = job
+	if workspace.onlineCount != nil {
+		workspace.onlineCount.start()
+	}
 	go run(ctx, job, workspace.token)
 	return collectionResponse(workspace.lotteryCollectionStateLocked())
 }
@@ -274,7 +291,7 @@ func (workspace *Workspace) startTaskLotteryCollection(token string) {
 	workspace.mu.Lock()
 	defer workspace.mu.Unlock()
 	if workspace.token == token && len(workspace.liveLottery) > 0 {
-		workspace.startLotteryCollectionLocked(true)
+		workspace.startLotteryCollectionLocked(true, nil)
 	}
 }
 
@@ -323,6 +340,9 @@ func (workspace *Workspace) clearLotteryCollectionLocked() {
 		workspace.collection.cancel()
 		workspace.collection = nil
 	}
+	if workspace.onlineCount != nil {
+		workspace.onlineCount.stop()
+	}
 }
 
 func collectionResponse(state lotteryCollectionState) apiResponse {
@@ -352,10 +372,12 @@ func (workspace *Workspace) runLotteryCollection(ctx context.Context, job *lotte
 		workspace.mu.Unlock()
 	}
 	if err == nil {
-		err = workspace.scanLotterySources(ctx, token, []*collectionSource{source}, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, submitted int) {
+		err = workspace.scanLotterySources(ctx, token, []*collectionSource{source}, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, lotteries, redBags int) {
 			workspace.mu.Lock()
 			job.state.Checked += checked
-			job.state.Submitted += submitted
+			job.state.LotteryLiveRoomCount += lotteries
+			job.state.RedBagLiveRoomCount += redBags
+			job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
 			workspace.mu.Unlock()
 		})
 	}
@@ -366,6 +388,9 @@ func (workspace *Workspace) runLotteryCollection(ctx context.Context, job *lotte
 func (workspace *Workspace) finishLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string, err error) {
 	workspace.mu.Lock()
 	defer workspace.mu.Unlock()
+	if workspace.collection == job && workspace.onlineCount != nil {
+		workspace.onlineCount.stop()
+	}
 	job.state.Status = "stopped"
 	if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errBrowserSessionChanged) {
 		job.state.Status = "failed"
@@ -378,12 +403,34 @@ func (workspace *Workspace) finishLotteryCollection(ctx context.Context, job *lo
 		if len(job.restartDirectories) != 0 {
 			workspace.startScheduledCollectionLocked(job.restartDirectories)
 		} else {
-			workspace.startLotteryCollectionLocked(true)
+			workspace.startLotteryCollectionLocked(true, nil)
 		}
 	}
 }
 
 func confirmCollectionAccount(ctx context.Context, page playwright.Page, session *liveAccountSession) error {
+	return confirmCollectionAccountWith(ctx, page, session, page.Context().Request())
+}
+
+func confirmCollectionAccountWith(ctx context.Context, page playwright.Page, session *liveAccountSession, request playwright.APIRequestContext) error {
+	if err := openCollectionAccountPage(ctx, page); err != nil {
+		return err
+	}
+	cookies, err := page.Context().Cookies(liveHome)
+	if err != nil {
+		return errors.New("读取账号窗口 Cookie 失败。")
+	}
+	return confirmCollectionAccountOnPage(ctx, page, session, request, collectionCookieHeader(cookies))
+}
+
+func confirmCollectionAccountWithHeader(ctx context.Context, page playwright.Page, session *liveAccountSession, request playwright.APIRequestContext, cookieHeader string) error {
+	if err := openCollectionAccountPage(ctx, page); err != nil {
+		return err
+	}
+	return confirmCollectionAccountOnPage(ctx, page, session, request, cookieHeader)
+}
+
+func openCollectionAccountPage(ctx context.Context, page playwright.Page) error {
 	if err := openBrowserPage(page, liveHome); err != nil {
 		var status roomHTTPError
 		if errors.As(err, &status) && status == http.StatusTooManyRequests {
@@ -391,12 +438,18 @@ func confirmCollectionAccount(ctx context.Context, page playwright.Page, session
 		}
 		return err
 	}
+	return ctx.Err()
+}
+
+func confirmCollectionAccountOnPage(ctx context.Context, page playwright.Page, session *liveAccountSession, request playwright.APIRequestContext, cookieHeader string) error {
+	if cookieHeader == "" {
+		return errors.New("请先在所选账号窗口登录抖音。")
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	endpoint := liveHome + strings.TrimPrefix(liveSelfAccountPath, "/") + liveBrowserQuery
 	observedAt := time.Now().UnixMicro()
-	body, err := readAccountInventoryResponse(page.Context().Request(), endpoint, 64<<10)
+	body, err := readCollectionCookieAccountResponse(request, collectionCookieAccountURL, cookieHeader, 64<<10)
 	if errors.Is(err, errBrowserRequestRateLimited) {
 		return errCollectionRateLimited
 	}

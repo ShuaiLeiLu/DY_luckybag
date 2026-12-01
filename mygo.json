@@ -2,7 +2,7 @@
   "name": "QihangLocal",
   "slug": "qihang-local",
   "identifier": "local.qihang.workspace",
-  "version": "0.1.280",
+  "version": "0.1.291",
   "main": "./backend/desktop",
   "out": "build",
   "windows": {

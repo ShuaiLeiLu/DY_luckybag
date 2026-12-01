@@ -82,7 +82,33 @@ func collectionUploadPayload(batch browserActivities) (browserActivities, []byte
 	}
 }
 
-func (workspace *Workspace) uploadCollectedActivities(ctx context.Context, token string, queue *collectionUploadQueue, progress func(int, int)) error {
+func collectionRoomCount(kind string, batch browserActivities) int {
+	rooms := make(map[string]struct{})
+	if kind == "lottery" {
+		for _, item := range batch.Lotteries {
+			key := item.WebRID
+			if key == "" {
+				key = item.RoomID
+			}
+			if key != "" {
+				rooms[key] = struct{}{}
+			}
+		}
+		return len(rooms)
+	}
+	for _, item := range batch.RedBags {
+		key := item.WebRID
+		if key == "" {
+			key = item.RoomID
+		}
+		if key != "" {
+			rooms[key] = struct{}{}
+		}
+	}
+	return len(rooms)
+}
+
+func (workspace *Workspace) uploadCollectedActivities(ctx context.Context, token string, queue *collectionUploadQueue, progress func(int, int, int)) error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -107,7 +133,7 @@ func (workspace *Workspace) uploadCollectedActivities(ctx context.Context, token
 			result := workspace.saveBrowserActivityPayload(ctx, token, payload)
 			if result.Code == 200 {
 				queue.removePrefix(batch)
-				progress(0, batch.count())
+				progress(0, collectionRoomCount("lottery", batch), collectionRoomCount("redBag", batch))
 				continue
 			}
 			if ctx.Err() != nil {

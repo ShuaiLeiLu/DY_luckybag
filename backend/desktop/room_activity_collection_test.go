@@ -74,7 +74,7 @@ func TestCollectionReleasesBrowserPagesAfterBatch(t *testing.T) {
 			activities.RedBags = append(activities.RedBags, result.RedBags...)
 			return true
 		},
-		func(count, _ int) { checked += count },
+		func(count, _, _ int) { checked += count },
 	)
 	if err != nil || checked != 1 || len(activities.Lotteries) != 1 || len(activities.RedBags) != 1 {
 		t.Fatalf("collection result = %+v, checked = %d, err = %v", activities, checked, err)

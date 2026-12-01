@@ -2,23 +2,25 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"time"
 )
 
 type collectedMatchCriteria struct {
-	kind             string
-	minRemaining     float64
-	maxRemaining     float64
-	maxOnline        *float64
-	minLucky         *float64
-	minHitRate       *float64
-	fansClubRequired *bool
-	roomLimit        int64
-	random           bool
-	allowAdjustment  bool
-	redBag           collectedRedBagCriteria
+	kind                 string
+	minRemaining         float64
+	maxRemaining         float64
+	maxOnline            *float64
+	minLucky             *float64
+	minHitRate           *float64
+	fansClubRequired     *bool
+	roomLimit            int64
+	random               bool
+	allowAdjustment      bool
+	smartSelectJoinCount bool
+	redBag               collectedRedBagCriteria
 }
 
 type collectedMatchRoom struct {
@@ -45,6 +47,8 @@ const fansClubLotteryType = 8
 const collectedMatchMissingDetails = "活动详情缺少本次筛选所需数据"
 const collectedMatchAmbiguous = "多个候选符合条件，房间排序规则待验证"
 const collectedMatchAdjustment = "暂无严格匹配，调剂规则待验证"
+const collectedMatchNoCandidate = "暂无符合条件的直播间"
+const collectedMatchSmartPending = "暂无严格匹配候选，智能进房人数规则待验证"
 
 type collectedMatchResult struct {
 	RequestID string              `json:"requestId"`
@@ -125,7 +129,9 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 			}
 			criteria.roomLimit = limit
 		case "smartSelectJoinCount":
-			if value != false {
+			var ok bool
+			criteria.smartSelectJoinCount, ok = value.(bool)
+			if !ok {
 				return criteria, false
 			}
 		case "fansClubOnly":
@@ -211,19 +217,37 @@ func (criteria collectedMatchCriteria) selectRoom(rooms []collectedMatchRoom, no
 	return selected, ""
 }
 
-func (s *server) matchCollectedBagRooms(w http.ResponseWriter, r *http.Request) {
-	input := body(r)
+func (criteria collectedMatchCriteria) matchResult(rooms []collectedMatchRoom, now int64) collectedMatchResult {
+	result := collectedMatchResult{Status: "ERROR"}
+	room, reason := criteria.selectRoom(rooms, now)
+	switch {
+	case reason == collectedMatchMissingDetails || reason == collectedMatchAdjustment:
+		result.Status, result.Message = "NO_MATCH", reason
+	case reason == collectedMatchAmbiguous:
+		result.Status, result.Message = "NO_MATCH", "多个候选符合条件，正在等待候选变化"
+	case reason != "":
+		result.Message = reason
+	case room == nil:
+		result.Status, result.Message = "NO_MATCH", collectedMatchNoCandidate
+		if criteria.smartSelectJoinCount {
+			result.Message = collectedMatchSmartPending
+		}
+	default:
+		result.Status, result.Room = "STRICT_MATCH", room
+	}
+	return result
+}
+
+func parseCollectedBagMatchRequests(input map[string]any) ([]collectedMatchResult, []collectedMatchCriteria, int64, error) {
 	requests, ok := input["requests"].([]any)
 	if !ok {
-		write(w, response{Code: 400, Message: "requests 必须是匹配请求数组"})
-		return
+		return nil, nil, 0, errors.New("requests 必须是匹配请求数组")
 	}
 	batchLimit := int64(0)
 	if input["maxAccountsPerRoom"] != nil {
 		batchLimit, ok = readID(input["maxAccountsPerRoom"])
 		if !ok {
-			write(w, response{Code: 400, Message: "maxAccountsPerRoom 必须是正整数"})
-			return
+			return nil, nil, 0, errors.New("maxAccountsPerRoom 必须是正整数")
 		}
 	}
 	results := make([]collectedMatchResult, len(requests))
@@ -233,8 +257,7 @@ func (s *server) matchCollectedBagRooms(w http.ResponseWriter, r *http.Request) 
 		request, _ := value.(map[string]any)
 		id, validID := request["requestId"].(string)
 		if !validID || id == "" || !historyText(id, 120) || seen[id] {
-			write(w, response{Code: 400, Message: "每条匹配请求需要唯一的 requestId"})
-			return
+			return nil, nil, 0, errors.New("每条匹配请求需要唯一的 requestId")
 		}
 		seen[id] = true
 		results[i].RequestID = id
@@ -243,13 +266,10 @@ func (s *server) matchCollectedBagRooms(w http.ResponseWriter, r *http.Request) 
 			results[i].Status, results[i].Message = "ERROR", "本机暂不能判定该匹配条件"
 		}
 	}
+	return results, criteria, batchLimit, nil
+}
 
-	now := time.Now().Unix()
-	rooms, err := readCollectedMatchRooms(r.Context(), s.db, currentUser(r).UserID, now)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
+func assignCollectedBagMatches(results []collectedMatchResult, criteria []collectedMatchCriteria, rooms []collectedMatchRoom, now, batchLimit int64) {
 	type roomUse struct{ count, limit int64 }
 	usage := make(map[string]roomUse)
 	// Keep strict matches in place before assigning capacity to requests that allow a random choice.
@@ -273,21 +293,15 @@ func (s *server) matchCollectedBagRooms(w http.ResponseWriter, r *http.Request) 
 					}
 				}
 			}
-			room, reason := criteria[i].selectRoom(available, now)
-			switch {
-			case reason == collectedMatchAdjustment:
-				result.Status, result.Message = "NO_MATCH", reason
-			case reason != "":
-				result.Status, result.Message = "ERROR", reason
-			case room == nil:
-				result.Status = "NO_MATCH"
-			default:
-				result.Status, result.Room = "STRICT_MATCH", room
-				use := usage[room.WebRID]
+			matched := criteria[i].matchResult(available, now)
+			matched.RequestID = result.RequestID
+			*result = matched
+			if result.Room != nil {
+				use := usage[result.Room.WebRID]
 				if use.limit > 0 {
 					limit = min(limit, use.limit)
 				}
-				usage[room.WebRID] = roomUse{count: use.count + 1, limit: limit}
+				usage[result.Room.WebRID] = roomUse{count: use.count + 1, limit: limit}
 			}
 		}
 	}
@@ -300,6 +314,23 @@ func (s *server) matchCollectedBagRooms(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
+}
+
+func (s *server) matchCollectedBagRooms(w http.ResponseWriter, r *http.Request) {
+	input := body(r)
+	results, criteria, batchLimit, err := parseCollectedBagMatchRequests(input)
+	if err != nil {
+		write(w, response{Code: 400, Message: err.Error()})
+		return
+	}
+
+	now := time.Now().Unix()
+	rooms, err := readCollectedMatchRooms(r.Context(), s.db, currentUser(r).UserID, now)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	assignCollectedBagMatches(results, criteria, rooms, now, batchLimit)
 	write(w, response{Code: 200, Data: map[string]any{"results": results}})
 }
 

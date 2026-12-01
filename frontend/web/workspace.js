@@ -12,6 +12,9 @@ let editingTemplate;
 let selectedTemplateId;
 let availableTemplates = [];
 let templateCacheKey;
+let templateDialogMode;
+let templateDialogBusy = false;
+let templateDirty = false;
 let editingTaskSchedule;
 let taskSchedulePoll;
 let taskScheduleGeneration = 0;
@@ -19,12 +22,10 @@ let scheduleBrowserGroups = [];
 let busy = false;
 let historyQuery;
 let historyResult;
-let testBagTask;
-let testBagPoll;
-let testBagGeneration = 0;
-let bagBatchGeneration = 0;
 let browserGroups = [];
 let taskAccountCatalog = [];
+let loadedTaskAccountGroupIds = [];
+let taskAccountLoadKey;
 let backpackRoomProbe;
 let editingBrowserGroup;
 let editingBrowserWindow;
@@ -33,9 +34,15 @@ let roomAssignment;
 let liveLotteryTask;
 let liveLotteryPoll;
 let liveLotteryGeneration = 0;
-let viewedLiveSchedule;
 const roomRecheckInterval = 5000;
 const roomRetrySeconds = [5, 10, 20, 30];
+const exceptionTagLabels = {
+  captcha: '滑块',
+  muted: '禁言',
+  offline: '掉线',
+  missingLottery: '看不到福袋',
+  insufficientBalance: '余额不足',
+};
 
 function message(id, text, failed = false) {
   const element = get(id);
@@ -116,15 +123,14 @@ function showAuth(text = '', failed = false) {
   get('workspace').hidden = true;
   get('auth').hidden = false;
   get('account-name').textContent = '';
-  get('live-room-form').reset();
   if (typeof resetCollectionView === 'function') resetCollectionView();
   clearTimeout(liveLotteryPoll);
   liveLotteryGeneration++;
-  viewedLiveSchedule = undefined;
   showLiveLotteryTask();
-  message('live-template-sync-status', '');
   taskAccountGeneration++;
   get('task-account-groups').replaceChildren();
+  loadedTaskAccountGroupIds = [];
+  taskAccountLoadKey = undefined;
   message('task-account-status', '');
   get('task-wallet-results').replaceChildren();
   get('task-wallet-results').hidden = true;
@@ -148,18 +154,14 @@ function showAuth(text = '', failed = false) {
   clearTimeout(taskSchedulePoll);
   taskScheduleGeneration++;
   scheduleBrowserGroups = [];
+  taskSchedulePlans = [];
+  taskScheduleFilter = 'all';
+  setTaskScheduleLoadError('');
   get('task-schedules-list').replaceChildren();
   get('task-schedules-empty').hidden = false;
   editTaskSchedule();
   get('template-empty').hidden = true;
-  get('bag-round-form').reset();
-  get('bag-round-diagnostics').open = false;
-  showTestBagTask(null);
-  bagBatchGeneration++;
-  get('test-bag-batch').open = false;
-  get('test-bag-batch-targets').replaceChildren();
-  get('test-bag-batch-template').replaceChildren();
-  message('test-bag-batch-status', '');
+  closeTemplateDialog();
   if (typeof resetSettingsView === 'function') resetSettingsView();
   resetHistory();
   resetTemplate();
@@ -188,17 +190,27 @@ function unwrap(result) {
 async function run(button, status, operation) {
   if (busy) return;
   busy = true;
-  button.disabled = true;
+  if (button) button.disabled = true;
   message(status, '正在处理…');
   try {
     await operation();
   } catch (error) {
     message(status, error.message || '操作失败。', true);
   } finally {
-    button.disabled = false;
+    if (button) button.disabled = false;
     busy = false;
     updateTaskAccountControls();
+    if (typeof updateTemplateActionState === 'function') updateTemplateActionState();
   }
+}
+
+function recordButton(label, handler, className) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  if (className) button.className = className;
+  button.addEventListener('click', () => handler(button));
+  return button;
 }
 
 async function checkHealth() {
@@ -220,19 +232,29 @@ async function checkHealth() {
   }
 }
 
-function openView(view, scheduleId) {
-  clearTimeout(taskSchedulePoll);
-  if (typeof leaveCollectionView === 'function') leaveCollectionView();
-  clearTimeout(liveLotteryPoll);
-  liveLotteryGeneration++;
-  viewedLiveSchedule = view === 'task-board' ? scheduleId : undefined;
-  taskScheduleGeneration++;
-  for (const button of views) {
-    const selected = button.dataset.view === view;
-    get(button.dataset.view).hidden = !selected;
-    if (selected) button.setAttribute('aria-current', 'page');
+function markCurrent(buttons, current, key) {
+  for (const button of buttons) {
+    if (button.dataset[key] === current) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
+}
+
+function openView(view) {
+  if (view === 'diagnostics') {
+    openSettingsDrawer();
+    return;
+  }
+  clearTimeout(taskSchedulePoll);
+  if (typeof leaveCollectionView === 'function') leaveCollectionView();
+  closeSettingsDrawer();
+  closeTaskSchedules();
+  clearTimeout(liveLotteryPoll);
+  liveLotteryGeneration++;
+  taskScheduleGeneration++;
+  for (const section of document.querySelectorAll('.workspace-frame > section.view')) {
+    section.hidden = section.id !== view;
+  }
+  markCurrent(views, view, 'view');
   message('workspace-message', '');
   if (view === 'task-board' && authenticated) {
     void refreshTaskAccounts();
@@ -240,14 +262,72 @@ function openView(view, scheduleId) {
     void loadPanelSchedulesPreview();
     void loadBoardCollectionSnapshot();
   }
-  if (view === 'live-room' && authenticated) {
-    if (typeof enterCollectionView === 'function') void enterCollectionView();
+  if (view === 'backpack' && authenticated) {
+    void refreshTaskAccounts();
   }
-  if (view === 'diagnostics' && authenticated) {
-    get('read-notification-sounds').click();
-    void readLiveTaskConcurrency();
-    void ensureDiagnosticsLoaded().catch(error => message('workspace-message', error.message, true));
+}
+
+function openSettingsDrawer() {
+  if (!authenticated) return;
+  get('diagnostics').hidden = false;
+  get('settings-backdrop').hidden = false;
+  get('account-settings-name').textContent = get('account-name').textContent || '-';
+  if (typeof openSettingsTab === 'function') openSettingsTab('global');
+  get('read-notification-sounds').click();
+  void readLiveTaskConcurrency();
+  void ensureDiagnosticsLoaded().catch(error => message('workspace-message', error.message, true));
+  get('close-settings').focus();
+}
+
+function closeSettingsDrawer() {
+  get('diagnostics').hidden = true;
+  get('settings-backdrop').hidden = true;
+}
+
+get('close-settings').addEventListener('click', closeSettingsDrawer);
+get('settings-backdrop').addEventListener('click', closeSettingsDrawer);
+get('board-open-settings').addEventListener('click', openSettingsDrawer);
+
+function openPanelView(view) {
+  if (view === 'task-schedules') {
+    openTaskSchedules();
+    return;
   }
+  openView(view);
+  if (view === 'browser-accounts') {
+    void run(get('refresh-browser-groups'), 'workspace-message', async () => {
+      await loadBrowserGroups();
+      message('workspace-message', '');
+    });
+  }
+  if (view === 'reports') void refreshDailyReports();
+}
+
+function openTaskSchedules() {
+  if (!authenticated || !get('task-schedules').hidden) return;
+  get('task-schedules').hidden = false;
+  setTaskScheduleLoadError('');
+  renderTaskScheduleTemplateChoices(get('task-schedule-template').value);
+  void refreshTaskSchedules();
+  void refreshScheduleBrowserGroups();
+  get('task-schedules-title').focus();
+}
+
+function closeTaskSchedules() {
+  if (get('task-schedules').hidden) return;
+  get('task-schedules').hidden = true;
+  clearTimeout(taskSchedulePoll);
+  taskScheduleGeneration++;
+}
+
+get('close-task-schedules').addEventListener('click', closeTaskSchedules);
+get('task-schedules-backdrop').addEventListener('click', closeTaskSchedules);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !get('task-schedules').hidden) closeTaskSchedules();
+});
+
+for (const button of document.querySelectorAll('[data-open-view]')) {
+  button.addEventListener('click', () => openView(button.dataset.openView));
 }
 
 function parseJSON(id) {
@@ -255,93 +335,70 @@ function parseJSON(id) {
   catch { throw new Error('请输入有效的 JSON。'); }
 }
 
-function resetTemplate() {
-  editingTemplate = undefined;
-  get('template-editor-title').textContent = '新建模板';
-  get('template-name').value = '';
-  const config = { taskType: { value: 'lottery' } };
+function defaultTemplateConfig(kind = 'lottery') {
+  const config = {
+    taskModelVersion: 5,
+    taskType: { value: kind, label: '任务类型（福袋、红包）' },
+  };
+  addMissingTemplateFields(config, redFilterDefaults);
+  addMissingTemplateFields(config, redBagTemplateDefaults);
   addMissingTemplateFields(config, lotteryTemplateDefaults);
   addMissingTemplateFields(config, outcomeFilterDefaults);
-  get('template-payload').value = JSON.stringify(config, null, 2);
-  get('template-json').open = false;
+  return config;
+}
+
+function resetTemplate() {
+  editingTemplate = undefined;
+  selectedTemplateId = undefined;
+  templateDirty = false;
+  get('template-editor-title').textContent = '任务模板';
+  get('template-payload').value = JSON.stringify(defaultTemplateConfig(), null, 2);
   templateValueChanged();
+  updateTemplateActionState();
   syncActiveTemplateCard();
 }
 
 function editTemplate(template) {
   editingTemplate = template;
   selectedTemplateId = template.id;
-  get('template-editor-title').textContent = '编辑模板';
-  get('template-name').value = template.name;
-  get('template-payload').value = JSON.stringify(template.payload, null, 2);
+  templateDirty = false;
+  get('template-editor-title').textContent = template.name;
+  get('template-payload').value = JSON.stringify(templateObject(template.payload) ?? defaultTemplateConfig(), null, 2);
   templateValueChanged();
+  updateTemplateActionState();
   syncActiveTemplateCard();
 }
 
-function clearBagPlan() {
-  get('bag-plan-result').hidden = true;
-  get('bag-plan-values').replaceChildren();
-  clearBagRound();
+function rememberEditorInTemplate() {
+  const config = readStructuredTemplate();
+  if (!config || !editingTemplate) return;
+  editingTemplate = { ...editingTemplate, payload: config };
+  const index = availableTemplates.findIndex(template => template.id === editingTemplate.id);
+  if (index >= 0) availableTemplates[index] = editingTemplate;
 }
 
-function clearBagRound() {
-  get('bag-round-result').hidden = true;
-  get('bag-round-outcome').textContent = '';
-  get('bag-round-output').textContent = '';
+function selectTemplate(template) {
+  if (busy) return;
+  rememberEditorInTemplate();
+  editTemplate(template);
 }
 
-function renderBagRound(result) {
-  const { round, state, spendGuard } = result;
-  const slotName = slot => slot === 'paid' ? '付费' : slot === 'free' ? '免费' : '无';
-  const reasonName = { duration: '时长额度用完', participation: '参与次数用完' }[round.reason];
-  const spendMessage = { total: '已达到总钻石消耗上限。', cycle: '已达到本轮钻石消耗上限。' }[spendGuard];
-  get('bag-round-outcome').textContent = spendMessage || (round.finished
-    ? `轮次结束。${reasonName}。上一槽位为${slotName(round.lastSlot)}。`
-    : `下一槽位为${slotName(round.slot)}。${reasonName ? `上一槽位${reasonName}。` : ''}`);
-  get('bag-round-output').textContent = JSON.stringify(state, null, 2);
-  get('bag-round-result').hidden = false;
-}
-
-function renderBagPlan(plan) {
-  const scope = { all: '全部', freeOnly: '仅免费', fansClubOnly: '仅粉丝团' }[plan.scope];
-  const strategy = { freeFirst: '免费优先', paidFirst: '付费优先', ratio: '按比例', pattern: '按序列' }[plan.mix.strategy];
-  const pattern = plan.mix.pattern.map(slot => slot === 'free' ? '免费' : '付费');
-  const values = get('bag-plan-values');
-  const amount = value => value === null ? '超出范围' : value;
-  const rows = [
-    ['范围', scope], ['策略', strategy], ['配置槽位', pattern.join(' → ')], ['基础权重（免费 : 付费）', `${amount(plan.mix.free)} : ${amount(plan.mix.paid)}`],
-  ];
-  for (const [label, budget] of [['单账号轮次时长（毫秒）', plan.time], ['单轮参与次数', plan.count]]) {
-    if (budget === undefined) continue;
-    rows.push([label, budget === null ? '未启用' : `免费 ${amount(budget.free)} / 付费 ${amount(budget.paid)}`]);
-  }
-  for (const [label, text] of rows) {
-    const term = document.createElement('dt');
-    const value = document.createElement('dd');
-    term.textContent = label;
-    value.textContent = text;
-    values.append(term, value);
-  }
-  get('bag-plan-result').hidden = false;
-}
-
-function recordButton(label, handler, className) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = label;
-  if (className) button.className = className;
-  button.addEventListener('click', () => handler(button));
-  return button;
-}
-
-function setTestBagStatus(text) {
-  const status = get('test-bag-status');
-  if (status.textContent !== text) status.textContent = text;
+function updateTemplateActionState() {
+  const hasTemplate = Boolean(editingTemplate);
+  get('duplicate-template').disabled = busy || !hasTemplate;
+  get('rename-template').disabled = busy || !hasTemplate;
+  get('delete-template').disabled = busy || !hasTemplate || availableTemplates.length <= 1;
+  get('save-template').disabled = busy || !hasTemplate;
 }
 
 function readStructuredTemplate() {
   try { return templateObject(JSON.parse(get('template-payload').value)); }
   catch { return null; }
+}
+
+function activeTemplateSlot(config) {
+  return config?.taskType?.value === 'lottery' && templateChoiceValue(config.lotteryBagScope) === 'fansClubOnly'
+    ? 'paid' : 'free';
 }
 
 function syncTemplateFilterInputs(config, inputs) {
@@ -350,8 +407,11 @@ function syncTemplateFilterInputs(config, inputs) {
   const isRed = config.taskType?.value === 'redBag';
   for (const [id, key, member] of inputs) {
     const input = get(id);
+    if (!input) continue;
     const saved = templateObject(config[key]);
     const isRoundBudget = key === 'cycleSingleAccountDuration' || key === 'cycleParticipationCount';
+    const splitRound = isRoundBudget && config.taskType?.value === 'lottery' &&
+      templateChoiceValue(config.lotteryBagScope) === 'all';
     const isLotteryTimeBound = lotteryTimeBounds.includes(key);
     const isRedTimeBound = redTimeBounds.includes(key);
     const timingSwitch = timingFieldSwitches[key];
@@ -359,45 +419,95 @@ function syncTemplateFilterInputs(config, inputs) {
       : isLotteryTimeBound ? Boolean(config[lotteryTimeSwitch]?.enabled)
       : key === redTimeSwitch || isRedTimeBound ? timeEnabled
       : isRoundBudget && !isRed ? saved?.enabled === true : Boolean(saved?.enabled);
-    input.disabled = (member !== 'enabled' && !enabled) || (isRed && member === 'paid');
+    input.disabled = member !== 'enabled' && !enabled;
     if (member === 'enabled') input.checked = enabled;
     else {
-      const stored = (saved ?? templateFilterDefaults[key])[member];
+      const readMember = member === 'free' && isRoundBudget && !splitRound ? activeTemplateSlot(config) : member;
+      const stored = (saved ?? templateFilterDefaults[key])[readMember];
       const legacyBound = afterDrawLegacyBounds[key];
-      const raw = legacyBound !== undefined && config.afterDrawWaitDuration && !(Number(saved?.[member]) > 0)
+      const raw = legacyBound !== undefined && config.afterDrawWaitDuration && !(Number(saved?.[readMember]) > 0)
         ? legacyBound : stored;
       const value = key === 'secondInspect' && !(Number(raw) > 0) ? saved?.value ?? raw : raw;
       const text = displayOptionalTemplateNumber(value);
       if (text === '' || !lotteryProbabilityFields.has(key)) {
         input.value = text;
       } else {
-        const [digits, exponent = '0'] = text.split('e');
-        input.value = String(Math.round(Number(`${digits}e${Number(exponent) + 2}`)));
+        input.value = String(Math.round(Number(text) * 100));
       }
     }
   }
 }
 
-function syncLotteryTemplate(config) {
+function syncLotteryRange(config) {
+  const saved = templateChoiceValue(config.lotteryRange);
+  const range = ['small', 'large', 'custom'].includes(saved) ? saved : 'all';
+  get('template-lottery-range').value = range;
+  get('template-lottery-average-fields').hidden = range !== 'custom';
+  for (const [id, key] of [['template-lottery-average-min', 'minAverageDiamond'], ['template-lottery-average-max', 'maxAverageDiamond']]) {
+    const field = templateObject(config[key]) ?? lotteryTemplateDefaults[key];
+    get(id).value = displayOptionalTemplateNumber(field.value);
+  }
+}
+
+function syncLotteryScope(config) {
   const scope = templateChoiceValue(config.lotteryBagScope);
+  get('template-lottery-scope-free').checked = scope !== 'fansClubOnly';
+  get('template-lottery-scope-paid').checked = scope !== 'freeOnly';
+}
+
+function syncRedBagTypes(config) {
+  const saved = selectedRedBagSubtypes(config);
+  const selected = saved.length ? saved : templateRedBagTypes.diamond;
+  for (const [type, { checkbox }] of templateRedChoices) checkbox.checked = selected.includes(type);
+}
+
+function syncTemplateMix(config) {
+  const kind = config.taskType?.value;
+  const scope = templateChoiceValue(config.lotteryBagScope);
+  const duration = templateObject(config.cycleSingleAccountDuration);
+  const count = templateObject(config.cycleParticipationCount);
+  const shown = kind === 'lottery' && scope === 'all' &&
+    (duration?.enabled !== false || count?.enabled !== false);
+  get('template-lottery-mix-fields').hidden = !shown;
+  if (!shown) return;
   const strategy = templateChoiceValue(config.bagMixStrategy);
+  const selected = ['paidFirst', 'ratio', 'pattern'].includes(strategy) ? strategy : 'freeFirst';
+  get('template-lottery-strategy').value = selected;
+  get('template-lottery-pattern-fields').hidden = selected !== 'pattern';
   const pattern = templateChoiceValue(config.bagMixPattern);
-  const selectedStrategy = ['paidFirst', 'ratio', 'pattern'].includes(strategy) ? strategy : 'freeFirst';
-  get('template-lottery-scope').value = ['freeOnly', 'fansClubOnly'].includes(scope) ? scope : 'all';
-  get('template-lottery-strategy').value = selectedStrategy;
-  get('template-lottery-pattern-fields').hidden = selectedStrategy !== 'pattern';
-  get('template-lottery-pattern').value = Array.isArray(pattern)
-    ? pattern.filter(item => typeof item === 'string').join(', ')
-    : typeof pattern === 'string' ? pattern : lotteryTemplateDefaults.bagMixPattern.value;
-  syncTemplateFilterInputs(config, lotteryFilterInputs);
+  get('template-lottery-pattern').value = typeof pattern === 'string' ? pattern : lotteryTemplateDefaults.bagMixPattern.value;
+  renderTemplatePatternPreview();
+}
+
+function normalizedPattern(value) {
+  return String(value ?? '').replace(/免费/g, 'F').replace(/付费/g, 'P').replace(/免/g, 'F').replace(/付/g, 'P')
+    .toUpperCase().replace(/[^FP]/g, '').slice(0, 32);
+}
+
+function renderTemplatePatternPreview() {
+  const preview = get('template-lottery-pattern-preview');
+  const pattern = normalizedPattern(get('template-lottery-pattern').value);
+  const groups = [];
+  for (let index = 0; index < pattern.length;) {
+    const key = pattern[index];
+    let size = 0;
+    while (index + size < pattern.length && pattern[index + size] === key) size++;
+    groups.push(`${size} ${key === 'F' ? '免' : '付'}`);
+    index += size;
+  }
+  preview.hidden = !pattern;
+  preview.textContent = pattern ? `执行顺序：${groups.slice(0, 8).join(' → ')}${groups.length > 8 ? ' → …' : ''} → 循环` : '';
 }
 
 function syncRestTemplate(config) {
-  const mode = get('template-rest-type');
-  mode.value = Number(config.cycleRestType?.value) === 3 ? '3' : '2';
-  const select = get('template-rest-template');
-  const shown = mode.value === '3';
+  const mode = Number(config.cycleRestType?.value) === 3 ? '3' : Number(config.cycleRestType?.value) === 1 ? '1' : '2';
+  const radio = document.querySelector(`input[name="template-rest-type"][value="${mode}"]`);
+  if (radio) radio.checked = true;
+  const kind = config.taskType?.value;
+  get('template-rest-opposite-label').textContent = kind === 'redBag' ? '抢福袋代替休息' : '抢红包代替休息';
+  const shown = mode === '3';
   get('template-rest-choice').hidden = !shown;
+  const select = get('template-rest-template');
   select.disabled = !shown;
   if (!shown) return;
   const makeOption = (value, title) => {
@@ -407,68 +517,64 @@ function syncRestTemplate(config) {
     return option;
   };
   const selected = String(config.cycleRestTaskTemplateId?.value ?? '');
-  const optionValue = template => template.reference ?? String(template.id);
-  const match = availableTemplates.find(template => optionValue(template) === selected || template.aliases?.includes(selected))
-    ?? availableTemplates.find(template => String(template.id) === selected);
-  const options = availableTemplates.map(template => makeOption(optionValue(template), template.name));
+  const opposite = kind === 'redBag' ? 'lottery' : 'redBag';
+  const choices = availableTemplates.filter(template => templateObject(template.payload)?.taskType?.value === opposite);
+  const match = choices.find(template => String(template.id) === selected)
+    ?? choices.find(template => template.reference === selected || template.aliases?.includes(selected));
+  const options = choices.map(template => makeOption(String(template.id), template.name));
   if (selected && !match) options.push(makeOption(selected, '模板不可用'));
-  select.replaceChildren(makeOption('', '未选择'), ...options);
-  select.value = match ? optionValue(match) : selected;
+  select.replaceChildren(makeOption('', '请选择相反任务模板'), ...options);
+  select.value = match ? String(match.id) : selected;
 }
 
 function templateValueChanged() {
-  clearBagPlan();
   const config = readStructuredTemplate();
-  const kind = get('template-kind');
-  const savedType = config?.taskType?.value;
-  kind.disabled = !config;
-  kind.value = savedType === 'redBag' ? 'redBag' : savedType == null || savedType === 'lottery' ? 'lottery' : '';
-  get('template-red-fields').hidden = kind.value !== 'redBag';
-  const showsLottery = Boolean(config) && kind.value === 'lottery';
-  const showsOutcomeFilters = showsLottery || kind.value === 'redBag';
+  const kind = config?.taskType?.value === 'redBag' ? 'redBag' : config?.taskType?.value === 'lottery' ? 'lottery' : '';
+  const showsFilters = kind === 'lottery' || kind === 'redBag';
+  get('template-lottery-fields').hidden = kind !== 'lottery';
+  get('template-red-fields').hidden = kind !== 'redBag';
+  get('template-lottery-participation').hidden = kind !== 'lottery';
+  get('template-red-participation').hidden = kind !== 'redBag';
+  get('template-filter-title').textContent = kind === 'redBag' ? '红包筛选' : '福袋筛选';
+  get('template-filter-description').textContent = kind === 'redBag'
+    ? '至少选一种，支持多种' : '按活动范围、指标和直播间条件筛选';
+  get('template-participation-title').textContent = '参与规则';
+  get('template-participation-description').textContent = kind === 'redBag'
+    ? '红包参与、消耗与开奖后行为' : '任一条件先达到即结束本轮，并使用该条件对应的休息时间；休息时间为 0 时不休息';
+  get('template-round-fields').hidden = !showsFilters;
+  get('template-outcome-filters').hidden = !showsFilters;
+  get('template-outcome-filters').disabled = !showsFilters;
+  get('template-account-limits').hidden = !showsFilters;
+  get('template-account-limits').disabled = !showsFilters;
+  get('template-allow-adjustment-field').hidden = !showsFilters;
+  get('template-join-count-mode-field').hidden = !showsFilters;
+  get('template-room-selection-field').hidden = !showsFilters;
+  if (!config) return;
   const roomAccountLimit = get('template-room-account-limit');
-  get('template-room-account-limit-field').hidden = !showsOutcomeFilters;
-  roomAccountLimit.disabled = !showsOutcomeFilters;
-  roomAccountLimit.value = String(templateRoomAccountLimit(config?.maxAccountsPerRoom));
-  const roomSelection = get('template-room-selection');
-  get('template-room-selection-field').hidden = !showsOutcomeFilters;
-  roomSelection.disabled = !showsOutcomeFilters;
-  roomSelection.value = config?.selectLiveRoom?.value === 2 ? '2' : '1';
-  get('template-lottery-fields').hidden = !showsLottery;
-  get('template-activity-timing').hidden = !showsOutcomeFilters;
-  get('template-activity-timing').disabled = !showsOutcomeFilters;
-  get('template-precise-join-fields').hidden = !showsLottery;
-  get('template-round-fields').hidden = !showsOutcomeFilters;
-  for (const id of ['template-outcome-filters', 'template-account-limits']) {
-    get(id).hidden = !showsOutcomeFilters;
-    get(id).disabled = !showsOutcomeFilters;
+  roomAccountLimit.value = String(templateRoomAccountLimit(config.maxAccountsPerRoom));
+  syncTemplateMatchFields(config, showsFilters, kind === 'lottery');
+  syncTemplateFilterInputs(config, roundFilterInputs);
+  syncTemplateFilterInputs(config, activityTimingInputs);
+  syncTemplateFilterInputs(config, outcomeFilterInputs);
+  syncRestTemplate(config);
+  syncTemplateMix(config);
+  get('template-round-summary').textContent = kind === 'lottery' && templateChoiceValue(config.lotteryBagScope) === 'all'
+    ? '先免费后付费：免费额度用完转付费，两类都用完即结束本轮'
+    : '任一条件先达到即结束本轮，并使用该条件对应的休息时间；休息时间为 0 时不休息';
+  const splitRound = kind === 'lottery' && templateChoiceValue(config.lotteryBagScope) === 'all';
+  get('template-round-duration-paid').hidden = !splitRound;
+  get('template-round-count-paid').hidden = !splitRound;
+  get('template-round-duration-label').textContent = activeTemplateSlot(config) === 'paid' ? '付费' : '免费';
+  get('template-round-count-label').textContent = activeTemplateSlot(config) === 'paid' ? '付费' : '免费';
+  if (kind === 'lottery') {
+    syncLotteryRange(config);
+    syncLotteryScope(config);
+    syncTemplateFilterInputs(config, lotteryFilterInputs);
+  } else if (kind === 'redBag') {
+    syncRedBagTypes(config);
+    syncTemplateFilterInputs(config, redFilterInputs);
+    syncTemplateFilterInputs(config, redActivityTimingInputs);
   }
-  for (const id of ['template-lottery-match', 'template-lottery-spend']) get(id).disabled = !showsLottery;
-  for (const id of ['template-red-average', 'template-red-total', 'template-red-time']) get(id).disabled = kind.value !== 'redBag';
-  get('preview-bag-plan').hidden = !showsLottery;
-  if (!config) get('template-json').open = true;
-  if (showsOutcomeFilters) {
-    get('template-round-duration-label').textContent = showsLottery ? '免费（分钟）' : '运行时长（分钟）';
-    get('template-round-count-label').textContent = showsLottery ? '免费次数' : '参与次数';
-    get('template-round-duration-paid').hidden = !showsLottery;
-    get('template-round-count-paid').hidden = !showsLottery;
-    syncTemplateFilterInputs(config, roundFilterInputs);
-    syncTemplateFilterInputs(config, activityTimingInputs);
-    syncTemplateFilterInputs(config, outcomeFilterInputs);
-    syncRestTemplate(config);
-  }
-  if (showsLottery) syncLotteryTemplate(config);
-  if (kind.value !== 'redBag') return;
-  const savedTypes = selectedRedBagSubtypes(config);
-  const range = templateRedRange(config, savedTypes);
-  const allowed = templateRedBagTypes[range];
-  const selected = savedTypes.length ? savedTypes : allowed;
-  get('template-red-range').value = range;
-  for (const [type, { checkbox, label }] of templateRedChoices) {
-    label.hidden = !allowed.includes(type);
-    checkbox.checked = selected.includes(type);
-  }
-  syncTemplateFilterInputs(config, redFilterInputs);
 }
 
 function setTemplateField(config, key, value) {
@@ -480,6 +586,7 @@ function updateStructuredTemplate(update) {
   if (!config) return;
   update(config);
   get('template-payload').value = JSON.stringify(config, null, 2);
+  templateDirty = true;
   templateValueChanged();
 }
 
@@ -498,37 +605,19 @@ function setTemplateFilter(key, member, value) {
   });
 }
 
-for (const [type, title] of Object.entries(testRedBagLabels)) {
-  const checkbox = document.createElement('input');
-  const label = document.createElement('label');
-  checkbox.type = 'checkbox';
-  label.className = 'checkbox-row';
-  label.append(checkbox, title);
-  get('template-red-subtypes').append(label);
-  templateRedChoices.set(type, { checkbox, label });
-  checkbox.addEventListener('change', () => updateStructuredTemplate(config => {
-    const list = selectedRedBagSubtypes(config);
-    const range = templateRedRange(config, list);
-    const types = list.length ? list : templateRedBagTypes[range];
-    const next = checkbox.checked ? [...new Set([...types, type])] : types.filter(item => item !== type);
+for (const input of document.querySelectorAll('[data-red-subtype]')) {
+  const type = input.dataset.redSubtype;
+  templateRedChoices.set(type, { checkbox: input, label: input.closest('label') });
+  input.addEventListener('change', () => updateStructuredTemplate(config => {
+    const current = selectedRedBagSubtypes(config);
+    const next = input.checked ? [...new Set([...current, type])] : current.filter(item => item !== type);
+    if (next.length === 0) {
+      input.checked = true;
+      return;
+    }
     setTemplateField(config, 'redBagSubTypes', next);
+    setTemplateField(config, 'redBagRange', templateRedRange(config, next));
   }));
-}
-
-function canSyncTemporaryTemplate(task) {
-  const cycle = task?.progress.cycle;
-  return task?.status === 'running' && Boolean(cycle?.filling && task.progress.fill && new Date(cycle.resumeAt).getTime() > Date.now());
-}
-
-function syncTestBagTemplateChoices(task, selected) {
-  const select = get('test-bag-sync-template');
-  const target = get('test-bag-sync-target');
-  const restAvailable = canSyncTemporaryTemplate(task);
-  get('test-bag-sync-target-label').hidden = !restAvailable;
-  if (!restAvailable || target.value !== 'rest') target.value = 'main';
-  const currentID = target.value === 'rest' ? task.progress.fill.templateId : task?.templateId;
-  const choices = populateBagSyncTemplates(select, selected, currentID);
-  get('test-bag-sync').hidden = task?.status !== 'running' || choices === 0;
 }
 
 function populateBagSyncTemplates(select, selected, currentID) {
@@ -552,27 +641,9 @@ function syncTestBagStartChoices() {
 }
 
 function updateTestBagStartControls() {
-  const running = testBagTask?.status === 'running';
   const select = get('test-bag-start-template');
-  select.disabled = running || !select.value || Boolean(roomAssignment?.opening);
-  const start = get('start-test-bag');
-  start.hidden = running;
-  start.disabled = !select.value;
+  select.disabled = !select.value || Boolean(roomAssignment?.opening);
   updateTaskAccountControls();
-}
-
-function selectedTaskAccounts() {
-  return [...get('task-account-groups').querySelectorAll('input[name="task-account-window"]:checked')];
-}
-
-function selectedTaskAccount() {
-  const [first, second] = selectedTaskAccounts();
-  return second ? undefined : first;
-}
-
-function selectedLiveTaskIsRedBag() {
-  const template = availableTemplates.find(entry => String(entry.id) === get('test-bag-start-template').value);
-  return template?.payload.taskType?.value === 'redBag';
 }
 
 function updateTaskAccountControls() {
@@ -585,33 +656,29 @@ function updateTaskAccountControls() {
   const opening = Boolean(roomAssignment?.opening);
   const live = liveLotteryActive();
   const locked = busy || opening;
-  get('task-account-open').disabled = selected.length === 0 || locked;
+  get('task-account-open').disabled = selectedTaskAccountGroups().length === 0 || locked;
   get('task-account-close').disabled = selected.length === 0 || locked;
   get('task-account-wallet').disabled = selected.length === 0 || locked;
   get('task-account-backpack').disabled = selected.length === 0 || locked;
   get('remove-task-windows').disabled = selected.length === 0 || locked;
-  get('start-backpack-room-probe').disabled = selected.length === 0 || locked;
-  for (const group of get('task-account-groups').querySelectorAll('.task-account-group')) {
-    const selectGroup = group.querySelector('input[name="task-account-group"]');
-    const windows = [...group.querySelectorAll('input[name="task-account-window"]')];
-    const checked = windows.filter(input => input.checked).length;
-    selectGroup.checked = checked === windows.length;
-    selectGroup.indeterminate = checked > 0 && checked < windows.length;
-    selectGroup.disabled = locked;
-    for (const input of windows) input.disabled = locked;
+  const probeAccounts = typeof backpackCheckedAccounts === 'function' ? backpackCheckedAccounts() : [];
+  get('start-backpack-room-probe').disabled = probeAccounts.length === 0 || locked;
+  for (const input of get('task-account-groups').querySelectorAll('input[name="task-account-group"]')) {
+    input.disabled = locked || input.dataset.empty === 'true';
+  }
+  for (const input of get('account-grid-rows').querySelectorAll('input[name="task-account-window"]')) {
+    input.disabled = locked;
   }
   const assign = get('assign-room');
   assign.textContent = roomAssignment && !opening ? '停止等待分房' : '分配直播间';
   assign.disabled = live || opening || (!roomAssignment && (busy || !account || !template));
   const start = get('start-live-lottery');
   const bound = selected.some(input => input.dataset.templateId);
-  start.textContent = bound ? '按窗口模板启动' : selectedLiveTaskIsRedBag() ? '启动红包' : '启动福袋';
-  start.disabled = live || locked || selected.length === 0 || (!bound && !template);
+  start.textContent = '开始任务';
+  start.disabled = locked || selected.length === 0 || (!bound && !template);
   get('bind-window-template').disabled = locked || selected.length === 0 || !template;
   const stopSelected = get('stop-selected-live-lottery');
-  stopSelected.hidden = !live || !liveLotteryTask?.batchId;
   stopSelected.disabled = locked || selectedLiveTasks(selected).length === 0;
-  updateLiveTemplateSync();
   syncAccountWorkspaceView();
 }
 
@@ -641,30 +708,6 @@ function liveLotteryActive() {
 function selectedLiveTasks(accounts = selectedTaskAccounts()) {
   const windows = new Set(accounts.map(input => Number(input.value)));
   return liveLotteryMembers(liveLotteryTask).filter(task => windows.has(task.windowId) && liveLotteryMemberActive(task));
-}
-
-function selectedLiveTemplateTasks() {
-  return selectedLiveTasks().filter(task => task.progress);
-}
-
-function updateLiveTemplateSync() {
-  const form = get('live-template-sync');
-  const target = get('live-template-sync-target');
-  const choice = get('live-template-sync-choice');
-  const tasks = selectedLiveTemplateTasks();
-  const hasRest = tasks.some(task => task.progress.fill);
-  if (!hasRest) target.value = 'main';
-  target.options[1].disabled = !hasRest;
-  form.hidden = !liveLotteryMembers(liveLotteryTask).some(task => task.progress && liveLotteryMemberActive(task));
-  const choices = availableTemplates.filter(template => templateObject(template.payload));
-  const previous = choice.value;
-  const values = choices.map(template => String(template.id));
-  if (choice.options.length !== choices.length || choices.some((template, index) =>
-    choice.options[index].value !== values[index] || choice.options[index].textContent !== template.name)) {
-    choice.replaceChildren(...choices.map(template => new Option(template.name, String(template.id))));
-    if (values.includes(previous)) choice.value = previous;
-  }
-  get('live-template-sync-submit').disabled = busy || !choice.value || tasks.length === 0;
 }
 
 function describeLiveLotteryTask(task) {
@@ -712,22 +755,10 @@ function describeLiveLotteryTask(task) {
 
 function showLiveLotteryTask(task) {
   liveLotteryTask = task;
-  const stop = get('stop-live-lottery');
-  stop.hidden = !liveLotteryActive();
   const members = liveLotteryMembers(task);
-  const activity = members[0]?.taskType === 'redBag' ? '红包' : '福袋';
-  const mixed = members.some(member => member.taskType !== members[0].taskType);
-  stop.textContent = task?.batchId && Array.isArray(task.tasks) ? `停止整批${mixed ? '任务' : activity}` : `停止${activity}`;
   const batch = members.length > 1;
   const running = members.filter(liveLotteryMemberActive).length;
   const status = batch ? `${members.length} 个账号窗口，${running} 个执行中。` : describeLiveLotteryTask(members[0]);
-  const details = get('live-lottery-members');
-  details.hidden = !batch;
-  details.replaceChildren(...(batch ? members.map(member => {
-    const item = document.createElement('li');
-    item.textContent = `${member.windowName || `窗口 ${member.windowId}`} · ${describeLiveLotteryTask(member)}`;
-    return item;
-  }) : []));
   if (get('live-lottery-status').textContent !== status) {
     message('live-lottery-status', status, members.some(member => ['failed', 'unconfirmed'].includes(member.status)));
   }
@@ -738,9 +769,7 @@ async function refreshLiveLotteryTask() {
   clearTimeout(liveLotteryPoll);
   const generation = ++liveLotteryGeneration;
   try {
-    const response = viewedLiveSchedule
-      ? await window.mygo.call('Workspace.LiveScheduledTaskStatus', viewedLiveSchedule)
-      : await window.mygo.call('Workspace.LiveLotteryRunStatus');
+    const response = await window.mygo.call('Workspace.LiveLotteryRunStatus');
     const task = unwrap(response);
     if (generation !== liveLotteryGeneration) return;
     showLiveLotteryTask(task);
@@ -752,55 +781,59 @@ async function refreshLiveLotteryTask() {
 }
 
 function renderTaskAccounts(catalog) {
-  const selected = new Set(selectedTaskAccounts().map(input => input.value));
-  taskAccountCatalog = catalog.filter(group => group.windows.length > 0);
+  restoreTaskAccountLoadState();
+  taskAccountCatalog = Array.isArray(catalog) ? catalog : [];
+  const knownGroups = new Set(taskAccountCatalog.map(group => String(group.id)));
+  loadedTaskAccountGroupIds = loadedTaskAccountGroupIds.filter(id => knownGroups.has(String(id)));
+  persistTaskAccountLoadState();
   get('task-account-groups').replaceChildren(...taskAccountCatalog.map(group => {
-    const section = document.createElement('section');
-    section.className = 'task-account-group';
-    const heading = document.createElement('h4');
-    heading.id = `task-account-group-${group.id}`;
-    section.setAttribute('aria-labelledby', heading.id);
-    const groupLabel = document.createElement('label');
-    groupLabel.className = 'checkbox-row';
+    const row = document.createElement('label');
+    row.className = 'task-account-group group-table__row';
+    row.setAttribute('role', 'row');
+
     const selectGroup = document.createElement('input');
     selectGroup.type = 'checkbox';
     selectGroup.name = 'task-account-group';
-    groupLabel.append(selectGroup, group.name);
-    heading.append(groupLabel);
-    section.append(heading);
-    for (const windowRecord of group.windows) {
-      const label = document.createElement('label');
-      label.className = 'checkbox-row task-account-window';
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.name = 'task-account-window';
-      input.value = String(windowRecord.id);
-      input.checked = selected.has(input.value);
-      input.dataset.windowName = windowRecord.name;
-      if (windowRecord.templateId) input.dataset.templateId = String(windowRecord.templateId);
-      const name = windowRecord.templateName ? `${windowRecord.name} · ${windowRecord.templateName}` : windowRecord.name;
-      label.append(input, name);
-      section.append(label);
-    }
-    return section;
+    selectGroup.value = String(group.id);
+    selectGroup.dataset.empty = String(group.windows.length === 0);
+    selectGroup.disabled = group.windows.length === 0 || busy;
+
+    const name = document.createElement('span');
+    name.className = 'group-table__name';
+    name.title = group.name;
+    name.textContent = group.name;
+
+    const count = document.createElement('span');
+    count.className = 'group-table__count';
+    count.textContent = String(group.windows.length);
+
+    row.dataset.groupId = String(group.id);
+    row.append(selectGroup, name, count);
+    row.addEventListener('contextmenu', event => {
+      showTaskAccountContextMenu(event, { contextType: 'group', group });
+    });
+    return row;
   }));
   if (!selectedTaskAccount()) clearRoomAssignmentStatus();
   updateTaskAccountControls();
+  renderBackpackAccounts();
 }
 
 async function refreshTaskAccounts() {
   const generation = ++taskAccountGeneration;
   try {
     const catalog = await invoke('listBrowserGroups');
-    if (generation !== taskAccountGeneration || !authenticated || get('task-board').hidden) return;
+    if (generation !== taskAccountGeneration || !authenticated) return;
+    if (get('task-board').hidden && get('backpack').hidden) return;
     renderTaskAccounts(catalog);
     message('task-account-status', taskAccountCatalog.length ? '' : '请先添加账号窗口。');
   } catch (error) {
-    if (generation === taskAccountGeneration && authenticated && !get('task-board').hidden) {
+    if (generation === taskAccountGeneration && authenticated && (!get('task-board').hidden || !get('backpack').hidden)) {
       message('task-account-status', error.message, true);
     }
   }
 }
+window.refreshTaskAccounts = refreshTaskAccounts;
 
 function waitForRoomAssignment(assignment, match) {
   assignment.opening = false;
@@ -934,138 +967,6 @@ function showAssignedRoom(assignment, result) {
   message('room-assignment-status', `已在所选账号窗口打开直播间 ${result.room.webRid}。${panelMessage}${details}`);
 }
 
-async function startTestBag(templateId) {
-  const task = await invoke('startTestBagTask', { mode: 'localTest', templateId });
-  get('test-bag-start-template').value = String(templateId);
-  openView('task-board');
-  showTestBagTask(task);
-  get('task-board-title').focus();
-  message('workspace-message', '本地测试任务已启动。');
-}
-
-function showTestBagTask(task) {
-  clearTimeout(testBagPoll);
-  const generation = ++testBagGeneration;
-  const changedCycle = testBagTask?.progress.cycle?.completed !== task?.progress.cycle?.completed;
-  if (testBagTask?.id !== task?.id || changedCycle) get('test-bag-sync-target').value = 'main';
-  if (testBagTask?.id !== task?.id || testBagTask?.status !== task?.status || testBagTask?.templateId !== task?.templateId || changedCycle ||
-      get('test-bag-sync-target-label').hidden === canSyncTemporaryTemplate(task)) {
-    syncTestBagTemplateChoices(task);
-  }
-  testBagTask = task;
-  updateTestBagStartControls();
-  const running = task?.status === 'running';
-  get('stop-test-bag').hidden = !running;
-  if (running && get('test-bag-drawer')) get('test-bag-drawer').open = true;
-  const rows = get('test-bag-results');
-  rows.replaceChildren();
-  if (!task) {
-    setTestBagStatus('当前没有测试任务。');
-    return;
-  }
-  const states = { running: '运行中', completed: '已完成', stopped: '已停止' };
-  const reasons = {
-    fixtureComplete: '测试活动已处理完', noMatchingActivities: '模板内没有可测试的红包子类型',
-    duration: '达到时长限制', participation: '达到参与次数限制', totalSpend: '达到总钻石上限', cycleSpend: '达到单轮钻石上限',
-    winCount: '达到本轮中奖次数', noWinCount: '达到本轮连续未中奖次数', cycleCount: '已达到总循环轮数', scheduleEnded: '定时时段已结束',
-    accountParticipation: '已达到总参与次数', accountDuration: '已达到总运行时间', accountWins: '已达到总中奖次数',
-  };
-  const stages = {
-    discovered: running ? '已发现' : '已发现，未参与', joined: running ? '已登记参与' : '已登记，开奖未确认',
-    won: '已中奖', lost: '未中奖', skipped: '已跳过',
-  };
-  const { activities, joined, reason, kind, cycle, fill } = task.progress;
-  const kindName = kind === 'redBag' ? '红包' : '福袋';
-  const prior = task.progress.archive?.progress;
-  const priorFill = fill?.archive?.progress;
-  const drawn = activities.filter(activity => activity.stage === 'won' || activity.stage === 'lost').length;
-  const wins = activities.filter(activity => activity.stage === 'won').length;
-  const detail = reasons[reason] ? `，${reasons[reason]}` : '';
-  const resumeAt = new Date(cycle?.resumeAt);
-  const resting = running && resumeAt.getTime() > Date.now();
-  const state = resting && cycle?.filling && fill ? `休息中，执行临时任务「${fill.templateName}」` : resting ? '休息中' : states[task.status];
-  const match = resting ? (cycle?.filling ? fill : null) : task.progress;
-  const matchMessage = running && match?.matchStatus === 'no_match' ? '暂无符合条件的候选，等待匹配。' : '';
-  const rounds = cycle ? `已完成 ${cycle.completed} 轮。` : '';
-  const resume = resting ? `预计 ${resumeAt.toLocaleTimeString('zh-CN')} 继续。` : '';
-  const fillSummary = fill ? `临时任务已登记 ${fill.joined} 次。` : '';
-  const relatedFill = [fill, priorFill].find(item => item && (item.kind ?? 'lottery') === (kind ?? 'lottery'));
-  const fillWins = relatedFill?.activities.filter(activity => activity.stage === 'won').length ?? 0;
-  const accountSummary = relatedFill ? `账号合计登记 ${joined + relatedFill.joined} 次，中奖 ${wins + fillWins} 次。` : '';
-  const scope = fill ? '主任务' : '';
-  setTestBagStatus(`「${task.templateName}」${kindName}任务${state}${detail}。${rounds}${resume}${matchMessage}${scope}已发现 ${activities.length} 个，已登记 ${joined} 次，已开奖 ${drawn} 次，中奖 ${wins} 次。${fillSummary}${accountSummary}`);
-  const activityGroups = [[task.progress, ''], [prior, ''], [fill, '临时任务'], [priorFill, '临时任务']];
-  for (const [activity, source, activityKind] of activityGroups.flatMap(([run, source]) =>
-    (run?.activities ?? []).map(activity => [activity, source, run.kind]))) {
-    const row = document.createElement('li');
-    const title = document.createElement('strong');
-    const details = document.createElement('small');
-    const category = testRedBagLabels[activity.subtype];
-    const price = activity.slot === 'paid' ? '付费' : '免费';
-    const type = prior || priorFill ? (activityKind === 'redBag' ? '红包' : '福袋') : '';
-    title.textContent = [source, type, activity.room, category, price, stages[activity.stage]].filter(Boolean).join(' · ');
-    details.className = 'muted';
-    const average = Number.isFinite(activity.averageDiamond) ? `单份均值 ${activity.averageDiamond} 钻石` : '';
-    const metrics = activity.redBagMetrics;
-    const lottery = activity.lotteryMetrics;
-    const facts = metrics ? [`${metrics.copies} 包`, `总价值 ${metrics.totalDiamonds}`, `剩余 ${metrics.remainingSeconds} 秒`]
-      : lottery ? [`${lottery.luckyCount} 包`, `在线 ${lottery.onlineTotal} 人`, `初筛概率 ${lottery.hitRate}`, `剩余 ${lottery.remainingSeconds} 秒`] : [];
-    const skip = {
-      averageDiamondRange: '均值超出模板范围', copiesCount: '包数低于下限', totalDiamondsRange: '总价值超出模板范围', remainingTimeRange: '剩余时间超出模板范围',
-      onlineTotal: '在线人数超过上限', luckyCount: '包数低于下限', hitRate: '初筛概率低于下限',
-    }[activity.skipReason];
-    details.textContent = [activity.id, average, ...facts, skip, activity.receipt && `回执 ${activity.receipt}`, activity.prize].filter(Boolean).join(' · ');
-    row.append(title, details);
-    rows.append(row);
-  }
-  if (running && authenticated) {
-    const poll = async () => {
-      try {
-        const latest = await invoke('getTestBagTask', { taskId: task.id });
-        if (generation === testBagGeneration) showTestBagTask(latest);
-      } catch {
-        if (generation !== testBagGeneration) return;
-        setTestBagStatus('暂时无法刷新测试任务，将重新连接。');
-        testBagPoll = setTimeout(poll, 2000);
-      }
-    };
-    testBagPoll = setTimeout(poll, 650);
-  }
-}
-
-async function loadTestBagTask() {
-  const generation = testBagGeneration;
-  try {
-    const task = await invoke('getTestBagTask');
-    if (generation === testBagGeneration) showTestBagTask(task);
-  } catch (error) {
-    if (generation === testBagGeneration) setTestBagStatus(error.message);
-  }
-}
-
-async function loadBagBatchTargets() {
-  const generation = ++bagBatchGeneration;
-  const targets = await invoke('listTestTaskSyncTargets');
-  if (!authenticated || generation !== bagBatchGeneration) return;
-  const rows = get('test-bag-batch-targets');
-  rows.replaceChildren(...targets.map(task => {
-    const label = document.createElement('label');
-    label.className = 'checkbox-row';
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.value = String(task.id);
-    if (task.restCycle != null) input.dataset.restCycle = String(task.restCycle);
-    label.append(input, `${task.group ?? '手动任务'} · ${task.name} · ${task.restCycle != null ? '当前临时任务' : '主任务'}`);
-    return label;
-  }));
-  if (!targets.length) {
-    const empty = document.createElement('p');
-    empty.className = 'muted';
-    empty.textContent = '当前没有运行中的测试任务。';
-    rows.append(empty);
-  }
-}
-
 function readTemplateCache() {
   if (!templateCacheKey) return [];
   try {
@@ -1105,112 +1006,101 @@ async function refreshTemplatesWithCache() {
   }
 }
 
+function templateListSubtitle(template) {
+  const config = templateObject(template.payload) ?? {};
+  const kind = config.taskType?.value;
+  if (kind === 'lottery') {
+    return { all: '全部', small: '小包', large: '大包', custom: '自定义' }[config.lotteryRange?.value] || '全部';
+  }
+  if (kind === 'redBag') {
+    const types = selectedRedBagSubtypes(config);
+    if (types.length === 0) return '钻石红包';
+    if (types.length > 1) return `多选${types.length}种`;
+    return testRedBagLabels[types[0]] || '红包';
+  }
+  return '未设置';
+}
+
 function renderTemplates(templates) {
   availableTemplates = templates;
-  if (!templates.some(template => template.id === selectedTemplateId)) selectedTemplateId = undefined;
+  if (!templates.some(template => template.id === selectedTemplateId)) {
+    selectedTemplateId = templates[0]?.id;
+  }
   syncTestBagStartChoices();
-  syncTestBagTemplateChoices(testBagTask, get('test-bag-sync-template').value);
-  const batchTemplate = get('test-bag-batch-template');
-  populateBagSyncTemplates(batchTemplate, batchTemplate.value);
-  const config = readStructuredTemplate();
-  if (config && !get('template-outcome-filters').hidden) syncRestTemplate(config);
   const rows = templates.map(template => {
     const row = document.createElement('li');
-    row.className = 'row';
-    const description = document.createElement('div');
-    const name = document.createElement('strong');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'template-card';
+    button.dataset.templateId = String(template.id);
+    const name = document.createElement('span');
+    name.className = 'template-card__name';
     name.textContent = template.name;
-    const revision = document.createElement('small');
-    revision.className = 'muted';
-    revision.textContent = `版本 ${template.revision}`;
-    description.append(name, revision);
-    const controls = document.createElement('div');
-    controls.className = 'actions';
-    controls.append(
-      recordButton('启动测试', button => run(button, 'workspace-message', () => startTestBag(template.id))),
-      recordButton('编辑', () => {
-        if (busy) return;
-        editTemplate(template);
-        get('template-name').focus();
-      }),
-      recordButton('复制', button => run(button, 'workspace-message', async () => {
-        const cacheKey = templateCacheKey;
-        const suffix = ' 副本';
-        const name = Array.from(template.name).slice(0, 120 - suffix.length).join('') + suffix;
-        const copied = await invoke('duplicateTemplate', { id: template.id, name });
-        if (!authenticated || templateCacheKey !== cacheKey) return;
-        updateTemplateList([copied, ...availableTemplates]);
-        editTemplate(copied);
-        const refreshed = await refreshTemplatesWithCache();
-        if (!authenticated || templateCacheKey !== cacheKey) return;
-        message('workspace-message', refreshed ? '模板副本已保存。' : '模板副本已保存，列表同步失败。');
-      })),
-      recordButton('删除', button => {
-        if (templates.length === 1) {
-          message('workspace-message', '至少需要保留一个任务模板。', true);
-          return;
-        }
-        if (!window.confirm(`确定删除模板「${template.name}」？`)) return;
-        void run(button, 'workspace-message', async () => {
-          const cacheKey = templateCacheKey;
-          await invoke('deleteTemplate', { id: template.id });
-          if (!authenticated || templateCacheKey !== cacheKey) return;
-          updateTemplateList(availableTemplates.filter(item => item.id !== template.id));
-          const refreshed = await refreshTemplatesWithCache();
-          if (!authenticated || templateCacheKey !== cacheKey) return;
-          const replacement = availableTemplates[0];
-          selectedTemplateId = replacement?.id;
-          if (!editingTemplate) syncActiveTemplateCard();
-          else if (replacement) editTemplate(replacement);
-          else resetTemplate();
-          message('workspace-message', refreshed ? '模板已删除。' : '模板已删除，列表同步失败。');
-        });
-      }, 'danger'),
-    );
-    row.append(description, controls);
+    const subtitle = document.createElement('span');
+    subtitle.className = 'template-card__subtitle';
+    subtitle.textContent = templateListSubtitle(template);
+    button.append(name, subtitle);
+    button.addEventListener('click', () => selectTemplate(template));
+    row.append(button);
     return row;
   });
   get('template-list').replaceChildren(...rows);
   get('template-empty').hidden = rows.length !== 0;
-  if (get('template-sidebar-count')) get('template-sidebar-count').textContent = `${rows.length} 个模板`;
+  get('template-empty').textContent = '';
+  get('template-sidebar-count').textContent = `${rows.length} 个模板`;
+  const selected = templates.find(template => template.id === selectedTemplateId);
+  if (selected) {
+    if (!editingTemplate || editingTemplate.id !== selected.id) editTemplate(selected);
+    else {
+      editingTemplate = selected;
+      get('template-editor-title').textContent = selected.name;
+    }
+  } else {
+    resetTemplate();
+  }
+  updateTemplateActionState();
   syncActiveTemplateCard();
+  syncAccountWorkspaceView();
 }
 
 get('check-health').addEventListener('click', checkHealth);
-const taskConcurrencyInput = get('live-task-concurrency');
-const taskConcurrencySave = get('save-task-runtime');
+const boardTaskConcurrencyInput = get('board-task-concurrency');
+const boardTaskConcurrencySave = get('save-board-task-concurrency');
 let savedTaskConcurrency;
 function updateTaskConcurrencySave() {
-  taskConcurrencySave.disabled = taskConcurrencyInput.disabled || savedTaskConcurrency === undefined ||
-    taskConcurrencyInput.valueAsNumber === savedTaskConcurrency;
+  boardTaskConcurrencySave.disabled = boardTaskConcurrencyInput.disabled || savedTaskConcurrency === undefined ||
+    boardTaskConcurrencyInput.valueAsNumber === savedTaskConcurrency;
 }
 
 async function readLiveTaskConcurrency() {
-  taskConcurrencyInput.disabled = taskConcurrencySave.disabled = true;
+  boardTaskConcurrencyInput.disabled = boardTaskConcurrencySave.disabled = true;
   savedTaskConcurrency = undefined;
   try {
     const value = unwrap(await window.mygo.call('Workspace.LiveTaskConcurrency'));
-    if (authenticated) taskConcurrencyInput.value = savedTaskConcurrency = value;
+    if (authenticated) {
+      boardTaskConcurrencyInput.value = savedTaskConcurrency = value;
+      boardTaskConcurrencyInput.disabled = false;
+    }
   } catch (error) {
     if (authenticated) message('workspace-message', error.message || '无法读取任务调度设置。', true);
   } finally {
-    taskConcurrencyInput.disabled = false;
+    boardTaskConcurrencyInput.disabled = false;
     updateTaskConcurrencySave();
   }
 }
 
-taskConcurrencyInput.addEventListener('input', updateTaskConcurrencySave);
-get('task-runtime-form').addEventListener('submit', event => {
-  event.preventDefault();
-  if (taskConcurrencySave.disabled) return;
-  void run(taskConcurrencySave, 'workspace-message', async () => {
-    const value = taskConcurrencyInput.valueAsNumber;
-    taskConcurrencyInput.disabled = true;
+boardTaskConcurrencyInput.addEventListener('input', updateTaskConcurrencySave);
+boardTaskConcurrencySave.addEventListener('click', () => {
+  if (boardTaskConcurrencySave.disabled) return;
+  void run(boardTaskConcurrencySave, 'workspace-message', async () => {
+    const value = boardTaskConcurrencyInput.valueAsNumber;
+    boardTaskConcurrencyInput.disabled = true;
     try {
-      taskConcurrencyInput.value = savedTaskConcurrency = unwrap(await window.mygo.call('Workspace.SetLiveTaskConcurrency', value));
+      boardTaskConcurrencyInput.value = savedTaskConcurrency =
+        unwrap(await window.mygo.call('Workspace.SetLiveTaskConcurrency', value));
       message('workspace-message', '任务调度设置已保存。');
     } finally {
-      taskConcurrencyInput.disabled = false;
+      boardTaskConcurrencyInput.disabled = false;
     }
   }).finally(updateTaskConcurrencySave);
 });
@@ -1288,6 +1178,7 @@ get('auth-form').addEventListener('submit', event => {
     get('auth').hidden = true;
     get('workspace').hidden = false;
     openView('task-board');
+    void readLiveTaskConcurrency();
     get('workspace-title').focus();
     message('workspace-message', '正在读取本地模板…');
     const cachedTemplates = readTemplateCache();
@@ -1300,7 +1191,6 @@ get('auth-form').addEventListener('submit', event => {
       if (!authenticated) return;
       message('workspace-message', error.message || '任务模板同步失败。', true);
     }
-    void loadTestBagTask();
   });
 });
 
@@ -1324,17 +1214,14 @@ for (const button of views) button.addEventListener('click', () => {
 });
 get('test-bag-start-form').addEventListener('submit', event => {
   event.preventDefault();
-  const templateId = get('test-bag-start-template').value;
-  if (!templateId || testBagTask?.status === 'running') return;
-  void run(get('start-test-bag'), 'workspace-message', () => startTestBag(templateId));
 });
 get('task-account-groups').addEventListener('change', event => {
-  if (event.target.name === 'task-account-group') {
-    for (const input of event.target.closest('.task-account-group').querySelectorAll('input[name="task-account-window"]')) {
-      input.checked = event.target.checked;
-    }
-  }
-  clearRoomAssignmentStatus();
+  if (event.target.name === 'task-account-group') updateTaskAccountControls();
+});
+get('account-grid-rows').addEventListener('change', event => {
+  if (event.target.name !== 'task-account-window') return;
+  const row = event.target.closest('tr');
+  if (row) row.classList.toggle('is-selected', event.target.checked);
   updateTaskAccountControls();
 });
 get('test-bag-start-template').addEventListener('change', () => {
@@ -1342,26 +1229,16 @@ get('test-bag-start-template').addEventListener('change', () => {
   updateTaskAccountControls();
 });
 get('refresh-task-accounts').addEventListener('click', () => { if (!busy) void refreshTaskAccounts(); });
+get('task-account-open').addEventListener('click', () => {
+  if (busy) return;
+  loadTaskAccountGroups();
+});
 get('remove-task-windows').addEventListener('click', event => {
   const windows = selectedTaskAccounts().map(input => Number(input.value));
   if (busy || windows.length === 0) return;
-  void run(event.currentTarget, 'task-account-status', async () => {
-    const { cleanupFailed } = unwrap(await window.mygo.call('Workspace.RemoveTaskWindows', windows));
-    if (!authenticated || get('task-board').hidden) return;
-    taskAccountGeneration++;
-    const removed = new Set(windows);
-    renderTaskAccounts(taskAccountCatalog.map(group => ({
-      ...group,
-      windows: group.windows.filter(account => !removed.has(account.id)),
-    })));
-    const outcome = cleanupFailed ? '，部分浏览器清理失败。' : '并停止任务。';
-    message('task-account-status', `已移除 ${windows.length} 个窗口${outcome}`, cleanupFailed);
-    await refreshLiveLotteryTask();
-  });
+  void run(event.currentTarget, 'task-account-status', () => removeTaskAccountWindows(windows));
 });
-get('manage-task-accounts').addEventListener('click', () => {
-  views.find(button => button.dataset.view === 'browser-accounts').click();
-});
+get('manage-task-accounts')?.addEventListener('click', () => openPanelView('browser-accounts'));
 get('stop-backpack-room-probe').addEventListener('click', () => {
   if (!backpackRoomProbe || backpackRoomProbe.stopping) return;
   backpackRoomProbe.stopping = true;
@@ -1370,11 +1247,16 @@ get('stop-backpack-room-probe').addEventListener('click', () => {
 });
 get('backpack-room-probe-form').addEventListener('submit', event => {
   event.preventDefault();
-  const accounts = selectedTaskAccounts();
+  const accounts = typeof backpackCheckedAccounts === 'function' ? backpackCheckedAccounts() : [];
   if (accounts.length === 0 || busy) return;
+  if (!get('backpack-clean-probe-only').checked) {
+    const button = get('start-backpack-room-probe'), roomUrl = get('backpack-room-probe-url').value.trim(), giftNames = backpackGiftFilterNames();
+    const closeAfterRun = get('backpack-room-probe-close').checked, concurrency = Math.min(accounts.length, 20, get('backpack-room-probe-concurrency').valueAsNumber || 3);
+    void run(button, 'backpack-room-probe-status', () => startBackpackClear(accounts, roomUrl, giftNames, closeAfterRun, concurrency));
+    return;
+  }
   const button = get('start-backpack-room-probe');
-  const stop = get('stop-backpack-room-probe');
-  const status = 'backpack-room-probe-status';
+  const stop = get('stop-backpack-room-probe'), status = 'backpack-room-probe-status';
   const roomUrl = get('backpack-room-probe-url').value.trim();
   const closeAfterRun = get('backpack-room-probe-close').checked;
   const concurrency = Math.min(accounts.length, 20, get('backpack-room-probe-concurrency').valueAsNumber || 3);
@@ -1506,62 +1388,7 @@ function renderBackpackSummary(inventories) {
   stock.textContent = stock.hidden ? '' : `礼物总数 ${totalGifts} 件 · 最近到期 ${expiry}`;
 }
 
-for (const [id, method, label] of [
-  ['task-account-wallet', 'Workspace.ReadAccountWallet', '钱包'],
-  ['task-account-backpack', 'Workspace.ReadAccountBackpack', '钱包与背包'],
-]) get(id).addEventListener('click', event => {
-  const accounts = selectedTaskAccounts();
-  if (accounts.length === 0 || busy) return;
-  void run(event.currentTarget, 'task-account-status', async () => {
-    updateTaskAccountControls();
-    const results = get('task-wallet-results');
-    results.replaceChildren();
-    results.hidden = true;
-    renderBackpackSummary([]);
-    if (get('task-wallet-box')) get('task-wallet-box').hidden = true;
-    const inventories = [];
-    let confirmed = 0;
-    for (const [index, account] of accounts.entries()) {
-      message('task-account-status', `正在查询${label} ${index + 1}/${accounts.length}…`);
-      const row = document.createElement('li');
-      const name = account.dataset.windowName;
-      try {
-        const inventory = unwrap(await window.mygo.call(method, Number(account.value)));
-        if (!authenticated) return;
-        const heading = document.createElement('strong');
-        heading.textContent = `${name} · ${inventory.diamonds} 钻`;
-        row.append(heading);
-        if (inventory.gifts) inventories.push({ accountId: account.value, gifts: inventory.gifts });
-        if (inventory.gifts?.length === 0) {
-          row.append(' · 暂未读到礼物');
-        } else if (inventory.gifts) {
-          const gifts = document.createElement('ul');
-          for (const gift of inventory.gifts) {
-            const item = document.createElement('li');
-            const price = gift.diamondCount === undefined ? '' : ` · 单价 ${gift.diamondCount} 钻`;
-            item.textContent = `${gift.name} × ${gift.count}${price}`;
-            gifts.append(item);
-          }
-          row.append(gifts);
-        }
-        confirmed++;
-      } catch (error) {
-        if (!authenticated) return;
-        row.textContent = `${name} · ${error.message}`;
-      }
-      results.append(row);
-      results.hidden = false;
-      if (get('task-wallet-box')) get('task-wallet-box').hidden = false;
-    }
-    renderBackpackSummary(inventories);
-    const summary = id === 'task-account-wallet'
-      ? `已确认 ${confirmed}/${accounts.length} 个钱包余额。`
-      : `已完成 ${confirmed}/${accounts.length} 个账号的钱包与背包查询。`;
-    message('task-account-status', summary, confirmed !== accounts.length);
-  });
-});
 for (const [id, method, action, success] of [
-  ['task-account-open', 'Workspace.OpenAccountBrowser', '打开', '已打开所选账号的 Playwright 浏览器。'],
   ['task-account-close', 'Workspace.CloseAccountBrowser', '关闭', '所选账号的浏览器窗口已关闭。'],
 ]) {
   get(id).addEventListener('click', event => {
@@ -1613,14 +1440,6 @@ get('manage-task-templates').addEventListener('click', () => {
   openView('templates');
   get('template-title').focus();
 });
-get('live-room-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const submit = event.submitter ?? get('live-room-form').querySelector('[type=submit]');
-  void run(submit, 'workspace-message', async () => {
-    unwrap(await window.mygo.call('Workspace.OpenLiveRoom', get('live-room-address').value));
-    message('workspace-message', '已在 Playwright 浏览器打开直播间。');
-  });
-});
 get('bind-window-template').addEventListener('click', () => {
   const windowIds = selectedTaskAccounts().map(input => Number(input.value));
   const templateId = Number(get('test-bag-start-template').value);
@@ -1629,78 +1448,83 @@ get('bind-window-template').addEventListener('click', () => {
     await invoke('bindWindowTaskTemplate', { windowIds, templateId });
     await refreshTaskAccounts();
     message('workspace-message', `已为 ${windowIds.length} 个窗口保存任务模板。`);
-    const tasks = selectedLiveTemplateTasks().map(task => ({ id: task.id }));
-    if (tasks.length > 0) await syncLiveTaskTemplates(templateId, tasks);
   });
 });
-get('start-live-lottery').addEventListener('click', () => {
-  const checked = selectedTaskAccounts();
-  const accounts = checked.map(input => Number(input.value));
-  const bound = checked.some(input => input.dataset.templateId);
-  const template = Number(get('test-bag-start-template').value);
-  if (accounts.length === 0 || (!bound && !template) || liveLotteryActive()) return;
-  const redBag = selectedLiveTaskIsRedBag();
+function collectionScopeForSelected(checked) {
+  const kinds = new Set();
+  const fallbackTemplate = availableTemplates[0]?.id;
+  const addTemplate = templateId => {
+    const template = availableTemplates.find(entry => entry.id === Number(templateId));
+    if (!template) return;
+    const kind = template.payload?.taskType?.value;
+    kinds.add(kind === 'redBag' ? 2 : 1);
+    const rest = Number(template.payload?.cycleRestTaskTemplateId?.value);
+    if (rest > 0 && rest !== Number(templateId)) addTemplate(rest);
+  };
+  for (const input of checked) addTemplate(Number(input.dataset.templateId) || fallbackTemplate);
+  if (kinds.has(1) && kinds.has(2)) return 'all';
+  return kinds.has(2) ? 'redBag' : 'lottery';
+}
+
+function collectionCookieList() {
+  try {
+    const list = JSON.parse(localStorage.getItem('cookieList') ?? '[]');
+    return Array.isArray(list) ? list.filter(entry => entry && typeof entry.ck === 'string' && entry.ck.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+function availableCollectionCookies() {
+  return collectionCookieList().filter(entry => entry.status === 1).map(entry => entry.ck);
+}
+
+function startLiveTaskSelection(checked) {
+  const accounts = checked.map(input => ({
+    windowId: Number(input.value),
+    templateId: Number(input.dataset.templateId) || 0,
+  }));
+  if (accounts.length === 0) return;
+  if (accounts.some(account => account.templateId <= 0)) {
+    message('live-lottery-status', '请先为所选窗口选择任务模板。', true);
+    return;
+  }
   void run(get('start-live-lottery'), 'live-lottery-status', async () => {
     const collection = unwrap(await window.mygo.call('Workspace.LotteryCollectionStatus'));
-    const useAccountForCollection = ['idle', 'stopped', 'failed'].includes(collection?.status);
-    if (useAccountForCollection) {
-      if (!window.confirm('采集尚未运行。是否使用所选窗口所属分组中已登录的账号会话采集并启动任务？')) {
-        message('live-lottery-status', '已取消启动。');
-        return;
-      }
+    const collecting = ['running', 'stopping'].includes(collection?.status);
+    if (!collecting && availableCollectionCookies().length === 0) {
+      const promptText = collectionCookieList().length ? '可用采集 CK 为 0，是否继续使用当前运行的账号 CK 进行采集并开始任务？' : '未添加采集 CK，是否继续使用当前运行的账号 CK 进行采集并开始任务？';
+      if (!window.confirm(`${promptText}\n\n按确定后，请耐心等待导入CK后自动开始任务`)) return window.stopTasksAndCollectionAfterCancelledStart();
+      await importCollectionCookiesForTask(checked);
     }
+    const scope = collectionScopeForSelected(checked);
+    if (collecting) await window.mygo.call('Workspace.SetLotteryCollectionScope', scope);
     clearRoomAssignmentStatus();
-    message('live-template-sync-status', '');
-    viewedLiveSchedule = undefined;
-    const kind = bound ? 'bound' : redBag ? 'redBag' : 'lottery';
-    const result = useAccountForCollection && accounts.length > 1
-      ? await window.mygo.call('Workspace.StartLiveTasksUsingGroupCollection', accounts, template, kind)
-      : useAccountForCollection
-      ? await window.mygo.call('Workspace.StartLiveTaskUsingWindowCollection', accounts[0], template, kind)
-      : bound
+    const result = collecting
       ? await window.mygo.call('Workspace.StartBoundLiveTasks', accounts)
-      : redBag
-      ? await window.mygo.call('Workspace.StartLiveRedBagTask', accounts, template)
-      : accounts.length === 1
-      ? await window.mygo.call('Workspace.StartLiveLotteryTask', accounts[0], template)
-      : await window.mygo.call('Workspace.StartLiveLotteryBatch', accounts, template);
+      : await window.mygo.call('Workspace.StartLiveTasksUsingGroupCollection', accounts, 'bound', availableCollectionCookies());
     showLiveLotteryTask(unwrap(result));
     void refreshLiveLotteryTask();
   });
-});
-get('live-template-sync-target').addEventListener('change', updateLiveTemplateSync);
-async function syncLiveTaskTemplates(templateId, tasks) {
-  const result = await invoke('syncLiveTemplate', { templateId, tasks });
-  const summary = [`已同步 ${result.updated.length} 个窗口。`];
-  if (result.queued.length) summary.push(`${result.queued.length} 个窗口将在当前活动结算后同步。`);
-  if (result.skipped.length) summary.push(`已跳过 ${result.skipped.length} 个窗口。`, ...new Set(result.skipped.map(skip => skip.message)));
-  message('live-template-sync-status', summary.join(''), result.skipped.length > 0);
-  await refreshLiveLotteryTask();
 }
-get('live-template-sync').addEventListener('submit', event => {
-  event.preventDefault();
-  const templateId = Number(get('live-template-sync-choice').value);
-  const template = availableTemplates.find(entry => entry.id === templateId);
-  if (!template) return;
-  const temporary = get('live-template-sync-target').value === 'rest';
-  const tasks = selectedLiveTemplateTasks().filter(task => !temporary || task.progress.fill)
-    .map(task => temporary ? { id: task.id, restCycle: task.progress.rounds } : { id: task.id });
-  if (tasks.length === 0) return;
-  void run(get('live-template-sync-submit'), 'live-template-sync-status', () => syncLiveTaskTemplates(templateId, tasks));
-});
-get('stop-live-lottery').addEventListener('click', () => {
-  const task = liveLotteryTask;
-  if (!liveLotteryActive()) return;
-  void run(get('stop-live-lottery'), 'live-lottery-status', () => task.batchId
-    ? stopLiveTask('StopLiveLotteryBatch', task.batchId)
-    : stopLiveTask('StopLiveLotteryTask', liveLotteryMembers(task)[0].id));
+
+get('start-live-lottery').addEventListener('click', () => {
+  startLiveTaskSelection(selectedTaskAccounts());
 });
 
 get('stop-selected-live-lottery').addEventListener('click', event => {
+  const members = selectedLiveTasks();
+  if (members.length === 0) return;
   const batchId = liveLotteryTask?.batchId;
-  const windows = selectedLiveTasks().map(task => task.windowId);
-  if (!batchId || windows.length === 0) return;
-  void run(event.currentTarget, 'live-lottery-status', () => stopLiveTask('StopSelectedLiveLotteryTasks', batchId, windows));
+  void run(event.currentTarget, 'live-lottery-status', async () => {
+    if (batchId) {
+      await stopLiveTask('StopSelectedLiveLotteryTasks', batchId, members.map(task => task.windowId));
+    } else {
+      for (const member of members) await window.mygo.call('Workspace.StopLiveLotteryTask', member.id);
+      await refreshLiveLotteryTask();
+    }
+    message('live-lottery-status', `已停止 ${members.length} 个窗口的任务。`);
+  });
 });
 
 async function stopLiveTask(method, ...input) {
@@ -1713,220 +1537,292 @@ async function stopLiveTask(method, ...input) {
   }
 }
 
-get('refresh-templates').addEventListener('click', () => run(get('refresh-templates'), 'workspace-message', async () => {
-  if (!await refreshTemplatesWithCache()) {
-    message('workspace-message', '模板同步失败，正在显示上次加载的模板。', true);
-    return;
-  }
-  if (editingTemplate) {
-    const selected = availableTemplates.find(template => template.id === editingTemplate.id) ?? availableTemplates[0];
-    if (selected) editTemplate(selected);
-    else resetTemplate();
-  }
-  void loadTestBagTask();
-  message('workspace-message', '模板列表已更新。');
-}));
-get('stop-test-bag').addEventListener('click', () => {
-  if (testBagTask?.status !== 'running') return;
-  void run(get('stop-test-bag'), 'workspace-message', async () => {
-    const task = await invoke('stopTestBagTask', { mode: 'localTest', taskId: testBagTask.id });
-    showTestBagTask(task);
-    message('workspace-message', task.status === 'stopped' ? '本地测试任务已停止。' : '本地测试任务已完成。');
-  });
-});
-get('test-bag-sync-target').addEventListener('change', () => syncTestBagTemplateChoices(testBagTask));
-get('test-bag-sync').addEventListener('submit', event => {
-  event.preventDefault();
-  if (testBagTask?.status !== 'running') return;
-  const taskId = testBagTask.id;
-  const templateId = get('test-bag-sync-template').value;
-  const target = get('test-bag-sync-target').value;
-  const restCycle = target === 'rest' ? testBagTask.progress.cycle?.completed : undefined;
-  void run(get('sync-test-bag'), 'workspace-message', async () => {
-    const task = await invoke('syncTestTaskTemplate', { mode: 'localTest', taskId, templateId, target, restCycle });
-    if (testBagTask?.id === taskId) showTestBagTask(task);
-    message('workspace-message', target === 'rest' ? '临时模板已同步。' : '主模板已同步。');
-  });
-});
-get('test-bag-batch').addEventListener('toggle', event => {
-  if (event.currentTarget.open && authenticated) void run(get('refresh-bag-batch'), 'test-bag-batch-status', async () => {
-    await loadBagBatchTargets();
-    message('test-bag-batch-status', '');
-  });
-});
-get('refresh-bag-batch').addEventListener('click', () => {
-  void run(get('refresh-bag-batch'), 'test-bag-batch-status', async () => {
-    await loadBagBatchTargets();
-    message('test-bag-batch-status', '');
-  });
-});
-get('test-bag-batch-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const checked = [...get('test-bag-batch-targets').querySelectorAll('input:checked')];
-  if (!checked.length) {
-    message('test-bag-batch-status', '请至少选择一个任务。', true);
-    return;
-  }
-  const tasks = checked.map(input => ({ id: input.value, restCycle: input.dataset.restCycle }));
-  const templateId = get('test-bag-batch-template').value;
-  void run(get('sync-bag-batch'), 'test-bag-batch-status', async () => {
-    const result = await invoke('syncTestTaskTemplate', { mode: 'localTest', templateId, tasks });
-    const skipped = result.skipped.map(item => {
-      const label = checked.find(input => input.value === String(item.taskId))?.parentElement.textContent;
-      return `${label ?? `任务 ${item.taskId}`}。${item.message}`;
-    });
-    const status = [`已同步 ${result.updated.length} 个任务。`, ...skipped].join(' ');
-    try {
-      await loadBagBatchTargets();
-      message('test-bag-batch-status', status, skipped.length > 0);
-    } catch {
-      message('test-bag-batch-status', `${status} 任务列表暂未刷新。`, true);
-    }
-  });
-});
-get('reset-template').addEventListener('click', () => { if (!busy) resetTemplate(); });
-get('template-payload').addEventListener('input', templateValueChanged);
-get('template-kind').addEventListener('change', event => updateStructuredTemplate(config => {
-  const type = event.currentTarget.value;
-  setTemplateField(config, 'taskType', type);
-  if (type === 'redBag' || type === 'lottery') addMissingTemplateFields(config, outcomeFilterDefaults);
-  if (type === 'redBag') {
-    const range = templateRedRange(config);
-    setTemplateField(config, 'redBagRange', range);
-    if (!Array.isArray(config.redBagSubTypes?.value)) setTemplateField(config, 'redBagSubTypes', templateRedBagTypes[range]);
-    addMissingTemplateFields(config, redFilterDefaults);
+function openTemplateDialog(mode) {
+  if (busy || !['create', 'rename'].includes(mode)) return;
+  if (mode === 'rename' && !editingTemplate) return;
+  templateDialogMode = mode;
+  const creating = mode === 'create';
+  get('template-dialog-title').textContent = creating ? '新建任务模板' : '重命名任务模板';
+  get('template-dialog-type-field').hidden = !creating;
+  get('template-dialog-type').value = readStructuredTemplate()?.taskType?.value === 'redBag' ? 'redBag' : 'lottery';
+  get('template-dialog-name').value = creating ? '' : editingTemplate.name;
+  updateTemplateDialogCount();
+  get('template-dialog').hidden = false;
+  const name = get('template-dialog-name');
+  name.focus();
+  if (!creating) name.select();
+}
+
+function closeTemplateDialog() {
+  if (templateDialogBusy) return;
+  templateDialogMode = undefined;
+  get('template-dialog').hidden = true;
+  get('template-dialog-name').value = '';
+  updateTemplateDialogCount();
+}
+
+function updateTemplateDialogCount() {
+  get('template-dialog-name-count').textContent = `${get('template-dialog-name').value.length} / 30`;
+}
+
+function templateNameExists(name, exceptID) {
+  return availableTemplates.some(template => template.name === name && template.id !== exceptID);
+}
+
+function addTemplateDefaults(config, kind) {
+  config.taskModelVersion = 5;
+  config.taskType = {
+    ...templateObject(config.taskType),
+    value: kind,
+    label: '任务类型（福袋、红包）',
+  };
+  addMissingTemplateFields(config, redFilterDefaults);
+  addMissingTemplateFields(config, redBagTemplateDefaults);
+  addMissingTemplateFields(config, lotteryTemplateDefaults);
+  addMissingTemplateFields(config, outcomeFilterDefaults);
+  if (kind === 'redBag') {
     addMissingTemplateFields(config, roundBudgetDefaults);
     addMissingTemplateFields(config, beforeJoinDefaults);
     addMissingTemplateFields(config, afterDrawDefaults);
-  } else if (type === 'lottery') {
-    addMissingTemplateFields(config, lotteryTemplateDefaults);
   }
+}
+
+async function syncTemplateWithRunning(saved) {
+  try {
+    const result = await invoke('syncLiveTemplate', { templateId: saved.id, boundTemplateRevision: saved.revision });
+    if (result.updated?.length || result.queued?.length) void refreshLiveLotteryTask();
+    return { result };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+async function confirmTemplateDialog(event) {
+  event.preventDefault();
+  if (templateDialogBusy) return;
+  const name = Array.from(get('template-dialog-name').value.trim()).slice(0, 30).join('');
+  if (!name) {
+    message('workspace-message', '请输入模板名称。', true);
+    get('template-dialog-name').focus();
+    return;
+  }
+  const mode = templateDialogMode;
+  const existing = editingTemplate;
+  if (templateNameExists(name, mode === 'rename' ? existing?.id : undefined)) {
+    message('workspace-message', '任务模板名称不能重复', true);
+    get('template-dialog-name').focus();
+    return;
+  }
+  templateDialogBusy = true;
+  try {
+    await run(get('template-dialog-confirm'), 'workspace-message', async () => {
+      const cacheKey = templateCacheKey;
+      if (mode === 'create') {
+        const kind = get('template-dialog-type').value === 'redBag' ? 'redBag' : 'lottery';
+        const config = JSON.parse(JSON.stringify(readStructuredTemplate() ?? defaultTemplateConfig(kind)));
+        setTemplateField(config, 'taskType', kind);
+        addTemplateDefaults(config, kind);
+        if (kind === 'redBag' && selectedRedBagSubtypes(config).length === 0) {
+          setTemplateField(config, 'redBagSubTypes', [...templateRedBagTypes.diamond]);
+          setTemplateField(config, 'redBagRange', 'diamond');
+        }
+        const saved = await invoke('saveTemplate', { name, payload: config });
+        if (!authenticated || templateCacheKey !== cacheKey) return;
+        const confirmed = { ...saved };
+        selectedTemplateId = confirmed.id;
+        updateTemplateList([...availableTemplates, confirmed]);
+        editTemplate(availableTemplates.find(template => template.id === confirmed.id) ?? confirmed);
+        message('workspace-message', '任务模板已创建');
+      } else if (mode === 'rename' && existing) {
+        const config = readStructuredTemplate();
+        if (!config) throw new Error('当前模板内容无效。');
+        const saved = await invoke('saveTemplate', {
+          id: existing.id,
+          revision: existing.revision,
+          name,
+          payload: config,
+        });
+        if (!authenticated || templateCacheKey !== cacheKey) return;
+        const confirmed = { ...existing, ...saved };
+        selectedTemplateId = confirmed.id;
+        updateTemplateList(availableTemplates.map(template => template.id === confirmed.id ? confirmed : template));
+        editTemplate(availableTemplates.find(template => template.id === confirmed.id) ?? confirmed);
+        const sync = await syncTemplateWithRunning(confirmed);
+        if (!authenticated || templateCacheKey !== cacheKey) return;
+        if (sync.error) message('workspace-message', `任务模板已重命名，运行窗口同步失败。${sync.error}`, true);
+        else message('workspace-message', '任务模板已重命名');
+      }
+      templateDialogBusy = false;
+      closeTemplateDialog();
+    });
+  } finally {
+    templateDialogBusy = false;
+  }
+}
+
+function duplicateCurrentTemplate() {
+  if (busy || !editingTemplate) return;
+  rememberEditorInTemplate();
+  const source = editingTemplate;
+  void run(get('duplicate-template'), 'workspace-message', async () => {
+    const cacheKey = templateCacheKey;
+    const copied = await invoke('duplicateTemplate', { id: source.id, name: `${source.name} 副本` });
+    if (!authenticated || templateCacheKey !== cacheKey) return;
+    selectedTemplateId = copied.id;
+    updateTemplateList([...availableTemplates, copied]);
+    editTemplate(availableTemplates.find(template => template.id === copied.id) ?? copied);
+    message('workspace-message', '任务模板已复制');
+  });
+}
+
+function deleteCurrentTemplate() {
+  if (busy || !editingTemplate) return;
+  if (availableTemplates.length <= 1) {
+    message('workspace-message', '至少需要保留一个任务模板', true);
+    return;
+  }
+  const source = editingTemplate;
+  if (!window.confirm(`确定删除“${source.name}”吗？已绑定窗口会自动改用第一个模板。`)) return;
+  void run(get('delete-template'), 'workspace-message', async () => {
+    const cacheKey = templateCacheKey;
+    await invoke('deleteTemplate', { id: source.id });
+    if (!authenticated || templateCacheKey !== cacheKey) return;
+    const remaining = availableTemplates.filter(template => template.id !== source.id);
+    replaceDeletedTaskWindowTemplate(source.id, remaining[0]?.id);
+    selectedTemplateId = remaining[0]?.id;
+    updateTemplateList(remaining);
+    message('workspace-message', '任务模板已删除');
+  });
+}
+
+get('refresh-templates').addEventListener('click', () => {
+  if (templateDirty && !window.confirm('当前模板有未保存的修改，刷新会以服务端为准、丢弃这些修改，确定继续吗？')) return;
+  void run(get('refresh-templates'), 'workspace-message', async () => {
+    if (!await refreshTemplatesWithCache()) {
+      message('workspace-message', '模板同步失败，当前使用本地缓存', true);
+      return;
+    }
+    if (editingTemplate) {
+      const selected = availableTemplates.find(template => template.id === editingTemplate.id) ?? availableTemplates[0];
+      if (selected) editTemplate(selected);
+      else resetTemplate();
+    }
+    message('workspace-message', '模板列表已更新。');
+  });
+});
+get('reset-template').addEventListener('click', () => openTemplateDialog('create'));
+get('duplicate-template').addEventListener('click', duplicateCurrentTemplate);
+get('rename-template').addEventListener('click', () => openTemplateDialog('rename'));
+get('delete-template').addEventListener('click', deleteCurrentTemplate);
+get('template-dialog-cancel').addEventListener('click', closeTemplateDialog);
+get('template-dialog').addEventListener('click', event => {
+  if (event.target === get('template-dialog')) closeTemplateDialog();
+});
+get('template-dialog-name').addEventListener('input', updateTemplateDialogCount);
+get('template-dialog-form').addEventListener('submit', event => void confirmTemplateDialog(event));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !get('template-dialog').hidden) closeTemplateDialog();
+});
+
+get('template-payload').addEventListener('input', () => {
+  templateDirty = true;
+  templateValueChanged();
+});
+get('template-lottery-range').addEventListener('change', event => updateStructuredTemplate(config => {
+  setTemplateField(config, 'lotteryRange', event.currentTarget.value);
+  addMissingTemplateFields(config, lotteryTemplateDefaults);
 }));
-get('template-red-range').addEventListener('change', event => updateStructuredTemplate(config => {
-  const range = event.currentTarget.value;
-  setTemplateField(config, 'redBagRange', range);
-  setTemplateField(config, 'redBagSubTypes', templateRedBagTypes[range]);
-}));
-for (const [id, key] of [['template-rest-type', 'cycleRestType'], ['template-rest-template', 'cycleRestTaskTemplateId']]) {
+for (const input of document.querySelectorAll('input[name="template-lottery-scope"], #template-lottery-scope-free, #template-lottery-scope-paid')) {
+  input.addEventListener('change', event => {
+    const free = get('template-lottery-scope-free').checked;
+    const paid = get('template-lottery-scope-paid').checked;
+    if (!free && !paid) {
+      event.currentTarget.checked = true;
+      return;
+    }
+    updateStructuredTemplate(config => setTemplateField(config, 'lotteryBagScope', free && paid ? 'all' : paid ? 'fansClubOnly' : 'freeOnly'));
+  });
+}
+for (const [id, key] of [['template-lottery-average-min', 'minAverageDiamond'], ['template-lottery-average-max', 'maxAverageDiamond']]) {
   get(id).addEventListener('change', event => updateStructuredTemplate(config => {
-    const selected = event.currentTarget.value;
-    const value = key === 'cycleRestType' ? Number(selected) : selected;
-    config[key] = { ...outcomeFilterDefaults[key], ...templateObject(config[key]), value };
+    const value = Number.isFinite(event.currentTarget.valueAsNumber)
+      ? Math.max(0, Math.min(1000000, Math.round(event.currentTarget.valueAsNumber))) : 0;
+    config[key] = { ...lotteryTemplateDefaults[key], ...templateObject(config[key]), value };
   }));
 }
-for (const [id, key] of lotteryChoiceInputs) {
-  get(id).addEventListener('change', event => updateStructuredTemplate(config => {
-    const stored = config[key];
-    const value = event.currentTarget.value;
-    if (stored === undefined) config[key] = { ...lotteryTemplateDefaults[key], value };
-    else if (templateObject(stored)) setTemplateField(config, key, value);
-    else config[key] = value;
-  }));
+get('template-lottery-strategy').addEventListener('change', event => updateStructuredTemplate(config => {
+  setTemplateField(config, 'bagMixStrategy', event.currentTarget.value);
+}));
+get('template-lottery-pattern').addEventListener('input', renderTemplatePatternPreview);
+get('template-lottery-pattern').addEventListener('change', event => updateStructuredTemplate(config => {
+  setTemplateField(config, 'bagMixPattern', normalizedPattern(event.currentTarget.value) || 'FFFP');
+}));
+for (const input of document.querySelectorAll('input[name="template-rest-type"]')) {
+  input.addEventListener('change', event => {
+    if (!event.currentTarget.checked) return;
+    updateStructuredTemplate(config => {
+      config.cycleRestType = { ...outcomeFilterDefaults.cycleRestType, ...templateObject(config.cycleRestType), value: Number(event.currentTarget.value) };
+    });
+  });
 }
-for (const [id, key, member] of [...redFilterInputs, ...lotteryFilterInputs, ...roundFilterInputs, ...outcomeFilterInputs, ...activityTimingInputs]) {
+get('template-rest-template').addEventListener('change', event => updateStructuredTemplate(config => {
+  config.cycleRestTaskTemplateId = {
+    ...outcomeFilterDefaults.cycleRestTaskTemplateId,
+    ...templateObject(config.cycleRestTaskTemplateId),
+    value: event.currentTarget.value,
+  };
+}));
+for (const [id, key, member] of [
+  ...redFilterInputs, ...redActivityTimingInputs, ...lotteryFilterInputs, ...roundFilterInputs,
+  ...outcomeFilterInputs, ...activityTimingInputs,
+]) {
   get(id).addEventListener('change', event => {
     const input = event.currentTarget;
     let value = member === 'enabled' ? input.checked : Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
     if (member !== 'enabled' && lotteryProbabilityFields.has(key)) {
       value = value === null ? 0 : Math.min(99, Math.max(1, value)) / 100;
     }
-    setTemplateFilter(key, member, value);
+    const config = readStructuredTemplate();
+    const splitRound = config?.taskType?.value === 'lottery' && templateChoiceValue(config.lotteryBagScope) === 'all';
+    const target = member === 'free' && (key === 'cycleSingleAccountDuration' || key === 'cycleParticipationCount') && !splitRound
+      ? activeTemplateSlot(config) : member;
+    setTemplateFilter(key, target, value);
   });
 }
-get('template-room-account-limit').addEventListener('change', event => {
-  const limit = templateRoomAccountLimit(event.currentTarget.valueAsNumber);
-  updateStructuredTemplate(config => setTemplateField(config, 'maxAccountsPerRoom', limit));
-});
-get('template-room-selection').addEventListener('change', event => {
-  const mode = Number(event.currentTarget.value);
-  updateStructuredTemplate(config => setTemplateField(config, 'selectLiveRoom', mode));
-});
-const bagRoundInputIDs = ['template-payload', 'bag-round-state'];
-const bagRoundSnapshot = () => bagRoundInputIDs.map(id => get(id).value).join('\u0000');
-get('bag-round-form').addEventListener('input', clearBagRound);
-get('bag-round-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const submit = event.submitter ?? get('bag-round-form').querySelector('[type=submit]');
-  void run(submit, 'workspace-message', async () => {
-    clearBagRound();
-    const snapshot = bagRoundSnapshot();
-    const result = await invoke('inspectBagRound', {
-      config: parseJSON('template-payload'),
-      state: parseJSON('bag-round-state'),
-    });
-    if (snapshot !== bagRoundSnapshot()) {
-      message('workspace-message', '测试输入已变化，请重新计算。');
-      return;
-    }
-    renderBagRound(result);
-    message('workspace-message', '已完成一次离线轮次计算。');
-  });
-});
-get('preview-bag-plan').addEventListener('click', () => run(get('preview-bag-plan'), 'workspace-message', async () => {
-  clearBagPlan();
-  const source = get('template-payload').value;
-  const config = parseJSON('template-payload');
-  const plan = await invoke('previewBagPlan', { config });
-  if (get('template-payload').value !== source) {
-    message('workspace-message', '模板内容已变化，请重新预览。');
-    return;
-  }
-  renderBagPlan(plan);
-  message('workspace-message', '已生成只读预览。');
-}));
-for (const [id, method] of [['import-templates', 'ImportTemplates'], ['import-legacy-templates', 'ImportLegacyTemplateDirectory']]) {
-  const button = get(id);
-  button.addEventListener('click', () => run(button, 'workspace-message', async () => {
-    const result = unwrap(await window.mygo.call(`Workspace.${method}`));
-    if (result.cancelled || result.empty) {
-      message('workspace-message', result.cancelled ? '已取消导入。' : '所选旧库没有可迁移的模板。');
-      return;
-    }
-    await loadTemplates();
-    message('workspace-message', `导入 ${result.inserted} 个模板，跳过 ${result.duplicates} 个重复项。`);
-  }));
-}
-get('export-templates').addEventListener('click', () => run(get('export-templates'), 'workspace-message', async () => {
-  const result = unwrap(await window.mygo.call('Workspace.ExportTemplates'));
-  message('workspace-message', result.cancelled ? '已取消保存。' : '模板备份已保存。');
-}));
+bindTemplateMatchFieldEvents();
 get('template-form').addEventListener('submit', event => {
   event.preventDefault();
-  const submit = event.submitter ?? event.currentTarget.querySelector('[type=submit]');
+  if (!editingTemplate) {
+    message('workspace-message', '请先选择一个任务模板', true);
+    return;
+  }
+  const submit = event.submitter ?? get('save-template');
   void run(submit, 'workspace-message', async () => {
     const cacheKey = templateCacheKey;
     const existing = editingTemplate;
-    const name = get('template-name').value.trim();
-    if (availableTemplates.some(template => template.name === name && template.id !== selectedTemplateId)) {
-      throw new Error('任务模板名称不能重复');
-    }
+    const config = readStructuredTemplate();
+    if (!config) throw new Error('模板内容无效。');
     const saved = await invoke('saveTemplate', {
-      id: existing?.id,
-      revision: existing?.revision,
-      name,
-      payload: parseJSON('template-payload'),
+      id: existing.id,
+      revision: existing.revision,
+      name: existing.name,
+      payload: config,
     });
     if (!authenticated || templateCacheKey !== cacheKey) return;
-    const confirmed = { ...availableTemplates.find(template => template.id === saved.id), ...saved };
-    updateTemplateList([confirmed, ...availableTemplates.filter(template => template.id !== saved.id)]);
-    editTemplate(confirmed);
-    let syncError = '';
-    if (existing) {
-      try {
-        const result = await invoke('syncLiveTemplate', { templateId: saved.id, boundTemplateRevision: saved.revision });
-        if (result.updated.length || result.queued.length) void refreshLiveLotteryTask();
-      } catch (error) {
-        syncError = error.message;
-      }
-    }
+    const confirmed = { ...existing, ...saved };
+    selectedTemplateId = confirmed.id;
+    updateTemplateList(availableTemplates.map(template => template.id === confirmed.id ? confirmed : template));
+    editTemplate(availableTemplates.find(template => template.id === confirmed.id) ?? confirmed);
+    const sync = await syncTemplateWithRunning(confirmed);
     if (!authenticated || templateCacheKey !== cacheKey) return;
     const refreshed = await refreshTemplatesWithCache();
     if (!authenticated || templateCacheKey !== cacheKey) return;
-    if (syncError) {
-      message('workspace-message', `模板已保存，运行窗口同步失败。${syncError}`, true);
+    if (sync.error) {
+      message('workspace-message', `模板已保存，运行窗口同步失败。${sync.error}`, true);
       return;
     }
-    message('workspace-message', refreshed ? '模板已保存。' : '模板已保存，列表同步失败。');
+    const updated = sync.result?.updated?.length ?? 0;
+    message('workspace-message', `任务模板保存成功${updated > 0 ? `，已同步 ${updated} 个任务窗口` : ''}${refreshed ? '' : '，列表同步失败'}`);
   });
 });
 
@@ -1936,80 +1832,164 @@ void readWindowPin();
 void checkHealth();
 
 function syncAccountWorkspaceView() {
+  resolveTaskWindowTemplates();
   const tbody = get('account-grid-rows');
   const selectedInputs = selectedTaskAccounts();
   const selectedIds = new Set(selectedInputs.map(input => input.value));
   const members = liveLotteryMembers(liveLotteryTask);
   const memberByWindow = new Map(members.map(member => [String(member.windowId), member]));
+  const loaded = loadedTaskAccountWindows();
+  const accountStatKeys = [
+    'lotteryParticipationCount', 'winningCount', 'totalDiamonds', 'spendDiamond',
+    'redBagParticipationCount', 'redBagWinningCount', 'redBagTotalDiamonds', 'redBagSpendDiamond',
+  ];
+  const accountStats = win => {
+    const member = memberByWindow.get(String(win.id));
+    return Object.fromEntries(accountStatKeys.map(key => {
+      const value = Number(member?.[key] ?? win[key] ?? 0);
+      return [key, Number.isFinite(value) ? value : 0];
+    }));
+  };
+  const loadedStats = loaded.map(entry => ({ ...entry, stats: accountStats(entry.window) }));
   const rows = [];
-  let seq = 0;
+  const cell = (value, className = '') => {
+    const td = document.createElement('td');
+    if (className) td.className = className;
+    td.textContent = value;
+    return td;
+  };
 
-  for (const group of taskAccountCatalog) {
-    for (const win of group.windows) {
-      seq++;
-      const winId = String(win.id);
-      const member = memberByWindow.get(winId);
-      const tr = document.createElement('tr');
-      if (selectedIds.has(winId)) tr.className = 'is-selected';
-      tr.addEventListener('click', () => {
-        const checkbox = get('task-account-groups').querySelector(`input[name="task-account-window"][value="${winId}"]`);
-        if (checkbox && !checkbox.disabled) {
-          checkbox.checked = !checkbox.checked;
-          checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-      });
-
-      const seqCell = document.createElement('td');
-      seqCell.className = 'col-seq';
-      seqCell.textContent = String(seq);
-
-      const nameCell = document.createElement('td');
-      nameCell.textContent = win.name;
-
-      const groupCell = document.createElement('td');
-      groupCell.textContent = group.name;
-
-      const tplCell = document.createElement('td');
-      if (win.templateName) {
-        const tag = document.createElement('span');
-        tag.className = 'status-tag status-tag--info';
-        tag.textContent = win.templateName;
-        tplCell.append(tag);
-      } else {
-        tplCell.textContent = '跟随上方选择';
+  for (const [index, { group, window: win }] of loaded.entries()) {
+    const winId = String(win.id);
+    const member = memberByWindow.get(winId);
+    const stats = accountStats(win);
+    const tr = document.createElement('tr');
+    tr.dataset.windowId = winId;
+    tr.classList.toggle('is-selected', selectedIds.has(winId));
+    tr.addEventListener('click', event => {
+      if (event.target.closest('input,select,button,a,label')) return;
+      const checkbox = tr.querySelector('input[name="task-account-window"]');
+      if (checkbox && !checkbox.disabled) {
+        checkbox.checked = !checkbox.checked;
+        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
       }
+    });
+    tr.addEventListener('contextmenu', event => {
+      showTaskAccountContextMenu(event, { contextType: 'window', group, window: win });
+    });
 
-      const statusCell = document.createElement('td');
-      const statusTag = document.createElement('span');
-      const stateText = member ? ({
-        waiting: member.queued ? '排队中' : '等待分房',
-        prepared: '等待确认',
-        joined: '等待开奖',
-        won: '已中奖',
-        lost: '未中奖',
-        unconfirmed: '未确认',
-        failed: '任务失败',
-        stopped: '已停止',
-        completed: '已完成',
-      }[member.status] ?? member.status) : '空闲';
-      statusTag.className = 'status-tag' + (
-        member && liveLotteryMemberActive(member) ? ' status-tag--running'
-          : member && ['failed', 'unconfirmed'].includes(member.status) ? ' status-tag--error'
-          : member?.status === 'won' ? ' status-tag--running' : ''
-      );
-      statusTag.textContent = stateText;
-      statusCell.append(statusTag);
+    const selectCell = document.createElement('td');
+    selectCell.className = 'col-select';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'task-account-window';
+    checkbox.value = winId;
+    checkbox.checked = selectedIds.has(winId);
+    if (win.templateId) checkbox.dataset.templateId = String(win.templateId);
+    if (win.boundTemplateId) checkbox.dataset.boundTemplateId = String(win.boundTemplateId);
+    selectCell.append(checkbox);
 
-      const roomCell = document.createElement('td');
-      roomCell.textContent = member?.webRid && member.status !== 'stopped' ? member.webRid : '—';
-
-      const statsCell = document.createElement('td');
-      statsCell.className = 'col-num';
-      statsCell.textContent = member?.progress ? `${member.progress.joined} / ${member.progress.wins}` : '0 / 0';
-
-      tr.append(seqCell, nameCell, groupCell, tplCell, statusCell, roomCell, statsCell);
-      rows.push(tr);
+    const templateCell = document.createElement('td');
+    const templateSelect = document.createElement('select');
+    templateSelect.className = 'cell-template-select';
+    templateSelect.setAttribute('aria-label', `${win.name} 的任务模板`);
+    const knownTemplate = availableTemplates.find(template => String(template.id) === String(win.templateId));
+    for (const template of availableTemplates) {
+      templateSelect.append(new Option(template.name, String(template.id)));
     }
+    if (win.templateId && !knownTemplate && win.templateName) {
+      templateSelect.append(new Option(win.templateName, String(win.templateId)));
+    }
+    templateSelect.value = win.templateId ? String(win.templateId) : '';
+    templateSelect.disabled = busy;
+    templateSelect.addEventListener('click', event => event.stopPropagation());
+    templateSelect.addEventListener('change', () => {
+      const templateID = Number(templateSelect.value);
+      if (!templateID) {
+        templateSelect.value = win.templateId ? String(win.templateId) : '';
+        return;
+      }
+      void run(templateSelect, 'task-account-status', async () => {
+        await invoke('bindWindowTaskTemplate', { windowIds: [win.id], templateId: templateID });
+        win.templateId = templateID;
+        win.templateName = availableTemplates.find(template => template.id === templateID)?.name;
+        const selected = selectedTaskAccounts().find(input => input.value === winId);
+        if (selected) selected.dataset.templateId = String(templateID);
+        message('task-account-status', `已为窗口「${win.name}」保存任务模板。`);
+        await refreshTaskAccounts();
+      });
+    });
+    templateCell.append(templateSelect);
+
+    const statusCell = document.createElement('td');
+    const statusTag = document.createElement('span');
+    const stateText = member ? ({
+      waiting: member.queued ? '排队中' : '等待直播间',
+      prepared: '等待参与',
+      joined: '等待开奖',
+      won: '已中奖',
+      lost: '未中奖',
+      unconfirmed: '开奖未确认',
+      failed: '任务失败',
+      stopped: '任务已停止',
+      completed: '任务完成',
+    }[member.status] ?? member.status) : '等待启动任务';
+    statusTag.className = 'status-tag' + (
+      member && liveLotteryMemberActive(member) ? ' status-tag--running'
+        : member && ['failed', 'unconfirmed'].includes(member.status) ? ' status-tag--error'
+        : member?.status === 'won' ? ' status-tag--running' : ''
+    );
+    statusTag.textContent = stateText;
+    statusCell.append(statusTag);
+
+    const tagsCell = document.createElement('td');
+    tagsCell.className = 'col-tags';
+    const tags = Array.isArray(win.exceptionTags) ? win.exceptionTags : [];
+    if (tags.length === 0) {
+      tagsCell.textContent = '—';
+    } else {
+      const tagList = document.createElement('div');
+      tagList.className = 'exception-tags';
+      for (const tag of tags) {
+        const chip = document.createElement('span');
+        chip.className = 'exception-tag';
+        chip.textContent = exceptionTagLabels[tag] ?? tag;
+        tagList.append(chip);
+      }
+      tagsCell.append(tagList);
+    }
+
+    let countdown = '—';
+    const endTime = Number(member?.endTime);
+    if (member && liveLotteryMemberActive(member) && Number.isFinite(endTime) && endTime > 0) {
+      const remaining = Math.max(0, endTime * 1000 - Date.now());
+      const seconds = Math.floor(remaining / 1000);
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor(seconds % 3600 / 60);
+      countdown = [hours, minutes, seconds % 60].map(value => String(value).padStart(2, '0')).join(':');
+    }
+
+    const wallet = Number(win.walletDiamonds || 0);
+    tr.append(
+      selectCell,
+      cell(String(index + 1), 'col-seq'),
+      cell(win.name),
+      cell(group.name),
+      templateCell,
+      statusCell,
+      tagsCell,
+      cell(countdown, 'col-num col-countdown'),
+      cell(Number.isFinite(wallet) ? String(win.walletDiamonds || 0) : '0', 'col-num'),
+      cell(String(stats.lotteryParticipationCount), 'col-num'),
+      cell(String(stats.winningCount), 'col-num'),
+      cell(String(stats.totalDiamonds), 'col-num col-earned'),
+      cell(String(stats.spendDiamond), 'col-num'),
+      cell(String(stats.redBagParticipationCount), 'col-num'),
+      cell(String(stats.redBagWinningCount), 'col-num'),
+      cell(String(stats.redBagTotalDiamonds), 'col-num col-earned'),
+      cell(String(stats.redBagSpendDiamond), 'col-num'),
+    );
+    rows.push(tr);
   }
 
   if (tbody) {
@@ -2017,8 +1997,8 @@ function syncAccountWorkspaceView() {
       const tr = document.createElement('tr');
       tr.className = 'ag-empty-row';
       const td = document.createElement('td');
-      td.colSpan = 7;
-      td.textContent = '暂无账号窗口，请在左侧刷新或在「账号分组」中创建';
+      td.colSpan = 17;
+      td.textContent = '暂无数据';
       tr.append(td);
       tbody.replaceChildren(tr);
     } else {
@@ -2026,19 +2006,27 @@ function syncAccountWorkspaceView() {
     }
   }
 
-  if (get('board-selected-meta')) get('board-selected-meta').textContent = `已勾选 ${selectedIds.size} 个窗口`;
-  if (get('summary-windows')) get('summary-windows').textContent = String(seq);
-  if (get('summary-selected')) get('summary-selected').textContent = String(selectedIds.size);
-  if (get('summary-running')) get('summary-running').textContent = String(members.filter(liveLotteryMemberActive).length);
-  const liveJoined = members.reduce((sum, m) => sum + (m.progress?.joined ?? 0), 0);
-  const liveWins = members.reduce((sum, m) => sum + (m.progress?.wins ?? 0), 0);
-  if (get('summary-live-joined')) get('summary-live-joined').textContent = String(liveJoined);
-  if (get('summary-live-wins')) get('summary-live-wins').textContent = String(liveWins);
-
-  const testActs = testBagTask?.progress?.activities ?? [];
-  if (get('summary-test-found')) get('summary-test-found').textContent = String(testActs.length);
-  if (get('summary-test-joined')) get('summary-test-joined').textContent = String(testBagTask?.progress?.joined ?? 0);
-  if (get('summary-test-wins')) get('summary-test-wins').textContent = String(testActs.filter(a => a.stage === 'won').length);
+  if (get('board-selected-meta')) {
+    get('board-selected-meta').textContent = `${selectedTaskAccountGroups().length} 个`;
+  }
+  const total = key => loadedStats.reduce((sum, entry) => sum + entry.stats[key], 0);
+  const formatted = value => Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+  if (get('summary-windows')) get('summary-windows').textContent = String(loaded.length);
+  if (get('summary-participation')) {
+    get('summary-participation').textContent = formatted(total('lotteryParticipationCount') + total('redBagParticipationCount'));
+  }
+  if (get('summary-lottery-wins')) get('summary-lottery-wins').textContent = formatted(total('winningCount'));
+  if (get('summary-lottery-diamonds')) get('summary-lottery-diamonds').textContent = formatted(total('totalDiamonds'));
+  if (get('summary-lottery-spend')) get('summary-lottery-spend').textContent = formatted(total('spendDiamond'));
+  if (get('summary-redbag-diamonds')) get('summary-redbag-diamonds').textContent = formatted(total('redBagTotalDiamonds'));
+  if (get('summary-redbag-wins')) get('summary-redbag-wins').textContent = formatted(total('redBagWinningCount'));
+  if (get('summary-redbag-spend')) get('summary-redbag-spend').textContent = formatted(total('redBagSpendDiamond'));
+  if (get('summary-wallet')) {
+    get('summary-wallet').textContent = formatted(loaded.reduce((sum, entry) => {
+      const value = Number(entry.window.walletDiamonds);
+      return sum + (Number.isFinite(value) ? value : 0);
+    }, 0));
+  }
 }
 
 function syncActiveTemplateCard() {
@@ -2062,12 +2050,10 @@ get('auth-tab-register')?.addEventListener('click', () => {
 });
 
 for (const [btnId, targetView] of [
-  ['board-open-collect', 'live-room'],
   ['board-open-schedules', 'task-schedules'],
-  ['board-open-settings', 'diagnostics'],
 ]) {
   get(btnId)?.addEventListener('click', () => {
-    views.find(button => button.dataset.view === targetView)?.click();
+    openPanelView(targetView);
   });
 }
 

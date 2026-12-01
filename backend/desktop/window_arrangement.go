@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -20,6 +21,7 @@ type windowArrangement struct {
 	enabled, descending         bool
 	x, y, width, height         int
 	columns, spacingX, spacingY int
+	offsetX, offsetY            int
 }
 
 func readWindowArrangement(data json.RawMessage) windowArrangement {
@@ -72,7 +74,65 @@ func readWindowArrangement(data json.RawMessage) windowArrangement {
 		x: read("startX", 0, 0, 10000), y: read("startY", 0, 0, 10000),
 		width: read("width", 431, 100, 5000), height: read("height", 378, 100, 5000),
 		columns: read("col", 5, 1, 200), spacingX: read("spaceX", 5, 0, 1000), spacingY: read("spaceY", 5, 0, 1000),
+		offsetX: read("offsetX", 20, 0, 200), offsetY: read("offsetY", 20, 0, 200),
 	}
+}
+
+type windowArrangementInput struct {
+	Mode     string   `json:"mode"`
+	IDs      []int64  `json:"ids"`
+	StartX   *float64 `json:"startX"`
+	StartY   *float64 `json:"startY"`
+	Width    *float64 `json:"width"`
+	Height   *float64 `json:"height"`
+	Columns  *float64 `json:"col"`
+	SpacingX *float64 `json:"spaceX"`
+	SpacingY *float64 `json:"spaceY"`
+	OffsetX  *float64 `json:"offsetX"`
+	OffsetY  *float64 `json:"offsetY"`
+	OrderBy  string   `json:"orderBy"`
+}
+
+func arrangementNumber(value float64, fallback, minimum, maximum int) int {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return fallback
+	}
+	return int(min(float64(maximum), max(float64(minimum), math.Round(value))))
+}
+
+func optionalArrangementNumber(value *float64, fallback, minimum, maximum int) int {
+	if value == nil {
+		return fallback
+	}
+	return arrangementNumber(*value, fallback, minimum, maximum)
+}
+
+func (input windowArrangementInput) arrangement() windowArrangement {
+	return windowArrangement{
+		descending: strings.EqualFold(strings.TrimSpace(input.OrderBy), "desc"),
+		x:          optionalArrangementNumber(input.StartX, 0, 0, 10000),
+		y:          optionalArrangementNumber(input.StartY, 0, 0, 10000),
+		width:      optionalArrangementNumber(input.Width, 431, 100, 5000),
+		height:     optionalArrangementNumber(input.Height, 378, 100, 5000),
+		columns:    optionalArrangementNumber(input.Columns, 5, 1, 200),
+		spacingX:   optionalArrangementNumber(input.SpacingX, 5, 0, 1000),
+		spacingY:   optionalArrangementNumber(input.SpacingY, 5, 0, 1000),
+		offsetX:    optionalArrangementNumber(input.OffsetX, 20, 0, 200),
+		offsetY:    optionalArrangementNumber(input.OffsetY, 20, 0, 200),
+	}
+}
+
+func (workspace *Workspace) ArrangeAccountWindows(ctx context.Context, input windowArrangementInput) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台排列窗口"}
+	}
+	mode := strings.ToLower(strings.TrimSpace(input.Mode))
+	if mode != "box" && mode != "diagonal" {
+		return apiResponse{Code: 400, Message: "不支持的窗口排列方式"}
+	}
+	arranged := workspace.browsers.applyWindowArrangement(mode, input.arrangement(), input.IDs)
+	data, _ := json.Marshal(map[string]any{"mode": mode, "arranged": arranged})
+	return apiResponse{Code: 200, Data: data}
 }
 
 func (browsers *workspaceBrowsers) setWindowArrangement(arrangement windowArrangement, reset bool) {
@@ -125,22 +185,36 @@ func (browsers *workspaceBrowsers) scheduleWindowArrangementLocked() {
 }
 
 func (browsers *workspaceBrowsers) arrangeAccountWindows(revision uint64) {
+	browsers.arrangeWindows("box", browsers.windowArrangement, nil, revision, true, false)
+}
+
+func (browsers *workspaceBrowsers) applyWindowArrangement(mode string, arrangement windowArrangement, ids []int64) int {
+	return browsers.arrangeWindows(mode, arrangement, ids, 0, false, true)
+}
+
+func (browsers *workspaceBrowsers) arrangeWindows(mode string, arrangement windowArrangement, selectedIDs []int64, revision uint64, automatic, restrict bool) int {
 	browsers.arrangementMu.Lock()
 	defer browsers.arrangementMu.Unlock()
 	browsers.lifetime.RLock()
 	defer browsers.lifetime.RUnlock()
 	browsers.mu.Lock()
-	if browsers.stopped || browsers.arrangementRevision != revision {
+	if browsers.stopped || automatic && browsers.arrangementRevision != revision {
 		browsers.mu.Unlock()
-		return
+		return 0
 	}
 	type target struct {
 		id      int64
 		profile *browserProfile
 	}
-	arrangement := browsers.windowArrangement
+	selected := make(map[int64]struct{}, len(selectedIDs))
+	for _, id := range selectedIDs {
+		selected[id] = struct{}{}
+	}
 	var targets []target
 	for directory, id := range browsers.accountWindowIDs {
+		if !windowArrangementSelected(selected, id, restrict) {
+			continue
+		}
 		if profile := browsers.profiles[directory]; profile != nil {
 			targets = append(targets, target{id, profile})
 		}
@@ -154,29 +228,42 @@ func (browsers *workspaceBrowsers) arrangeAccountWindows(revision uint64) {
 	})
 	left, top := arrangement.x, arrangement.y
 	column, rowHeight := 0, 0
+	arranged := 0
 	for _, item := range targets {
 		item.profile.mu.Lock()
-		browsers.mu.Lock()
-		current := browsers.arrangementRevision == revision
-		browsers.mu.Unlock()
-		if !current {
-			item.profile.mu.Unlock()
-			return
+		if automatic {
+			browsers.mu.Lock()
+			current := browsers.arrangementRevision == revision
+			browsers.mu.Unlock()
+			if !current {
+				item.profile.mu.Unlock()
+				return arranged
+			}
+		}
+		if mode == "diagonal" {
+			left, top = diagonalWindowPosition(arrangement, arranged)
+		}
+		width, height := arrangement.width, arrangement.height
+		if mode == "diagonal" {
+			width, height = 800, 600
 		}
 		if browser := item.profile.browser; browser != nil && !browser.closed.Load() {
 			for _, page := range browser.context.Pages() {
 				if !page.IsClosed() {
-					size, err := setAccountWindowBounds(page, left, top, arrangement.width, arrangement.height)
+					size, err := setAccountWindowBounds(page, left, top, width, height)
 					if err != nil {
 						log.Printf("arrange account browser window: %v", err)
 					}
-					// Chromium can expand a window to its native minimum size.
-					left += size.width + arrangement.spacingX
-					rowHeight = max(rowHeight, size.height)
-					column++
-					if column == arrangement.columns {
-						left, top = arrangement.x, top+rowHeight+arrangement.spacingY
-						column, rowHeight = 0, 0
+					arranged++
+					if mode == "box" {
+						// Chromium can expand a window to its native minimum size.
+						left += size.width + arrangement.spacingX
+						rowHeight = max(rowHeight, size.height)
+						column++
+						if column == arrangement.columns {
+							left, top = arrangement.x, top+rowHeight+arrangement.spacingY
+							column, rowHeight = 0, 0
+						}
 					}
 					break
 				}
@@ -184,6 +271,19 @@ func (browsers *workspaceBrowsers) arrangeAccountWindows(revision uint64) {
 		}
 		item.profile.mu.Unlock()
 	}
+	return arranged
+}
+
+func windowArrangementSelected(selected map[int64]struct{}, id int64, restrict bool) bool {
+	if !restrict {
+		return true
+	}
+	_, ok := selected[id]
+	return ok
+}
+
+func diagonalWindowPosition(arrangement windowArrangement, index int) (int, int) {
+	return arrangement.x + index*arrangement.offsetX, arrangement.y + index*arrangement.offsetY
 }
 
 type accountWindowSize struct {

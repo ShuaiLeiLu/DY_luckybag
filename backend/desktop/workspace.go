@@ -34,6 +34,7 @@ type Workspace struct {
 	collection           *lotteryCollectionJob
 	collectionThreads    float64
 	collectionScope      string
+	onlineCount          *onlineCountUpdater
 	liveLottery          map[int64]*workspaceLiveLottery
 	liveLotteryPending   []*workspaceLiveLottery
 	liveLotteryRunning   int
@@ -47,10 +48,18 @@ type Workspace struct {
 
 func newWorkspace() *Workspace {
 	dialer := &net.Dialer{Timeout: 2 * time.Second}
-	return &Workspace{client: &http.Client{
+	workspace := &Workspace{client: &http.Client{
 		Transport:     &http.Transport{DialContext: dialer.DialContext, IdleConnTimeout: 30 * time.Second},
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+	workspace.onlineCount = newOnlineCountUpdater(workspace)
+	return workspace
+}
+
+func (workspace *Workspace) sessionToken() string {
+	workspace.mu.Lock()
+	defer workspace.mu.Unlock()
+	return workspace.token
 }
 
 func (workspace *Workspace) setPage(page *mygo.Page) {

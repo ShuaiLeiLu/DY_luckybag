@@ -5,7 +5,8 @@ package main
 // checked against it by architecture_test.go.
 var workspaceRoutes = map[string]string{
 	"health": "/health", "register": "/api/user/register", "login": "/api/user/login", "logout": "/api/user/logout",
-	"listTemplates": "/api/lottery/taskTemplateList", "saveTemplate": "/api/lottery/taskTemplateSave",
+	"changePassword": "/api/user/changePassword",
+	"listTemplates":  "/api/lottery/taskTemplateList", "saveTemplate": "/api/lottery/taskTemplateSave",
 	"duplicateTemplate": "/api/lottery/taskTemplateDuplicate", "deleteTemplate": "/api/lottery/taskTemplateDelete",
 	"previewBagPlan": "/api/templates/previewBagPlan", "inspectBagRound": "/api/templates/inspectBagRound",
 	"startTestBagTask": "/api/manager/startTask", "stopTestBagTask": "/api/manager/stopTask", "getTestBagTask": "/api/manager/testTaskStatus",
@@ -16,6 +17,7 @@ var workspaceRoutes = map[string]string{
 	"removeBrowserGroup": "/api/browser/removeGroup", "saveBrowserWindow": "/api/browser/saveAccount",
 	"bindWindowTaskTemplate": "/api/browser/bindTaskTemplate",
 	"removeBrowserWindow":    "/api/browser/removeAccount",
+	"clearExceptionTags":     "/api/browser/clearExceptionTags",
 	"matchAccountRoom":       "/api/manager/assignRoom",
 	"listTaskSchedules":      "/api/taskSchedules/list", "saveTaskSchedule": "/api/taskSchedules/save",
 	"setTaskScheduleEnabled": "/api/taskSchedules/setEnabled", "removeTaskSchedule": "/api/taskSchedules/remove",

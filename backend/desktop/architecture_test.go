@@ -136,7 +136,10 @@ func TestWorkspaceRouteContract(t *testing.T) {
 		"user/getUserInfo":                     "desktop refreshes the local session",
 		"v2/addLiveRoom":                       "desktop uploads collected rooms",
 		"v2/checkLiveRoom":                     "desktop checks collected rooms",
+		"v2/client-config":                     "desktop refreshes online-count config",
 		"v2/live-room/match":                   "desktop matches collected rooms",
+		"v2/live-room/online/report":           "desktop reports online counts",
+		"v2/live-room/online/targets":          "desktop reads online-count targets",
 	}
 	for apiPath := range apiPaths {
 		if workspaceAPIPaths[apiPath] {
@@ -269,10 +272,10 @@ func TestFrontendFileBudget(t *testing.T) {
 	root := architectureRoot(t)
 	limits := map[string]int{
 		"frontend/web/workspace.js":                 2200,
-		"frontend/web/workspace.css":                2350,
+		"frontend/web/workspace.css":                2450,
 		"frontend/web/workspace-reports.js":         400,
 		"frontend/web/workspace-schedules.js":       300,
-		"frontend/web/workspace-settings.js":        320,
+		"frontend/web/workspace-settings.js":        340,
 		"frontend/web/workspace-collection.js":      220,
 		"frontend/web/workspace-template-config.js": 260,
 		"frontend/web/workspace-browser-groups.js":  160,

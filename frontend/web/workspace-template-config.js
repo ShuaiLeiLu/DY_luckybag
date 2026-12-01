@@ -11,18 +11,25 @@ const templateRedBagTypes = {
   all: Object.keys(testRedBagLabels),
 };
 const templateRedChoices = new Map();
+const redBagTemplateDefaults = {
+  redBagRange: { value: 'diamond', label: '红包范围' },
+  redBagSubTypes: { value: [...templateRedBagTypes.diamond], label: '红包细分类型' },
+};
 const redTimeSwitch = 'redBagRemainTimeSeconds';
 const redTimeBounds = ['redBagRemainMinTimeSeconds', 'redBagRemainMaxTimeSeconds'];
 const lotteryTimeSwitch = 'smallRemainTimeSeconds';
 const lotteryTimeBounds = ['smallRemainMinTimeSeconds', 'smallRemainMaxTimeSeconds'];
 const redFilterDefaults = {
-  redBagSingleAverageFilter: { enabled: true, value: 5, max: null },
-  redBagTotalDiamonds: { enabled: true, value: 80, max: null },
-  redBagCopiesCount: { enabled: false, value: 1 },
-  redBagGrabFirst: { enabled: true, value: 90, label: '领取前复核面板剩余时间' },
-  [redTimeSwitch]: { enabled: true, value: 90 },
-  [redTimeBounds[0]]: { enabled: true, value: 40 },
-  [redTimeBounds[1]]: { enabled: true, value: 180 },
+  redBagSingleAverageFilter: { enabled: true, value: 5, max: null, label: '红包单份均值范围' },
+  redBagTotalDiamonds: { enabled: true, value: 80, max: null, label: '红包总钻石/价值范围' },
+  redBagCopiesCount: { enabled: false, value: 1, label: '红包包数不少于' },
+  redBagGrabFirst: { enabled: true, value: 90, label: '只抢首包' },
+  redBagLimitOnlineTotal: { enabled: false, value: 9999, label: '红包限制在线人数' },
+  redBagSpendDiamondLimit: { enabled: false, value: 30, label: '红包限制单号总消耗上限' },
+  cycleRedBagSpendDiamondLimit: { enabled: false, value: 5, label: '红包限制每轮消耗上限' },
+  [redTimeSwitch]: { enabled: true, value: 90, label: '红包剩余时间范围是否开启' },
+  [redTimeBounds[0]]: { enabled: true, value: 40, label: '红包选择直播间最短时间' },
+  [redTimeBounds[1]]: { enabled: true, value: 180, label: '红包选择直播间最长时间' },
 };
 const redFilterInputs = [
   ['template-red-average-enabled', 'redBagSingleAverageFilter', 'enabled'],
@@ -33,17 +40,23 @@ const redFilterInputs = [
   ['template-red-total-max', 'redBagTotalDiamonds', 'max'],
   ['template-red-copies-enabled', 'redBagCopiesCount', 'enabled'],
   ['template-red-copies-min', 'redBagCopiesCount', 'value'],
+  ['template-red-online-enabled', 'redBagLimitOnlineTotal', 'enabled'],
+  ['template-red-online-max', 'redBagLimitOnlineTotal', 'value'],
   ['template-red-time-enabled', redTimeSwitch, 'enabled'],
   ['template-red-time-min', redTimeBounds[0], 'value'],
   ['template-red-time-max', redTimeBounds[1], 'value'],
   ['template-red-panel-time-enabled', 'redBagGrabFirst', 'enabled'],
   ['template-red-panel-time-max', 'redBagGrabFirst', 'value'],
+  ['template-red-spend-total-enabled', 'redBagSpendDiamondLimit', 'enabled'],
+  ['template-red-spend-total', 'redBagSpendDiamondLimit', 'value'],
+  ['template-red-spend-cycle-enabled', 'cycleRedBagSpendDiamondLimit', 'enabled'],
+  ['template-red-spend-cycle', 'cycleRedBagSpendDiamondLimit', 'value'],
 ];
 const roundBudgetDefaults = {
   cycleSingleAccountDuration: { enabled: true, free: 30, paid: 30, label: '本轮运行时长' },
   cycleParticipationCount: { enabled: true, free: 25, paid: 25, label: '本轮参与次数' },
   cycleSingleAccountDurationRest: { enabled: true, value: 1, label: '本轮运行后休息' },
-  cycleParticipationCountRest: { enabled: true, value: 1, label: '本轮参与达到次数后休息' },
+  cycleParticipationCountRest: { enabled: true, value: 1, label: '本轮参与后休息' },
 };
 const lotteryBudgetDefaults = {
   [lotteryTimeSwitch]: { enabled: true, value: 90, label: '福袋剩余时间范围是否开启' },
@@ -52,26 +65,33 @@ const lotteryBudgetDefaults = {
   smallLimitOnlineTotal: { enabled: false, value: 9999, label: '福袋限制在线人数' },
   smallMiniMumPackageSize: { enabled: false, value: 2, label: '过滤包数' },
   hitRate: { enabled: true, value: 0.1, label: '初筛概率' },
-  secondInspect: { enabled: true, free: 0.05, paid: 0.05, label: '二次概率筛选' },
+  secondInspect: { enabled: true, free: 0.05, paid: 0.05, label: '二次检查' },
   spendDiamondLimit: { enabled: true, value: 30, label: '福袋限制单号总消耗上限' },
   cycleLargeSpendDiamondLimit: { enabled: true, value: 5, label: '福袋限制每轮消耗上限' },
 };
 const beforeJoinDefaults = {
   beforeJoinWait: { enabled: false, label: '参与前等待' },
-  beforeJoinWaitMinSeconds: { value: 5, label: '最短等待秒数' },
-  beforeJoinWaitMaxSeconds: { value: 10, label: '最长等待秒数' },
+  beforeJoinWaitMinSeconds: { value: 5, label: '参与前最短等待' },
+  beforeJoinWaitMaxSeconds: { value: 10, label: '参与前最长等待' },
 };
 const preciseJoinDefaults = {
-  preciseSecondJoin: { enabled: true, value: 12, label: '卡秒参与' },
-  preciseMinSecondJoin: { enabled: true, value: 8, label: '最短剩余秒数' },
-  preciseMaxSecondJoin: { enabled: true, value: 12, label: '最长剩余秒数' },
+  preciseSecondJoin: { enabled: true, value: 12, label: '福袋随机卡秒抢' },
+  preciseMinSecondJoin: { enabled: true, value: 8, label: '福袋卡秒抢最短时间' },
+  preciseMaxSecondJoin: { enabled: true, value: 12, label: '福袋卡秒抢最长时间' },
 };
 const afterDrawDefaults = {
   afterDrawWaitDuration: { enabled: true, value: 10, label: '开奖后等待' },
-  afterDrawWaitMinDuration: { enabled: true, value: 10, label: '开奖后最短等待' },
-  afterDrawWaitMaxDuration: { enabled: true, value: 20, label: '开奖后最长等待' },
+  afterDrawWaitMinDuration: { enabled: true, value: 10, label: '开奖后等待最短时长' },
+  afterDrawWaitMaxDuration: { enabled: true, value: 20, label: '开奖后等待最长时长' },
 };
 const afterDrawLegacyBounds = { afterDrawWaitMinDuration: 5, afterDrawWaitMaxDuration: 10 };
+const matchDefaults = {
+  joinCountMode: { value: 'fixed', label: '同直播间进房人数' },
+  maxAccountsPerRoom: { value: 1, label: '同直播间最多账号数' },
+  allowAdjustment: { enabled: false, label: '无完全匹配时允许调剂' },
+  priorityOneThousand: { enabled: true, label: '优先1000钻包' },
+  selectLiveRoom: { enabled: true, value: 1, label: '直播间筛选' },
+};
 const activityTimingInputs = [
   ['template-before-join-enabled', 'beforeJoinWait', 'enabled'],
   ['template-before-join-min', 'beforeJoinWaitMinSeconds', 'value'],
@@ -83,6 +103,14 @@ const activityTimingInputs = [
   ['template-after-draw-min', 'afterDrawWaitMinDuration', 'value'],
   ['template-after-draw-max', 'afterDrawWaitMaxDuration', 'value'],
 ];
+const redActivityTimingInputs = [
+  ['template-red-before-join-enabled', 'beforeJoinWait', 'enabled'],
+  ['template-red-before-join-min', 'beforeJoinWaitMinSeconds', 'value'],
+  ['template-red-before-join-max', 'beforeJoinWaitMaxSeconds', 'value'],
+  ['template-red-after-draw-enabled', 'afterDrawWaitDuration', 'enabled'],
+  ['template-red-after-draw-min', 'afterDrawWaitMinDuration', 'value'],
+  ['template-red-after-draw-max', 'afterDrawWaitMaxDuration', 'value'],
+];
 const timingFieldSwitches = {
   beforeJoinWaitMinSeconds: 'beforeJoinWait',
   beforeJoinWaitMaxSeconds: 'beforeJoinWait',
@@ -92,9 +120,13 @@ const timingFieldSwitches = {
   afterDrawWaitMaxDuration: 'afterDrawWaitDuration',
 };
 const lotteryTemplateDefaults = {
+  lotteryRange: { value: 'all', label: '福袋范围' },
+  minAverageDiamond: { value: 0, label: '自定义-最小平均钻石' },
+  maxAverageDiamond: { value: 1000, label: '自定义-最大平均钻石' },
   lotteryBagScope: { value: 'all', label: '福袋类型' },
   bagMixStrategy: { value: 'freeFirst', label: '交替方式' },
   bagMixPattern: { value: 'FFFP', label: '自定义节奏' },
+  ...matchDefaults,
   ...roundBudgetDefaults,
   ...lotteryBudgetDefaults,
   ...beforeJoinDefaults,
@@ -132,22 +164,18 @@ const roundFilterInputs = [
   ['template-participation-rest-enabled', 'cycleParticipationCountRest', 'enabled'],
   ['template-participation-rest', 'cycleParticipationCountRest', 'value'],
 ];
-const lotteryChoiceInputs = [
-  ['template-lottery-scope', 'lotteryBagScope'],
-  ['template-lottery-strategy', 'bagMixStrategy'],
-  ['template-lottery-pattern', 'bagMixPattern'],
-];
 const outcomeFilterDefaults = {
   singleAccountDuration: { enabled: true, value: 999, label: '账号总运行时长' },
   participationCount: { enabled: true, value: 999, label: '账号总参与次数' },
   winStop: { enabled: false, value: 999, label: '账号总中奖' },
   cycleWinStop: { enabled: false, value: 1, label: '本轮中奖次数' },
   cycleNoWinCount: { enabled: false, value: 1, label: '本轮连续参与不中奖' },
-  cycleWinStopRest: { enabled: true, value: 1, label: '达到中奖次数后休息' },
-  cycleNoWinCountRest: { enabled: true, value: 1, label: '达到未中奖次数后休息' },
+  cycleWinStopRest: { enabled: true, value: 1, label: '本轮中奖后休息' },
+  cycleNoWinCountRest: { enabled: true, value: 1, label: '本轮连续不中奖后休息' },
   cycleCount: { enabled: true, value: 999, label: '循环执行' },
   cycleRestType: { enabled: true, value: 2, label: '本轮休息类型' },
-  cycleRestTaskTemplateId: { enabled: true, value: '', label: '休息任务模板' },
+  cycleRestTaskTemplateId: { enabled: true, value: '', label: '休息期间执行模板' },
+  ...matchDefaults,
 };
 const outcomeFilterInputs = [
   ['template-account-time-enabled', 'singleAccountDuration', 'enabled'],
@@ -160,9 +188,7 @@ const outcomeFilterInputs = [
   ['template-win-limit', 'cycleWinStop', 'value'],
   ['template-no-win-limit-enabled', 'cycleNoWinCount', 'enabled'],
   ['template-no-win-limit', 'cycleNoWinCount', 'value'],
-  ['template-win-rest-enabled', 'cycleWinStopRest', 'enabled'],
   ['template-win-rest', 'cycleWinStopRest', 'value'],
-  ['template-no-win-rest-enabled', 'cycleNoWinCountRest', 'enabled'],
   ['template-no-win-rest', 'cycleNoWinCountRest', 'value'],
   ['template-cycle-count-enabled', 'cycleCount', 'enabled'],
   ['template-cycle-count', 'cycleCount', 'value'],
@@ -170,6 +196,7 @@ const outcomeFilterInputs = [
 const templateFilterDefaults = {
   ...redFilterDefaults, ...lotteryBudgetDefaults, ...roundBudgetDefaults, ...outcomeFilterDefaults,
   ...beforeJoinDefaults, ...preciseJoinDefaults, ...afterDrawDefaults,
+  ...redBagTemplateDefaults, ...lotteryTemplateDefaults,
 };
 
 function addMissingTemplateFields(config, defaults) {

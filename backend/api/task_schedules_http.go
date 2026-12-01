@@ -61,7 +61,7 @@ func readScheduleBrowserGroupIDs(values map[string]any) ([]int64, error) {
 }
 
 func readTaskScheduleFields(values map[string]any, browserGroupIDs []int64) (taskSchedule, error) {
-	plan := taskSchedule{BrowserGroupIDs: browserGroupIDs, GroupIDs: []string{}, Execution: "test"}
+	plan := taskSchedule{BrowserGroupIDs: browserGroupIDs, GroupIDs: []string{}, Execution: liveScheduleExecution}
 	if raw := values["execution"]; raw != nil {
 		execution, ok := raw.(string)
 		if !ok || (execution != liveScheduleExecution && execution != "test") {

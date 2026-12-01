@@ -90,7 +90,7 @@ func writeLiveLotteryStartError(w http.ResponseWriter, r *http.Request, err erro
 	}
 }
 
-func (s *server) createLiveLotteryRun(ctx context.Context, owner localUser, sessionHash []byte, templateID int64, windows []int64, kind string, continuous, windowTemplates bool) ([]liveLotteryTask, error) {
+func (s *server) createLiveLotteryRun(ctx context.Context, owner localUser, sessionHash []byte, accounts []liveTaskAccount, kind string, continuous, windowTemplates bool) ([]liveLotteryTask, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func (s *server) createLiveLotteryRun(ctx context.Context, owner localUser, sess
 		return nil, &liveLotteryStartError{409, "已有直播活动任务，请先处理当前任务"}
 	}
 	now := time.Now().UTC()
-	targets, err := readLiveRunTargets(ctx, tx, owner, templateID, windows, kind, continuous, windowTemplates)
+	targets, err := readLiveRunTargets(ctx, tx, owner, accounts, kind, continuous, windowTemplates)
 	if err != nil {
 		return nil, err
 	}
@@ -127,10 +127,14 @@ func (s *server) createLiveLotteryRun(ctx context.Context, owner localUser, sess
 	return tasks, tx.Commit(ctx)
 }
 
-func readLiveRunTargets(ctx context.Context, tx pgx.Tx, owner localUser, templateID int64, windows []int64, kind string, continuous, windowTemplates bool) ([]liveLotteryTarget, error) {
-	if windowTemplates {
-		return readLiveWindowTemplates(ctx, tx, owner, windows)
+func readLiveRunTargets(ctx context.Context, tx pgx.Tx, owner localUser, accounts []liveTaskAccount, kind string, continuous, windowTemplates bool) ([]liveLotteryTarget, error) {
+	if len(accounts) == 0 {
+		return nil, &liveLotteryStartError{400, "请选择有效的账号窗口和任务模板"}
 	}
+	if windowTemplates {
+		return readLiveWindowTemplates(ctx, tx, owner, accounts)
+	}
+	templateID := accounts[0].TemplateID
 	template, err := scanTemplate(tx.QueryRow(ctx, "select "+templateColumns+" from task_templates where id=$1 and username=$2", templateID, owner.UserName), false)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, &liveLotteryStartError{404, "任务模板不存在"}
@@ -141,18 +145,31 @@ func readLiveRunTargets(ctx context.Context, tx pgx.Tx, owner localUser, templat
 	if err := validateLiveBrowserTemplate(template, kind, continuous); err != nil {
 		return nil, err
 	}
-	return liveTargetsForTemplate(template, windows, kind), nil
+	return liveTargetsForTemplate(template, liveTaskAccountWindows(accounts), kind), nil
 }
 
 func (s *server) liveCollectionScope(w http.ResponseWriter, r *http.Request) {
 	input := body(r)
-	windows, windowsOK := readBrowserWindowIDs(input["windowIds"])
-	templateID, templateOK := readID(input["templateId"])
 	kind, _ := input["taskType"].(string)
-	if !windowsOK || kind != "bound" && (!templateOK || kind != "lottery" && kind != "redBag") {
+	accounts, accountsOK := readLiveTaskAccounts(input["accounts"])
+	if !accountsOK {
+		windows, windowsOK := readBrowserWindowIDs(input["windowIds"])
+		templateID, templateOK := readID(input["templateId"])
+		if !windowsOK || kind != "bound" && (!templateOK || kind != "lottery" && kind != "redBag") {
+			write(w, response{Code: 400, Message: "请选择有效的账号窗口和任务模板"})
+			return
+		}
+		if kind == "bound" {
+			accounts = liveTaskAccountsForTemplate(windows, 0)
+		} else {
+			accounts = liveTaskAccountsForTemplate(windows, templateID)
+		}
+	}
+	if kind != "bound" && kind != "lottery" && kind != "redBag" {
 		write(w, response{Code: 400, Message: "请选择有效的账号窗口和任务模板"})
 		return
 	}
+	windows := liveTaskAccountWindows(accounts)
 	ctx, owner := r.Context(), currentUser(r)
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -171,7 +188,7 @@ func (s *server) liveCollectionScope(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	targets, err := readLiveRunTargets(ctx, tx, owner, templateID, windows, kind, true, kind == "bound")
+	targets, err := readLiveRunTargets(ctx, tx, owner, accounts, kind, true, kind == "bound")
 	if err != nil {
 		writeLiveLotteryStartError(w, r, err)
 		return
@@ -218,10 +235,11 @@ type liveLotteryTarget struct {
 	kind     string
 }
 
-func readLiveWindowTemplates(ctx context.Context, tx pgx.Tx, owner localUser, windows []int64) ([]liveLotteryTarget, error) {
-	targets := make([]liveLotteryTarget, 0, len(windows))
+func readLiveWindowTemplates(ctx context.Context, tx pgx.Tx, owner localUser, accounts []liveTaskAccount) ([]liveLotteryTarget, error) {
+	targets := make([]liveLotteryTarget, 0, len(accounts))
 	templates := make(map[int64]liveLotteryTarget)
-	for _, windowID := range windows {
+	for _, account := range accounts {
+		windowID := account.WindowID
 		var binding *int64
 		err := tx.QueryRow(ctx, `select task_template_id from browser_windows where user_id=$1 and id=$2 for key share`,
 			owner.UserID, windowID).Scan(&binding)
@@ -231,8 +249,8 @@ func readLiveWindowTemplates(ctx context.Context, tx pgx.Tx, owner localUser, wi
 		if err != nil {
 			return nil, err
 		}
-		var key int64
-		if binding != nil {
+		key := account.TemplateID
+		if key == 0 && binding != nil {
 			key = *binding
 		}
 		target, known := templates[key]
@@ -349,9 +367,21 @@ func insertLiveLotteryTargets(ctx context.Context, tx pgx.Tx, owner localUser, t
 func (s *server) startLiveLotteryBatch(w http.ResponseWriter, r *http.Request) {
 	input := body(r)
 	windowTemplates := input["windowTemplates"] == true
-	templateID, templateOK := readID(input["templateId"])
-	windows, validWindows := readBrowserWindowIDs(input["windowIds"])
-	if !validWindows || (!windowTemplates && (!templateOK || len(windows) < 2)) {
+	accounts, accountsOK := readLiveTaskAccounts(input["accounts"])
+	if !accountsOK {
+		windows, validWindows := readBrowserWindowIDs(input["windowIds"])
+		templateID, templateOK := readID(input["templateId"])
+		if !validWindows || (!windowTemplates && !templateOK) {
+			write(w, response{Code: 400, Message: "请选择有效的账号窗口和任务模板，窗口编号不能重复"})
+			return
+		}
+		if windowTemplates {
+			accounts = liveTaskAccountsForTemplate(windows, 0)
+		} else {
+			accounts = liveTaskAccountsForTemplate(windows, templateID)
+		}
+	}
+	if len(accounts) == 0 || (!windowTemplates && (accounts[0].TemplateID <= 0 || len(accounts) < 2)) {
 		write(w, response{Code: 400, Message: "请选择有效的账号窗口和任务模板，窗口编号不能重复"})
 		return
 	}
@@ -362,7 +392,7 @@ func (s *server) startLiveLotteryBatch(w http.ResponseWriter, r *http.Request) {
 		write(w, response{Code: 400, Message: "直播任务类型无效"})
 		return
 	}
-	tasks, err := s.createLiveLotteryRun(r.Context(), currentUser(r), tokenDigest(bearer(r)), templateID, windows, kind, true, windowTemplates)
+	tasks, err := s.createLiveLotteryRun(r.Context(), currentUser(r), tokenDigest(bearer(r)), accounts, kind, true, windowTemplates)
 	if err != nil {
 		writeLiveLotteryStartError(w, r, err)
 		return
@@ -384,6 +414,28 @@ func readLiveLotteryRun(ctx context.Context, db liveLotteryQueryer, owner, id in
 	if err != nil {
 		return run, err
 	}
+	return readLiveLotteryRunTasks(ctx, db, owner, run, rows)
+}
+
+func readLiveLotteryActiveRun(ctx context.Context, db liveLotteryQueryer, owner int64) (liveLotteryRun, error) {
+	run := liveLotteryRun{Tasks: []liveLotteryTask{}}
+	rows, err := db.Query(ctx, `select `+liveLotteryColumns+`,
+		coalesce((select w.name from browser_windows w where w.user_id=$1 and w.id=live_lottery_tasks.window_id),'')
+		from live_lottery_tasks where user_id=$1
+		and status in ('waiting','prepared','joined')
+		order by id`, owner)
+	if err != nil {
+		return run, err
+	}
+	run, err = readLiveLotteryRunTasks(ctx, db, owner, run, rows)
+	if err != nil {
+		return run, err
+	}
+	run.BatchID = sharedLiveLotteryBatchID(run.Tasks)
+	return run, nil
+}
+
+func readLiveLotteryRunTasks(ctx context.Context, db liveLotteryQueryer, owner int64, run liveLotteryRun, rows pgx.Rows) (liveLotteryRun, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var name string
@@ -394,33 +446,141 @@ func readLiveLotteryRun(ctx context.Context, db liveLotteryQueryer, owner, id in
 		task.WindowName = name
 		run.Tasks = append(run.Tasks, task)
 	}
-	return run, rows.Err()
+	if err := rows.Err(); err != nil {
+		return run, err
+	}
+	rows.Close()
+	stats, err := readLiveLotteryTaskStats(ctx, db, owner, run.Tasks)
+	if err != nil {
+		return run, err
+	}
+	for index := range run.Tasks {
+		if value, ok := stats[run.Tasks[index].ID]; ok {
+			run.Tasks[index].LotteryParticipationCount = value.lotteryParticipationCount
+			run.Tasks[index].WinningCount = value.winningCount
+			run.Tasks[index].TotalDiamonds = value.totalDiamonds
+			run.Tasks[index].SpendDiamond = value.spendDiamond
+			run.Tasks[index].RedBagParticipationCount = value.redBagParticipationCount
+			run.Tasks[index].RedBagWinningCount = value.redBagWinningCount
+			run.Tasks[index].RedBagTotalDiamonds = value.redBagTotalDiamonds
+			run.Tasks[index].RedBagSpendDiamond = value.redBagSpendDiamond
+		}
+	}
+	return run, nil
+}
+
+func sharedLiveLotteryBatchID(tasks []liveLotteryTask) *int64 {
+	if len(tasks) == 0 || tasks[0].BatchID == nil {
+		return nil
+	}
+	batchID := *tasks[0].BatchID
+	for _, task := range tasks[1:] {
+		if task.BatchID == nil || *task.BatchID != batchID {
+			return nil
+		}
+	}
+	return &batchID
+}
+
+type liveLotteryTaskStats struct {
+	lotteryParticipationCount int64
+	winningCount              int64
+	totalDiamonds             int64
+	spendDiamond              int64
+	redBagParticipationCount  int64
+	redBagWinningCount        int64
+	redBagTotalDiamonds       int64
+	redBagSpendDiamond        int64
+}
+
+func readLiveLotteryTaskStats(ctx context.Context, db liveLotteryQueryer, owner int64, tasks []liveLotteryTask) (map[int64]liveLotteryTaskStats, error) {
+	stats := make(map[int64]liveLotteryTaskStats, len(tasks))
+	if len(tasks) == 0 {
+		return stats, nil
+	}
+	ids := make([]int64, 0, len(tasks))
+	for _, task := range tasks {
+		ids = append(ids, task.ID)
+	}
+	rows, err := db.Query(ctx, `select task_id,
+		count(*) filter (where task_type='lottery' and joined_at is not null),
+		count(*) filter (where task_type='lottery' and status='won'),
+		coalesce(sum(prize_quantity) filter (where task_type='lottery' and status='won' and prize_kind='diamond'),0),
+		coalesce(sum(confirmed_diamond_cost) filter (where task_type='lottery'),0),
+		count(*) filter (where task_type='redBag' and joined_at is not null),
+		count(*) filter (where task_type='redBag' and status='won'),
+		coalesce(sum(case prize_kind
+			when 'diamond' then prize_quantity
+			when 'gift' then prize_quantity*gift_unit_diamond
+		end) filter (where task_type='redBag' and status='won'),0),
+		coalesce(sum(confirmed_diamond_cost) filter (where task_type='redBag'),0)
+		from live_lottery_attempts where user_id=$1 and task_id=any($2)
+		group by task_id`, owner, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var value liveLotteryTaskStats
+		if err := rows.Scan(&id, &value.lotteryParticipationCount, &value.winningCount, &value.totalDiamonds, &value.spendDiamond,
+			&value.redBagParticipationCount, &value.redBagWinningCount, &value.redBagTotalDiamonds, &value.redBagSpendDiamond); err != nil {
+			return nil, err
+		}
+		stats[id] = value
+	}
+	return stats, rows.Err()
 }
 
 func (s *server) liveLotteryRunStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	owner := currentUser(r).UserID
-	var id int64
-	var batchID *int64
 	input := body(r)
-	var row pgx.Row
 	if input["scheduleId"] != nil {
 		scheduleID, valid := readID(input["scheduleId"])
 		if !valid {
 			write(w, response{Code: 400, Message: "无效的计划编号"})
 			return
 		}
-		row = s.db.QueryRow(ctx, `select l.id,l.batch_id from live_lottery_tasks l
+		var id int64
+		var batchID *int64
+		err := s.db.QueryRow(ctx, `select l.id,l.batch_id from live_lottery_tasks l
 			where l.user_id=$1 and l.schedule_run_id=(
 				select r.id from local_task_schedule_runs r join local_task_schedules s on s.id=r.schedule_id
 				where s.user_id=$1 and s.id=$2 and r.run_day=$3::date and not r.superseded
 				order by r.id desc limit 1
-			) order by l.id desc limit 1`, owner, scheduleID, taskScheduleDay(time.Now()))
-	} else {
-		row = s.db.QueryRow(ctx, `select id,batch_id from live_lottery_tasks where user_id=$1
-			order by (status in ('waiting','prepared','joined')) desc,id desc limit 1`, owner)
+			) order by l.id desc limit 1`, owner, scheduleID, taskScheduleDay(time.Now())).Scan(&id, &batchID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			write(w, response{Code: 200})
+			return
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		run, err := readLiveLotteryRun(ctx, s.db, owner, id, batchID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		write(w, response{Code: 200, Data: run})
+		return
 	}
-	err := row.Scan(&id, &batchID)
+
+	run, err := readLiveLotteryActiveRun(ctx, s.db, owner)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if len(run.Tasks) != 0 {
+		write(w, response{Code: 200, Data: run})
+		return
+	}
+
+	var id int64
+	var batchID *int64
+	err = s.db.QueryRow(ctx, `select id,batch_id from live_lottery_tasks where user_id=$1
+		order by id desc limit 1`, owner).Scan(&id, &batchID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		write(w, response{Code: 200})
 		return
@@ -429,7 +589,7 @@ func (s *server) liveLotteryRunStatus(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	run, err := readLiveLotteryRun(ctx, s.db, owner, id, batchID)
+	run, err = readLiveLotteryRun(ctx, s.db, owner, id, batchID)
 	if err != nil {
 		serverError(w, err)
 		return

@@ -71,8 +71,8 @@ func (workspace *Workspace) OpenAccountBrowser(ctx context.Context, windowID int
 	if result.Code != 200 {
 		return result
 	}
-	return browserOpenResponse(workspace.browsers.open(directory, false, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
-		return openBrowserPage(page, liveHome)
+	return accountBrowserOpenResponse(workspace.browsers.open(directory, false, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
+		return openAccountBrowserPage(page, liveHome)
 	}))
 }
 
@@ -292,7 +292,26 @@ func browserOpenResponse(err error) apiResponse {
 		return apiResponse{Code: 503, Message: "Playwright Chromium 未就绪，请运行离线包中的 start-offline.ps1 安装运行时"}
 	case errors.Is(err, errPlaywrightPage):
 		return apiResponse{Code: 502, Message: "Playwright 已打开浏览器，但直播页面暂未加载"}
+	case errors.Is(err, errBrowserFocus):
+		return apiResponse{Code: 502, Message: "浏览器页面已打开，但置前台失败"}
 	default:
 		return apiResponse{Code: 500, Message: "无法打开 Playwright Chromium 窗口"}
 	}
+}
+
+func accountBrowserOpenResponse(err error) apiResponse {
+	var focusFailure *browserFocusError
+	if errors.As(err, &focusFailure) {
+		data, _ := json.Marshal(map[string]any{
+			"success":    true,
+			"focused":    false,
+			"focusError": focusFailure.Error(),
+		})
+		return apiResponse{Code: 200, Data: data}
+	}
+	response := browserOpenResponse(err)
+	if response.Code == 200 {
+		response.Data = json.RawMessage(`{"success":true,"focused":true}`)
+	}
+	return response
 }

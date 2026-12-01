@@ -102,7 +102,8 @@ create index if not exists local_task_schedules_user on local_task_schedules(use
 alter table local_task_schedules add column if not exists template_ref text not null default '';
 alter table local_task_schedules add column if not exists legacy_id text;
 alter table local_task_schedules add column if not exists browser_group_ids bigint[] not null default '{}';
-alter table local_task_schedules add column if not exists execution text not null default 'test' check (execution in ('test','live'));
+alter table local_task_schedules add column if not exists execution text not null default 'live' check (execution in ('test','live'));
+alter table local_task_schedules alter column execution set default 'live';
 create unique index if not exists local_task_schedules_legacy on local_task_schedules(user_id,legacy_id) where legacy_id is not null;
 create table if not exists local_task_schedule_runs (
     id bigint generated always as identity primary key,
@@ -169,6 +170,7 @@ create table if not exists browser_windows (
     foreign key(user_id,group_id) references browser_groups(user_id,id)
 );
 alter table browser_windows add column if not exists task_template_id bigint references task_templates(id) on delete set null;
+alter table browser_windows add column if not exists wallet_diamonds numeric(20,2) not null default 0;
 create table if not exists live_lottery_tasks (
     id bigint generated always as identity primary key,
     user_id bigint not null references users(id) on delete cascade,
@@ -235,6 +237,12 @@ create index if not exists live_lottery_attempts_task on live_lottery_attempts(t
 alter table live_lottery_attempts add column if not exists preparation_hash bytea;
 alter table live_lottery_attempts add column if not exists joined_receipt_hash bytea;
 alter table live_lottery_attempts add column if not exists settled_receipt_hash bytea;
+alter table live_lottery_attempts add column if not exists joined_platform_receipt_hash bytea;
+alter table live_lottery_attempts add column if not exists settled_platform_receipt_hash bytea;
+alter table live_lottery_attempts add column if not exists joined_receipt_source text not null default ''
+	check (joined_receipt_source in ('','dom','platform'));
+alter table live_lottery_attempts add column if not exists settled_receipt_source text not null default ''
+	check (settled_receipt_source in ('','dom','platform'));
 insert into live_lottery_attempts(task_id,user_id,window_id,task_type,activity_id,web_rid,room_id,end_time,status,joined_at,updated_at)
 	select id,user_id,window_id,coalesce(active_activity_kind,task_type),activity_id,web_rid,room_id,end_time,status,joined_at,updated_at
 	from live_lottery_tasks where activity_id is not null and web_rid is not null

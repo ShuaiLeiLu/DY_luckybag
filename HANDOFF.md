@@ -3,8 +3,9 @@
 ## 当前版本
 
 - 项目：`C:\workspace\dy\qihang-replica`。桌面用 MyGo 0.10.0 + WebView2；后端为 Go 和 PostgreSQL，由 Docker Compose 启动。不要改 Magpie，不要接原厂的授权、业务或更新服务。
-- 运行中的 0.1.276 Go API 监听 `127.0.0.1:8788`。Go 和 PostgreSQL 容器均健康，数据库沿用原容器和 `qihang-replica_qihang-postgres` 卷。升级核对见 E187。
-- `build/offline-windows-amd64-0.1.266/QihangLocal.exe` 已构建，七项 SHA-256 校验通过。2026-11-28 用户打开日常工作台后，确认 0.1.266 进程已经运行并显示窗口，详见 E176。
+- 运行中的 0.1.291 Go API（镜像 `qihang-replica-api:0.1.291`）监听 `127.0.0.1:8788`，`/health` 返回 `{"code":200,"data":{"database":"postgresql","ok":true,"service":"qihang-local-go"}}`。Go 和 PostgreSQL 容器均健康，数据库沿用原容器和 `qihang-replica_qihang-postgres` 卷。升级后计数见 E283。
+- `build/offline-windows-amd64-0.1.291-verified/` 为当前交付目录：`QihangLocal.exe`、`qihang-local-setup-0.1.291-amd64.exe`、`docker-images.tar`、`playwright-runtime.zip`、`compose.json`、`部署说明.md`、`start-offline.ps1`、`SHA256SUMS.txt` 八件，七项 SHA-256 逐项核对通过，见 E283。
+- 最终启动步骤、已验收范围和剩余真实环境阻塞见 `docs/final-acceptance-checklist.md`。
 - 0.1.267 桌面端将手动分房接到既有的原版面板开启流程。0.1.266 日常实测已取得在线采集、入库和严格分房回包，现场卡在面板开启，详见 E178。
 - 0.1.268 补齐手动分房的活动身份反馈，并修复单窗采集在批次间保留直播详情页的问题。独立 Playwright 七项回归见 E179。
 - 0.1.269 在已有分组采集来源全部不可用时，准备新定时计划的分组来源。按实际时钟执行和旧来源退出后的接替证据见 E180。
@@ -19,6 +20,55 @@
 - 0.1.278 分开红包图标的可见等待和实际点击时限，修复遮挡时过早退出或丢失原版换房原因，见 E189。
 - 0.1.279 修复旧采集收尾期间后派发的定时计划覆盖前一计划的采集来源，见 E190。
 - 0.1.280 在暂停直播时释放已被页面替换的视频节点，见 E191。
+- 0.1.280 复核初筛概率的原版读写口径，本机十组逐项一致，见 E192。
+- 0.1.280 回放原版内置模板基础默认与三套预设的 57 字段，本机逐项一致，见 E193。
+- 0.1.280 核对原版分房请求字段与本机请求构造逐项一致，见 E194。
+- 0.1.280 用原包解码字符串池核对四类任务事件的字段名与顺序，本机逐项一致，见 E195。
+- 0.1.280 复跑原版分房请求生成器的 166 组断网请求，本机 166 组逐项一致，见 E196。
+- 0.1.280 用原包渲染资源核对原版页面入口与本机工作台标签逐项对照，见 E197。
+- 0.1.280 用原包字符串池核对异常处理、打标签与飞书通知设置键，本机补齐 notifyOnMuted 与 notifyOnMissingLottery，见 E198。
+- 0.1.280 随 E198 重建镜像、桌面程序与安装包，包内清单与七项校验见 E199。
+- 0.1.280 用原包字符串池核对统计组八项与背包探测组十三项键，本机逐项一致，见 E200。
+- 0.1.280 真实场次只读观察取得 20 个房间列表与入房回包，本轮无福袋与红包活动条目，见 E201。
+- 0.1.280 核对原版窗口排列八项入参与结束统计七项驼峰列名，本机对应实现逐项登记，见 E202。
+- 0.1.280 输出红包子类型与面板字段的分池命中矩阵，见 E203。
+- 0.1.280 统一三类解码池与渲染池的序号口径，并补录六个红包子类型的 main 连续段，见 E204。
+- 0.1.280 输出钱包与礼物背包键的四池命中矩阵，见 E205。
+- 0.1.280 输出模板类键的四池命中矩阵与本机键位置，见 E206。
+- 0.1.280 输出活动侧与计划侧键的四池命中矩阵，见 E207。
+- 0.1.280 输出分房条件、初筛概率、排序与调剂键的四池命中矩阵，见 E208。
+- 0.1.280 输出异常处置、通知与排列键的四池命中矩阵及本机库存值，见 E209。
+- 0.1.280 复跑真实场次只读观察，首页 20 间四类活动字段仍全为零或缺席，见 E210。
+- 0.1.280 输出开奖记录、统计指标与任务状态键的四池命中矩阵，见 E211。
+- 0.1.280 输出任务、设置与通知键的四池命中矩阵及设置分区段，见 E212。
+- 0.1.280 输出账号与采集侧键的四池命中矩阵，并补录 E210 的入房完整观察，见 E213。
+- 0.1.280 复核入房回包的 room 结构四项活动字段缺项，见 E214。
+- 0.1.280 用本机 HTTP 回环验证模板负载、诊断、通知与统计的键读写，见 E215。
+- 0.1.280 生成范围与证据索引，逐项统计完成、部分与原版参考，见 E216。
+- 0.1.280 补录账号分区四个入口的渲染池序号，见 E217。
+- 0.1.280 输出最终验收清单：交付包七项哈希一致、健康检查正常、需求状态与待补条件，见 E218。
+- 0.1.280 按原厂教程要点核对模板名、CK 导入与窗口排列段的原版条目，见 E219。
+- 0.1.280 依原包 worker 池核对采集链路的执行顺序、请求参数与两类面板字段段，本机逐项一致，见 E224。
+- 0.1.280 输出采集侧、统计归档与分房条件键的四池命中矩阵及本机键位置，见 E225。
+- 0.1.281 源码按原版四项入口收拢本机导航，新增我的背包页并把日报、本地数据收进设置，见 E226。
+- 0.1.280 输出教程七种跑法到原包字段取值的映射矩阵与本机常量段，见 E221。
+- 0.1.280 按原包解出分房请求、活动面板与定时计划三组字段结构，本机逐项对应，见 E222。
+- 0.1.280 解出原版的请求骨架、公共参数序与混排计划键，本机端点与参数逐项对应，见 E223。
+- 0.1.280 用原包内 1:1 重建源码与字节码回放核对混排计划、随机取号与 a_bogus 签名，并登记四张入库表列，见 E227。
+- 0.1.280 登记活动发现的五个来源端点与首页标记键，本机逐项一致，见 E228。原版没有用户可见的“活动下发”或“批次”步骤，见 E232。
+- 0.1.281 源码对齐打开窗口的 `success/focused/focusError` 回包，见 E233。
+- 0.1.282 源码把采集来源改回 CK/当前运行账号会话，移除手动采集专用资料，见 E236。
+- 0.1.282 源码复核原版执行入口：没有活动下发或场次批次，直播间采集工具条位于面板内，开始任务时自动准备采集，见 E237。
+- 0.1.283 源码按原版 CkManager 顺序接入分组 CK 导入，覆盖无 CK 确认、导入、启动采集和启动任务，见 E239。
+- 0.1.283 已重建镜像、桌面程序、安装包与离线包，运行栈和原数据卷保留，见 E240。
+- 0.1.284 复核原版开始任务入口，补齐无 CK 取消分支“先停全部任务、再停采集”的顺序，见 E241。
+- 0.1.284 已重建镜像、桌面程序、安装包与离线包，运行栈和原数据卷保留，七项哈希校验通过，见 E242。
+- 0.1.285 已重建镜像、桌面程序、安装包与离线包，运行栈切到 `qihang-replica-api:0.1.285`，原数据卷和计数保留，七项哈希校验通过，见 E264。
+- 0.1.287 已重建镜像、桌面程序、安装包与离线包，运行栈切到 `qihang-replica-api:0.1.287`，原数据卷和计数保留，七项哈希校验通过，见 E269；模板匹配字段按原版补齐，见 E268；活动详情/批次边界复核见 E270。
+- 0.1.288 按原版 `window.taskTemplateId` → 窗口映射 → `templates[0]` 回退解析模板，并让开始任务请求携带每个窗口的模板编号；API 不再自行选择最新模板。镜像、桌面程序、安装包和离线包已重建，运行栈切到 `qihang-replica-api:0.1.288`，原数据卷和计数保留，见 E272。
+- 0.1.289 按原版删除本机测试抽屉、同步模板/批量同步模板、定时任务“查看任务/查看直播窗口”和执行方式标签；窗口应用/对角线排列改为携带选中窗口 `ids`，并移除原版没有的排列成功提示。镜像、桌面程序、安装包和离线包已重建，运行栈切到 `qihang-replica-api:0.1.289`，原数据卷和计数保留，见 E281。
+- 0.1.291 补齐原版默认模板模型和标签，恢复模板页新建/重命名、30 字限制、卡片选择和顶部操作；再次用 REA 复核原版开始任务链路，确认没有活动下发、活动批次或场次批次。镜像、桌面程序、安装包和离线包已重建，运行栈切到 `qihang-replica-api:0.1.291`，原数据卷和计数保留，见 E283。
+- 本轮源码补齐无可用 CK 时的原版开始任务确认，并让状态回包覆盖全部活动任务，见 E238。
 - 本地账号不需要邀请码；通过桌面「创建账号」或本机注册接口创建。已有账号和数据库内容要保留。
 
 ## 交付核对
@@ -26,7 +76,7 @@
 | 核对项 | 已取得的证据 | 尚待验证的范围 |
 | --- | --- | --- |
 | 原始样本与客户端入口 | 桌面 EXE 的 SHA-256 为 `b9606ff28657be6684f03e4e1b2218be422b7e0264226436329354d2856fce43`。REA 证据 `ev_81ffa5cada9ae3ef7882de9f653eefd4e0aeb5efc22cb5fc53714044e5aedc4c` 从原 ASAR 核对了任务协议、通道、运行时及采集入口四个文件。 | 四文件静态观察仅覆盖所选入口。原版远端匹配的排序、概率与放宽规则仍缺少运行时证据。 |
-| 本机部署和桌面 | 0.1.266 MyGo 离线包的隔离窗口、日常窗口启动均通过。现用 0.1.276 Go API 和原 PostgreSQL 卷健康。 | 新版日常桌面及真实平台场次待验收。 |
+| 本机部署和桌面 | 0.1.291 MyGo 离线包已重建并通过七项 SHA-256 校验；`qihang-api` 与 `qihang-postgres` 健康，原 PostgreSQL 卷保留。 | 新版日常桌面及真实平台场次待验收。 |
 | 活动入库和分房 | 0.1.91 自动分房按原版间隔重试临时断连和无效响应。独立 Docker Go API 停止期间，待分房任务仍保存在 PostgreSQL。重新启动后，同一任务完成隔离 Chromium 的参与并保存一次模拟开奖。0.1.89 核对了福袋和红包多候选时保持等待。E117 与 E140 分别在隔离库验证真实福袋和真实红包详情入库及严格分房。 | 已登录工作台的持续采集、正式场次参与和开奖待验收。 |
 | 定时执行、参与及开奖 | 0.1.97 领取前重查红包子类型，以及送灯牌、人气票、小心心的当前条件和 1 钻报价。隔离 Chromium 与 PostgreSQL 验证了三种收费红包的单次领取、独立额度和日报、异常报价、状态缺失、子类型变化及零额度。普通红包与 FFP 混合任务回归通过。 | 真实平台的控件价格、扣费、参与和开奖待核对。点赞红包在原版需要的具体点击序列仍待确认。 |
 | 定时和手动停止收尾 | 0.1.157 在隔离 Go API 和 PostgreSQL 通过六组验证，覆盖四个定时窗口和三个手动窗口。保留原参与字段及一条模拟中奖历史。既有计划模板快照及独立 Playwright 定时采集和参与通过回归。0.1.225 的 E108 验证原版自然停止的状态顺序。独立 Playwright 延迟关闭时显示停止中，关闭后显示已完成并保留同场模拟参与。 | 真实平台的定时派发、参与及开奖待验收。 |
@@ -1181,3 +1231,795 @@ REA 精确成员证据 `ev_82d21adb06feffa884391a7a5c207e937931c05ce02f09a280d00
 独立 Playwright 使用本机页面和受控时钟，五次复验均只跟踪当前的一个播放器。当前播放器仍被暂停、静音且不能由页面调用重新播放，礼物栏和静音提示正常移除。关闭设置时恢复当前播放器原有播放方法与静音状态，并清除计时器及记录。日志 `build/.qa/room-video-replacement-baseline-e191.txt`、`build/.qa/room-video-replacement-fixed-e191.txt`。本轮测量浏览器脚本保留的节点数量，真实直播页的工作集与 CPU 未测。
 
 桌面及后端 Go 测试、Go vet、MyGo 0.1.280 构建与离线包七项 SHA-256 校验通过。正式 Go API 与 PostgreSQL 健康，包内 API 镜像和正式 0.1.276 摘要相同。真实直播页兼容性和多窗口资源占用仍待实测。
+
+### E192 · 初筛概率的原版读写口径
+
+REA 精确成员回放读取原包渲染资源 `public/dist/assets/home-DTgJ7e7g.js`，成员 SHA-256 为 `c7e53fc89a61f9ff570303a5837f3541b8011993ec0eab2bcd1aefad29ad1e97`，与包内字节逐字节一致后按偏移取出 `parseHitRate`、`formatHitRate` 及随包 decimal 依赖 `Cd`、`_0x2812ab`、`_0x6db78`。断网执行见 `build/.qa/original-template-percentage-e192.cjs`，结果 `build/.qa/original-template-percentage-e192.json`。
+
+原版写入顺序：先按数字解析输入，再夹到 1 至 99，最后除以 100 保存。`0%` 因下限夹取存为 `0.01`；空串和非数字记 `0`；`4.23e1%` 按科学计数法解析为 `0.423`。展示顺序把已存比例转成百分数后取整：`0.0107` 显示 `1%`，`0.0999` 显示 `10%`，`0.423` 显示 `42%`。
+
+本机 `frontend/web/workspace.js` 的写入在 1830 至 1832 行按同一顺序计算，展示在 370 至 376 行使用同一条科学计数与取整路径。十组固定输入逐项一致，含小数、科学计数、边界值和无效值，对照表见 `reverse-engineering/_e192_cmp.cjs` 输出。`backend/api/collected_bag_match.go` 的初筛比较仍只在概率与阈值均明确时判失败，任一缺失时保持待判定，与 E76 一致。
+
+由此 PRD-09 的初筛概率单位口径在客户端侧确认。原厂服务端的多候选排序、调剂放宽条件与智能进房人数仍缺可核对的回包。
+
+### E193 · 内置模板基础默认与三套预设的 57 字段对照
+
+REA 精确成员回放继续读取同一渲染资源 `public/dist/assets/home-DTgJ7e7g.js`，成员 SHA-256 与 E192 相同（`c7e53fc89a61f9ff570303a5837f3541b8011993ec0eab2bcd1aefad29ad1e97`），先按包内字节校验再解析。断网执行见 `build/.qa/E193r.cjs`，结果 `build/.qa/original-template-presets-e193.json`。
+
+原版结构：模板配置由 setup 函数内的对象字面量构造，基础默认经 `Object.assign`（导入名 `f`，本机按 `{value:...}` 引用盒回放）得到 57 字段；三套预设由同一个按基础默认克隆再覆写的构造器生成，各自名称取解码字符串，顺序为小包、大包、红包，预设键为 `small`、`large`、`redBag`。回放得到基础默认 57 字段、三套预设各 57 字段，均无未解析项。
+
+本机 `backend/api/builtin_task_templates.json` 的 `shared` 与每个 preset 的 `fields` 是覆盖层，本机按 `shared || fields` 合并。合并后与原版逐项对照，三份预设差异均为 0，见 `build/.qa/original-template-presets-e193-compare.txt`。摘录口径与 E192 一致：初筛概率 `hitRate.value` 为小数比例、展示为百分数；四组本轮休息值、卡秒区间、剩时区间、钻石额度及红包三项筛选在预设层的覆盖值与原版一致。
+
+由此 TPL-02 的 57 字段口径在客户端侧完整确认，包含基础默认与三套预设两层。原厂服务端分房的多候选评估结果仍缺回包，见 MATCH-01–MATCH-06。
+
+### E194 · 分房请求字段与本机请求构造对照
+
+原版主进程解码字符串池 `reverse-engineering/u_main.txt` 逐条定位分房请求字段：`filters`（L81152）、`order`（L81154）、`taskTemplateId`（L81246）、`taskTemplateRevision`（L81248）、`allowAdjustment`（L81251）、`preferThousand`（L81092）、`minRemainSeconds`（L80783）、`maxRemainSeconds`（L80786）、`maxOnlineTotal`（L80788）、`minLuckyCount`（L80790）、`minHitRate`（L80812）、`smartSelectJoinCount`（L80815）、`fansClubOnly`（L80818）、`allowFansClub`（L80821）、`minPrizeCount`（L80951）、`maxPrizeCount`（L80953）、`minCopiesCount`（L80956）、`redBagType`（L80963）、`redBagSubTypes`（L80965）、`requestId`（L30261）、`taskType`（L39596）、`maxAccountsPerRoom`（L69830）、`minAverageDiamond`（L80512）、`maxAverageDiamond`（L80514）。同一份池中 `templateId` 在 L104833 独立存在，`templateRevision` 未出现。
+
+本机 `backend/api/room_assignment.go:83-179` 构造 `filters`、`order.mode`、`order.preferThousand`、`allowAdjustment` 与 `maxAccountsPerRoom`，`backend/api/collected_bag_match.go:50-95` 读取 `requestId`、`taskType`、`filters`、`order`、`allowAdjustment`。24 个原版字段全部在本机出现，逐项对照见 `build/.qa/original-request-fields-e194.json`，脚本 `build/.qa/E194.cjs`。两处使用较短的既有键名：`templateId`（`room_assignment.go:196`，与原版 L104833 同名）和 `templateRevision`（`live_lottery_template_sync.go:263-269`），对应原版 L81246 与 L81248 的 `taskTemplateId`、`taskTemplateRevision` 语义，其余键名与原版一致。
+
+`STRICT_MATCH`、`ADJUSTED_MATCH`、`NO_MATCH` 不在静态字符串池，来自运行时回包，与 E47、E91 一致。本机能确定的仍是客户端侧的请求与回包形状，原厂多候选排序、调剂放宽条件与智能进房人数仍缺可核对的原始结果，见 MATCH-03、MATCH-04、MATCH-05、MATCH-06。
+
+### E195 · 四类任务事件字段与本机解析逐项对照
+
+证据：`build/.qa/original-event-fields-e195.txt`、`build/.qa/original-event-fields-e195.json`，脚本 `build/.qa/E195fields.cjs`、`build/.qa/E195keys.cjs`。按解码后的原包字符串池定位：`reverse-engineering/u_main.txt`（main.jsc）、`u_lottery.txt`（models/Lottery.jsc）、`u_worker.txt`（service/worker.jsc）、`out_render.txt`（渲染资源）。池内位置用「非空条目序号」标注。
+
+中奖历史事件按 `u_lottery.txt` 序号 10564–10595 顺序为 detail_key、task_type、activity_id、room_id、web_rid、room_title、anchor_id、anchor_name、participation_command、prize_name、prize_count、win_time、room_enter_time、room_duration_ms，共 14 项。本机 `backend/api/sqlite_import.go:30` 的 `winning_detail` 列清单与之上顺序逐项相同，无多余项；本机写入侧 detail 键见 `backend/api/live_lottery_history.go:79-102`。
+
+红包面板与详情指标：redBagId（worker 4321）、prizeCount（worker 4324）、startTime（worker 4326）、endTime（worker 4328）、luckyCount（worker 4330）、average（worker 4332）、redBagSubType（worker 4334）、copiesCount（lottery 19862）、needCost（lottery 19858）、remainTime（lottery 19865）、likeCount（lottery 19868）、isExpired（lottery 19871）、isTuanFenRedBag（lottery 19873）、todaySendLightBoard（lottery 19875）、hourSendPopularTicket（lottery 19877）。本机读取键为 type、redBagSubType、copiesCount（缺省回退 luckyCount）、prizeCount、averageDiamond（缺省回退 average），见 `backend/api/collected_red_bag.go:40-107`；两处回退目标即 worker 池 4330、4332 两个上报键。needCost 等 7 项只出现在 lottery 池 19854–19877 的面板读取段，worker 上报池中无对应条目，与 E72、E103、E104 的「面板字段与上报字段分开」一致。
+
+本机任务与窗口 JSON 键（main 池首现序号）：windowId 33854、templateId 101593、taskType 38320、windowName 38322、startTime 38327、endTime 38329、closeBrowser 124766、batchId 54229、maxAccountsPerRoom 67666、state 100743、content 115387、detail 198830、seq 33856、statusCode 125644、diamondCount 47468、giftName 39990、minAverageDiamond 78011、maxAverageDiamond 78013、redBagType 78447、redBagSubTypes 78449、preferThousand 78574、smartSelectJoinCount 78306、allowAdjustment 78729、minHitRate 78303。averageDiamond、joinedAt、joined、progress、roundJoined、restTaskType、scheduleDeadline、offlineStopAction、templateRevision、assignmentKey、joinedObservedAt、retryReceipt 在四份池中无独立条目，属本机自有列名与响应包装名。
+
+`STRICT_MATCH`、`ADJUSTED_MATCH`、`NO_MATCH` 在四份池中全部缺席，仅为运行时回包值，与 E47、E91 一致。在已读取范围内，四类事件的原版字段名与顺序与本机实现逐项一致。
+
+### E196 · 原版分房请求生成器的 166 组断网回放
+
+证据：`%LOCALAPPDATA%\Temp\qhsync6ddc077704\original-match-random-options.json`（原包 `MatchRequestBuilder` 断网回放，模块清单含 `models/lottery-manager/MatchRequestBuilder.js`、`CollectManager.js`），汇总 `build/.qa/e196-rows.tsv`，回归 `build/.qa/match-request-replay-e196_test.go`（overlay `build/.qa/e196-overlay.json`）。回放对 6 个模板字段各注入多组输入，每组的 `taskType` 为福袋或红包，共 166 条请求。
+
+原版结果按字段归纳：`selectLiveRoom` 只在 `value` 为数字 2 时使 `order.mode` 为 `random`（4 条），其余 162 条均为 `totalValue`；`true`、`"2"`、`{value:"2"}`、`{value:2,enabled:false}` 之外形式的输入保持 `totalValue`，其中 `{value:2,enabled:false}` 与 `{value:2}` 也发出 `random`。`priorityOneThousand` 仅 `enabled:true` 使 `order.preferThousand` 为 true（4 条），且不改变 `order.mode`。`allowAdjustment` 仅 `enabled:true` 使请求 `allowAdjustment` 为 true（4 条）。`joinCountMode` 仅 `value:"smart"`（含 `{value:"smart"}`、`{enabled:false,value:"smart"}`）使 `filters.smartSelectJoinCount` 为 true（10 条）；`smartSelectJoinCount` 字段仅 `enabled:true` 使该值为 true（4 条内计入）。`lotteryRange` 全部输入下福袋区间为 40–600 秒、红包区间为 40–300 秒，红包固定 `redBagType:1` 与 `common_diamond,heart_diamond,like_diamond`，福袋固定 `fansClubOnly:false`、`allowFansClub:false`，`maxAccountsPerRoom` 恒为 1。
+
+本机对照：`backend/api/room_assignment.go:83-179` 的构造顺序与上述一致，`backend/api/bag_task_rules.go:149-152` 的三份红包子类型名单与原版池顺序相同；`go test` 下 166 组逐项目录一致，覆盖计数器 random=4、smart=10、adjusted=4、thousand=4 通过。`filters.smartSelectJoinCount` 为 true 时本机 `collectedMatchFilters` 仍返回待判定，与 E76、E106 一致。
+
+原厂服务端对同一批输入的多候选排序、千钻判定、智能进房人数取值和调剂放宽次序仍缺可核对回包，见 MATCH-03–MATCH-06。
+
+### E197 · 原版页面入口与本机工作台入口对照
+
+证据：`build/.qa/original-ui-entry-e197.txt`、`build/.qa/original-ui-labels-e197.json`，脚本 `build/.qa/E197write.cjs`、`build/.qa/E197nav.cjs`。原包渲染资源 `src/public/dist/assets/home-DTgJ7e7g.js`（1191615 字符，SHA-256 `c7e53fc89a61f9ff570303a5837f3541b8011993ec0eab2bcd1aefad29ad1e97`，与 asar 逐字节一致）经解码器 `_0x184e`、字符串表 `_0x4221` 解码 4984 次，得 1664 条唯一串。
+
+原版 `views/home/home.vue`（池序号 1663）的顶层 `workspace-tabs`（1651）在 1652–1657 只有四个入口：`面板`、`任务模板`、`统计`、`我的背包`，其中 `面板` 与 `任务模板` 之间夹 `collectRef`（1653）、`统计` 与 `我的背包` 之间夹 `winningDetailsRef`（1656）。其余中文标题来自四个组件模块，属页面内分区而非顶层入口：`直播间采集`（172，`Collect.vue` 止于 181）、`窗口分组`（960，`ScheduledTasks.vue` 止于 969）、`全局设置`（1329）与其下的 `异常处理`（1332）、`超时配置`（1353）、`通用配置`（1359）、`性能优化配置`（1361），`通知`（1373）下的 `接收方式`（1374）、`定时任务通知`（1385）、`中奖通知`（1389）、`异常通知`（1393）、`每日数据统计`（1397），以及 `账号`（1407）下的 `修改密码`（1411）、`邀请码激活`（1421）、`解绑当前设备`（1429）、`开发者选项`（1436）与 `显示诊断信息`（1438，`AccountSettings.vue` 止于 1441）。池中另可查见 13 个 `views/home/components/*.vue` 模块路径，与上述分区一一对应。
+
+本机 `frontend/web/index.html` 的 `nav-tab` 共九项：`task-board`「面板」、`templates`「任务模板」、`history`「统计」、`browser-accounts`「账号分组」、`task-schedules`「定时任务」、`live-room`「直播采集」、`reports`「定时日报」、`diagnostics`「设置」、`storage`「本地数据」。前三项与原版顶层 `面板`、`任务模板`、`统计` 同名对应；原版第四项 `我的背包` 在本机没有独立标签，改由 `task-board` 内的「查背包」按钮与「钱包与礼物背包查询结果」抽屉承载，与 HIS-03 的读取路径一致。原版的四个页面内分区在本机提升为独立标签（`直播采集`、`窗口分组`→`账号分组`、`定时任务`、`统计`/`定时日报` 拆分），设置类内容集中在 `diagnostics`，其 `notification-section-heading` 为 `异常处理`、`超时配置`、`通用与性能优化`、`账号窗口排列`、`接收方式 · 飞书机器人 Webhook`、`定时任务通知`、`中奖通知与音效`、`异常通知与音效`、`每日数据统计（飞书日报）`，覆盖原版 `异常处理`、`超时配置`、`通用配置` 与 `性能优化配置`（本机合并为「通用与性能优化」）、`接收方式`、`定时任务通知`、`中奖通知`、`异常通知`、`每日数据统计`。
+
+差异按原包含义记录，不额外推断：`storage`「本地数据」与 `reports`「定时日报」在原版池中无同名条目（`本地键值存储` 缺席），属本机自有入口；原版 `账号` 子页的 `修改密码`、`邀请码激活`、`解绑当前设备` 与 `开发者选项`/`显示诊断信息` 在本机 index 中计数为零，本机以 `创建账号`/登录与 `diagnostics` 面板承担，见 AUTH-01、AUTH-03、SET-01–SET-04。至此 PKG-02 的顶层入口与设置分区对照完成，仍缺的只有原厂服务端回包类项目（MATCH-03–MATCH-06）。
+
+### E198 · 设置类键名与本机读写逐项对照
+
+证据：`build/.qa/original-settings-keys-e198.txt`（池序号）、`build/.qa/e198-api-roundtrip.txt`（本机回环），脚本 `build/.qa/E198.cjs`、`build/.qa/E198api.cjs`。按 E195 的口径在解码后的原包字符串池按序定位：`reverse-engineering/u_main.txt` 与渲染资源池 `build/.qa/original-ui-labels-e197.json`。
+
+异常处理的五个动作键在 main 池连续出现：`captchaAction` 141655、`mutedAccountAction` 141658、`offlineAction` 141661、`missingLotteryAction` 141663、`insufficientBalanceAction` 141665；对应的标签开关同样连续：`tagOnCaptcha` 141679、`tagOnMutedAccount` 141681、`tagOnOffline` 141683、`tagOnMissingLottery` 141685、`tagOnInsufficientBalance` 141687；五个标签取值 `captcha` 115170、`offline` 115172、`muted` 115174、`missingLottery` 115176、`insufficientBalance` 115178。渲染池给出三种动作的字面值 `stop` 876、`stop-close` 1275、`ignore` 1276，以及分区文案 `异常处理` 1332、`异常打标签` 1343、`超时配置` 1353、`通用配置` 1359、`性能优化配置` 1361。`tagOnMutedAccount` 与 `tagOnOffline` 只出现在 main 池，渲染池无同名条目。
+
+飞书通知的一组键在 main 池连续出现十六项：`notifyOnScheduleStart` 187694、`notifyOnScheduleEnd` 187696、`notifyOnScheduleEndStatistics` 187698、`notifyLotteryWin` 187700、`notifyRedBagWin` 187703、`notifyOnCaptcha` 187705、`notifyOnOffline` 187707、`notifyOnMuted` 187710、`notifyOnMissingLottery` 187713、`notifyOnInsufficientBalance` 187715、`playWinSound` 187717、`playErrorSound` 187719、`dailyReportEnabled` 187721、`dailyReportTime` 187723、`dailyReportRange` 187725、`feishuWebhook` 187727。
+
+本机对照：`backend/api/task_sounds.go` 的 `notificationSettings` 与 `notificationSettingsFields` 覆盖上述十六个键，其中 `notifyOnMuted` 与 `notifyOnMissingLottery` 本轮补齐，读写分别走 `notifications/settings/set` 与 `notifications/settings/get`；`diagnostics` 表按原样保存五个动作键与五个标签键。超时与通用键 `lotteryFindTimeoutSeconds`、`redBagFindTimeoutSeconds`、`lotteryRoomLoadTimeoutSeconds`、`redBagRoomLoadTimeoutSeconds`、`closeBrowserAfterBagOpen`、`autoPauseLive` 在 main 池 141669、141671、141674、141676、141689、141691，本机读取处见 `backend/api/room_assignment.go:400-424` 与 `backend/api/workspace-settings.js` 的字段映射。
+
+真实回环（镜像 `qihang-replica-api:0.1.280`、`qihang-api` 127.0.0.1:8788、`qihang-postgres` healthy）：新账号 `e198loop` 登录后，`notifyOnMuted`、`notifyOnMissingLottery` 显式传 true 时回包为 true，`notifications/settings/get` 读回 true，PostgreSQL `json_store` 落库一致；改传 false 后两项按既有 `omitempty` 从回包省略，与其余开关同口径。`diagnostics/set`、`diagnostics/get` 对 `mutedAccountAction`、`missingLotteryAction`、`tagOnMutedAccount`、`tagOnMissingLottery` 原样往返。`scripts/verify.ps1` 通过（desktop 与 server 用例、`go vet`、`node --check`、工作区布局检查）。
+
+
+### E199 · 0.1.280 交付物在 E198 之后的重建
+
+E198 改了 `backend/api/task_sounds.go` 与 `frontend/web/index.html`、`frontend/web/workspace-settings.js`，因此 0.1.280 的镜像、桌面程序与安装包一并重建。记录 `build/.qa/e199-package-rebuild.txt`，脚本 `build/.qa/E199.cjs`。
+
+镜像用 `docker image save --platform linux/amd64` 重新导出到 `build/offline-windows-amd64-0.1.280/docker-images.tar`，包内 `index.json` 的 `qihang-replica-api:0.1.280` 清单为 `09c40cc22b6b`（重建后），`postgres:16-alpine` 仍为 `1a66d744c1b4`。桌面用 `go tool mygo build -platform windows/amd64` 在 `golang:1.27.3-alpine` 下重出 `QihangLocal.exe`，安装包由本机 NSIS 3.13 的 `makensis` 按 mygo 的 installer 脚本编译，逐项与 mygo 输出一致（名称、`InstallDir` 注册表键、`MYGO_DESKTOP_SHORTCUT`、`CloseApp` 与 `un.DeleteShortcut`）。二进制内已核对到 `feishu-notify-muted`、`feishu-notify-missing-lottery`、`notifyOnMuted`、`notifyOnMissingLottery`，说明新版页面与脚本已随包。
+
+包内七项 SHA-256 已重算并写入同目录 `SHA256SUMS.txt`，与逐项 `Get-FileHash` 一致：`docker-images.tar` 为 `d3c43339550b3f4d819f128e25d53f044e944f3f0bb689fcb18b89c157343472`、`QihangLocal.exe` 为 `3bc1b2d1bdd153720f2d73b4bb7c95fac14b55be46dc2b4569dac366673d53ac`、安装包为 `098934e1f3ce27c97bb313d02d6281e43bdf3ecb13d877188ec37308abbe39af`，其余四项（`部署说明.md`、`compose.json`、`playwright-runtime.zip`、`start-offline.ps1`）与上一版逐字节相同。
+
+正式栈核对：`qihang-api` 运行 `qihang-replica-api:0.1.280` 且 healthy，`/health` 返回 code 200、`database=postgresql`、`service=qihang-local-go`；`qihang-postgres` healthy。正式库计数 users=5、task_templates=6、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=0、json_store=1、diagnostics=1，原有账号、模板与采集记录未改动。
+
+
+
+### E200 · 统计与背包探测两组键的原版池对照
+
+证据：`build/.qa/original-stats-probe-keys-e200.txt`、`build/.qa/e200-pool-check.txt`，脚本 `build/.qa/E200.cjs`。口径与 E195、E198 相同：main 池序号为 `C:/workspace/dy/reverse-engineering/u_main.txt` 的非空条目序号（1 起），render 池序号为 `build/.qa/original-ui-labels-e197.json` 的 `strings` 键加 1。两组均为池内连续段。
+
+统计组八项在 main 池 39565–39579：`totalCount` 39565、`lotteryCount` 39567、`redBagCount` 39569、`diamondValue` 39571、`lotteryDiamondValue` 39573、`redBagDiamondValue` 39575、`physicalCount` 39577、`unknownCount` 39579。render 侧的统计列名为 snake_case，位于 `DataStatistics.vue` 块（止于 678）：`red_bag_win_count` 620、`lottery_win_diamond_count` 663、`red_bag_win_diamond_count` 664、`lottery_win_percentage` 665、`lottery_win_count` 666、`lottery_participant_count` 667、`red_bag_win_percentage` 668、`red_bag_participant_count` 669。`lottery_spend_diamond_count`、`red_bag_spend_diamond_count`、`physical_count` 只在 main 池出现，分别为 37047、37161、37297。本机读取处见 `backend/api/statistics.go:13-23` 的九个 snake_case 日字段，礼物分桶计数字段见 `backend/api/statistics.go:84-86`，其中 `unknownValueCount` 在 main 池 41206 单独出现，`knownValueCount` 与 `diamondTotal` 四份池均无同名条目，属本机自有键。
+
+背包与探测组十三项在 main 池 38431–38461：`running` 38431、`empty` 38433、`items` 38436、`logs` 38439、`stopping` 38445、`probeOnly` 38447、`roomUrl` 38449、`giftNames` 38451、`closeAfterRun` 38453、`concurrency` 38455、`startedAt` 38457、`finishedAt` 38459、`sentDetail` 38461。render 侧同段落落在全局 `Backpack.vue` 块（止于 908）：`items` 806、`closeAfterRun` 808、`probeOnly` 809、`running` 813、`logs` 825、`stopping` 952，其中 `empty` 806 邻近的类型序列 `error` 97、`empty` 98、`string` 99 与 817 的 `warning` 属组件类型列表，仅作出现位置记录。配套文案 818、821、822、858、870–871、893–894 依次为两条勾选提示、`cleanableGiftCount`、`backpack-clean-state`、`开始探测` 与 `开始清空`、`探测该窗口` 与 `清空该窗口礼物`。`sentDiamondTotal` 在 main 池 33714、render 池 900。本机实现见 `backend/desktop/backpack_room_probe.go:28-76`、`frontend/web/index.html:326-336` 与 `frontend/web/workspace.js:1371-1445`。
+
+两组键在 `u_lottery.txt`、`u_worker.txt` 中均无独立条目，即只存在于主进程与渲染层，与 E72、E195 的「面板字段与上报字段分开」一致。原厂服务端回包侧的多候选结果仍缺，见 MATCH-03–MATCH-06。
+
+补充：原版 DataStatistics.vue 块（止于 678）除上述九项 snake_case 列名外，另有两项比率列 lottery_win_percentage 665、red_bag_win_percentage 668，与 666 与 667、669 与 620 两组计数并列展示。本机 backend/api/statistics.go:19-23 的九个日字段不含这两项比率，frontend/web/workspace-reports.js:15-21 按九项渲染，差异按原包含义记录。
+
+本机回环（E200）：账号 `e198loop` 在 `qihang-api` 127.0.0.1:8788 登录后，`history/import` 写入五类记录各一条，回包 `inserted=5`、重复提交 `duplicates=5, inserted=0`；`history/list` 按 `kind=daily` 返回九项 `field/total/count`，与 `backend/api/statistics.go:19-23` 的九个日字段同序；`kind=gift` 返回 `summary` 与 `day/gift/room` 三组 `label/records/recorded/diamonds/knownValueCount/unknownValueCount/diamondTotal`；`from/through` 单日筛选把 daily 命中收敛为 1 条；非 RFC 3339 日期与含 `legacyDetails` 的记录分别返回 400 与「记录含有未定义字段」。见 `build/.qa/e200-api-roundtrip.txt`，脚本 `build/.qa/E200api.cjs`。
+
+### E201 · 真实场次的首页列表与入房只读观察
+
+证据：`build/.qa/e201-real-session.txt`、`build/.qa/e201-feed.json`、`build/.qa/e201-room-enter.json`、`build/.qa/e201-capture.txt`、`build/.qa/e201-live-home.html`，脚本 `build/.qa/E201.cjs`。运行时为交付包内 `playwright-runtime.zip` 解出的 Playwright 1.61.1 与 chromium-1228，无头新建匿名上下文，未使用日常账号会话。
+
+首页 `https://live.douyin.com/` 在 4102 毫秒到达 domcontentloaded，同期捕获 40 条可解析 JSON 响应；列表来自 `webcast/feed` 回包，`data` 数组共 20 项，每项带 `data.id_str`、`user_count`、`luckymoney_num`、`lottery_finish_time`。20 项的 `luckymoney_num` 与 `lottery_finish_time` 全为 0，`lottery_info` 与 `red_packet_infos` 两键在该回包内完全缺席，即本轮观察窗口内首页 20 个房间均无福袋与红包活动标记，标记数 0 / 20。
+
+取列表首个编号所在房间 `641369697105` 只读入房，`webcast/room/web/enter` 回包 32591 字节：`data.data[0]` 的 `id_str` 为 `7713207013850336038`，与列表同一房间；`status` 为 2，`title`「头游掼蛋正在直播」，`user_count_str` 为 300+，`like_count` 为 18336；该回包同样不含 `lottery_info`、`red_packet_infos`、`luckymoney_num`、`lottery_finish_time`。页面 DOM 命中一个类名 `redpacket` 的元素，正文文本 326 字符。另一次同地址入房回包 34502 字节，四项同样缺席，与首次一致。
+
+列表的 `user_count` 为整数（该房 425），入房的 `user_count_str` 为 300+，两种形态按 E146、E195 的口径分别保留，不做换算。本轮列表与入房两条只读通道均无活动条目，未发起领取，未写入正式数据库，因此 PRD-07 的真实红包与福袋同场回执仍待有活动的获准场次；PRD-09 的原厂多候选排序与调剂仍缺回包。
+
+
+### E202 · 窗口排列段与结束统计段的池序号对照
+
+证据：`build/.qa/original-arrange-notify-keys-e202.txt`、`build/.qa/e202-pool-check.txt`，脚本 `build/.qa/E202.cjs`。口径沿用 E195、E198、E200。
+
+窗口排列段在 main 池连续段 141867–141890：`startX` 141867、`startY` 141869、`col` 141874、`spaceX` 141877、`spaceY` 141880、`offsetX` 141883、`offsetY` 141886、`orderBy` 141890；`width` 与 `height` 的首现在非排列段（25551、25553），`windowBoundsConfig` 与 `windowAutoArrangeEnabled` 在 main 池无同名条目。渲染侧 `startX` 1512、`col` 1037、`offsetX` 1033、`offsetY` 1035、`windowBoundsConfig` 1511、`width` 631、`height` 797。原版排列控件文案在 `AccountWorkspace.vue` 块（971–1057）内连续出现：`自动排列` 1031、`X 轴偏移` 1032、`offsetX` 1033、`Y 轴偏移` 1034、`offsetY` 1035、`每行列数` 1036、`col` 1037、` 应用排列 ` 1038、`一键排列` 1039、`对角线排列` 1040、` 窗口排列 ` 1041，同段还有 ` 软件置顶 ` 1042 与 `同时运行窗口` 1043。本机读取处见 `backend/desktop/window_arrangement.go:25-76`，表单见 `frontend/web/index.html:1249-1258`，映射见 `frontend/web/workspace-settings.js:5-17`。差异按原包含义记录：原版排列入参为 `startX`、`startY`、`col`、`spaceX`、`spaceY`、`offsetX`、`offsetY`、`orderBy` 八项，本机用 `startX`、`startY`、`width`、`height`、`col`、`spaceX`、`spaceY`、`orderBy`，即 `offsetX`/`offsetY` 未读取、`width`/`height` 取通用键，回退值 0、0、431、378、5、5、5 与 `asc` 为本机口径。
+
+结束统计段在渲染侧 `home.vue` 块（1459–1663）连续出现十三项驼峰名，其中结束统计列名为 1515–1521 共七项：`selectedTemplateId` 1509、`taskConcurrency` 1510、`windowBoundsConfig` 1511、`startX` 1512、`refreshCells` 1513、`taskTemplateName` 1514、`lotteryParticipationCount` 1515、`redBagParticipationCount` 1516、`winningCount` 1517、`totalDiamonds` 1518、`spendDiamond` 1519、`redBagSpendDiamond` 1520、`redBagWinningCount` 1521；其中 `taskConcurrency` 在 main 池 110495、`taskTemplateName` 109781、`winningCount` 142110，其余在 main 池无同名条目。本机结束统计的八项聚合见 `backend/api/feishu_schedule_notification.go:105-135`：`windows`、`lottery_joins`、`lottery_wins`、`red_joins`、`red_wins`、`earned`、`spent`、`net`，比率取 `wins * 100 / max(joins, 1)` 并保留两位小数；日字段与礼物分桶另见 E200。两套命名互不重叠，均按已核对的原版段落记录。
+
+
+### E203 · 红包子类型与面板字段的分池命中矩阵
+
+证据：`build/.qa/e203-pool-check.txt`，脚本 `build/.qa/E203.cjs`、`build/.qa/E203b.cjs`。逐份文件输出四组名单在 main、lottery、worker、渲染资源与首页渲染池的命中情况，供 E204 归一化序号时直接引用。
+
+要点：六个红包子类型只在 main 池形成连续段，即 `common_diamond` 77761、`heart_diamond` 77763、`like_diamond` 77765、`common_gift` 77767、`popular_gift` 77769、`fansclub_gift` 77771；`like_diamond` 与 `popular_gift` 的原条目带尾部反引号，归一化后等值匹配。中文标签与两种类型代号只出现在首页渲染池：`diamond` 1098、`popular_gift` 1099、`taskType` 1100、`redBagSubTypes` 1101、`heart_diamond` 1564、`like_diamond` 1565、`common_gift` 1566。面板与详情的十个上报键只在 lottery 与 worker 两份池出现，见 E195 第 2 组。`redpacket-short-touch`、`short_touch_area_config` 在四份池与本节的三份解码池中均无独立条目，与 E133、E141 的运行时观察一致。`out_render.txt` 为 `序号|变量 => 值` 的解码行格式，本节按行内包含匹配定位，不与 E197 的渲染池序号混用。
+
+### E204 · 池序号口径统一与红包子类型段补录
+
+证据：`build/.qa/original-index-basis-e204.txt`、`build/.qa/e204-index-check.txt`，脚本 `build/.qa/E204.cjs`。等值匹配前去掉条目尾部的反引号。口径定为：main、lottery、worker 用对应解码文件的非空条目 1 起序号（与 E198 一致），render 用 `build/.qa/original-ui-labels-e197.json` 的 `strings` 数组 0 起下标（与 E197、E198 一致）。
+
+按该口径，E200 与 E202 中 render 侧的序号等于本节数值加 1，字段名、连续段与顺序结论不变：统计组 `totalCount` 837，`red_bag_win_count` 619、`lottery_win_diamond_count` 662、`red_bag_win_diamond_count` 663、`lottery_win_percentage` 664、`lottery_win_count` 665、`lottery_participant_count` 666、`red_bag_win_percentage` 667、`red_bag_participant_count` 668；探测组 `items` 805、`running` 812、`stopping` 951、`logs` 824、`probeOnly` 808、`closeAfterRun` 807、`empty` 97，同段类型序列 error 96、empty 97、string 98、warning 816，配套文案 819、820、857、869 与 870、892 与 893、899、810；排列段 `startX` 1511、`col` 1036、`offsetX` 1032、`offsetY` 1034、`windowBoundsConfig` 1510、`width` 630、`height` 796，控件文案 1030–1042；结束统计段 1508–1520。E195 的 main 与 render 序号沿用该脚本的 0 起下标，与本节数值相差 1，逐项一致性结论不受影响。
+
+main 池补录：六个红包子类型与两种类型同处一个连续段，`common_diamond` 77761、`heart_diamond` 77763、`like_diamond` 77765、`common_gift` 77767、`popular_gift` 77769、`fansclub_gift` 77771，随后 `diamond` 77774、`gift` 77776；`redBagType` 78448 与 `redBagSubTypes` 78450。`unknownValueCount` 41206、`diamondTotal` 41637，`knownValueCount` 在四份池中均无同名条目。`taskConcurrency` 110495、`taskTemplateName` 109781、`winningCount` 142110、`nickName` 38516、`cleanableGiftCount` 38519、`gifts` 164969、`sentDiamondTotal` 33714、`diamondCount` 47469。`redBagSubType` 仅见 lottery 池 19857 与 worker 池 4335，main 池无同名条目，与 E195 的「面板字段与上报字段分开」一致。
+
+本机对照：六类子类型的三份名单见 `backend/api/bag_task_rules.go:149-152`，中文标签见 `frontend/web/workspace-template-config.js:4-10`，两组顺序均与 main 连续段一致。原厂服务端多候选回包仍缺，见 MATCH-03–MATCH-06。
+
+### E205 · 钱包与礼物背包键的池命中矩阵
+
+证据：`build/.qa/e205-wallet-backpack-keys.txt`，脚本 `build/.qa/E205.cjs`。口径同 E204：main、lottery、worker 用非空条目 1 起序号，render 用 `build/.qa/original-ui-labels-e197.json` 的 `strings` 0 起下标，匹配前去掉条目尾部反引号。
+
+背包与钱包的主进程键（main 池）：`walletDiamonds` 164967、`gifts` 164969、`totalCount` 39565、`nextExpire` 126032、`cleanableGiftCount` 38519、`groupId` 59977、`nickName` 38516、`accountCode` 39989、`sentDiamondTotal` 33714、`unknownValueCount` 41206、`diamondTotal` 41637、`unit_diamond` 177966、`gift_name` 177962、`room_id` 177949、`web_rid` 177951、`diamond_count` 36896。同一批键在 lottery 池仅 `gifts` 121、`nickName` 28651、`accountCode` 28649、`room_id` 10573、`web_rid` 10576、`diamond_count` 3235 有独立条目；worker 池只有 `room_id` 4192。
+
+渲染侧（`Backpack.vue` 块）：`accountCode` 818、`nickName` 819、`cleanableGiftCount` 820、`tomato-backpack-query-groups` 825、`nextExpire` 827、`batches` 828、`accountIds` 830、`totalCount` 837、`groupId` 843、`walletDiamonds` 844、`sentDiamondTotal` 899，另有 `backpack-clean-state` 857 与文案 817、818、821、822、850、853、854、857、863、865–870、873–874、879–881、882–894、896–899。礼物明细的 snake_case 列名与渲染侧同段：`gift_name` 724、`web_rid` 732、`room_id` 733、`unit_diamond` 731。
+
+在上述三份解码文本、`out_render.txt`、`DEC_all.txt`、`strings_dump.txt`、`DECODED_ALL.txt` 中，`prop_lists`、`prop_list`、`gift_list`、`next_expire`、`send_date`、`backpack-clean-start`、`backpack-clean-stop`、`tomato-backpack-query-groups` 均无独立条目；`walletDiamonds` 同时出现在 `src/public/dist/assets/home-DTgJ7e7g.js` 字符偏移 631712 与 `src/public/electron/main.jsc` 偏移 1741967，`diamond_count` 在后者偏移 538290。`prop_lists` 与 `prop_list` 的读取优先级由 E185 的断网对照与 `build/.qa/wallet-combined-e185.txt` 的九组用例支撑，`backpack-clean-*` 三个通道名由 E10 记录，二者均属运行时回包与通道名，与 E47、E91、E195 的处理口径一致，不做推断。
+
+E205 补充：按「去掉条目尾部反引号」的等值匹配，`diamondTotal` 在 main 池 41637 命中（原条目为 diamondTotal 加尾部反引号），E200 中「四份池均无同名条目」的表述以此为准修正。同段可核对的相邻键为 `roomCount` 41201、`dayCount` 41203、`unknownValueCount` 41206、`giftCount` 41635、`lastSentAt` 41640、`windows` 41642；`knownValueCount` 在归一化后仍无独立条目。
+### E206 · 模板类键的原版池命中矩阵与本机键位置
+
+证据：`build/.qa/e206-template-keys.txt`（脚本 `build/.qa/E206.cjs`）与 `build/.qa/e206-local-keys.txt`（脚本 `build/.qa/E206h.cjs`）。口径同 E204：main、lottery、worker 用非空条目 1 起序号，render 用 `build/.qa/original-ui-labels-e197.json` 的 `strings` 0 起下标，等值匹配前去掉条目尾部反引号。
+
+main 池命中：`taskTemplateId` 78725、`taskTemplateRevision` 78727、`presetKey` 62484、`presetVersion` 62487、`revision` 62490、`groupIds` 101591、`templateId` 101594、`updatedAt` 101601、`taskTemplateName` 109781、`winningCount` 142110。相邻条目为原生 V8 字符表，同段可核对的邻近键是 142108 `participationCount` 与 1514 `lotteryParticipationCount`。lottery 池仅 `winningCount` 1094 命中；worker 池对本组键全部缺席。
+
+render 池命中（0 起）：模板块 1502 `douyin_lottery_task_templates`、1503 `douyin_lottery_task_template_assignments`、1504 `douyin_lottery_task_templates_imported`、1505 `小包内置模板`、1506 `template_`、1507 `random`、1508 `selectedTemplateId`、1513 `taskTemplateName`、1514 `lotteryParticipationCount`、1516 `winningCount`；同步块 1567 `taskModelVersion`、1568 `presetKey`、1569 `updatedAt`、1573 `taskTemplateList`、1574 `revision`、1575 `createdAt`、1576 `presetVersion`、1577 `templates`、1578 `database`、1579 `taskTemplateImport`、1580「任务模板同步失败，当前使用本地缓存」。另 934 `templateId`、961 `任务模板`、1096 `自定义`、1097 `custom`、1238 `模板名称`、1449 `taskTemplateId`、1635「刷新任务模板」、1637「删除任务模板失败」、1638「请先选择一个任务模板」、1641「任务模板保存成功」、1644「任务模板名称不能重复」。
+
+四池与渲染池均无独立条目：`templateRevision`（本机自有名，对应原版的 `taskTemplateRevision`）、`大包内置模板`、`红包内置模板`、`knownValueCount`、`新建模板`、`复制模板`、`删除模板`、`保存模板`、`同名`、`已存在`，与 E205 的口径一致，按运行时字面量或缺项处理，不做推断。
+
+本机对应：`backend/api/task_templates.go:15-24` 定义模板结构，字段名 `id`、`reference`、`aliases`、`name`、`payload`、`revision`、`createdAt`、`updatedAt` 与渲染池 1574/1575/1569 逐项一致；`backend/api/task_templates.go:28` 的扫描列序与 `backend/api/task_templates.go:31` 的 `templateColumns` 对应；`backend/api/task_templates.go:91-108` 校验修订号不小于 1 并以 `revision=revision+1` 自增，对应 `taskTemplateRevision`。`backend/api/live_lottery_template_sync.go:46-48` 读取 `templateId` 与 `boundTemplateRevision`，与 `backend/api/live_lottery_template_sync.go:149` 和 `backend/api/live_lottery_template_sync.go:263` 的版本沿用点一致。`backend/api/template_archive.go:18` 声明存储键 `douyin_lottery_task_templates`，与渲染池 1502 一致。`backend/api/builtin_task_templates.json:3` 的 `taskModelVersion` 为 5、`:6` 的 `allowAdjustment`、`:39` 的 `小包内置模板` 名，分别对应渲染池 1567、1096 附近段与 1505。`taskTemplateId`、`taskTemplateRevision`、`presetKey`、`taskTemplateName`、`selectedTemplateId`、`lotteryParticipationCount`、`winningCount`、`presetVersion` 在本机 `backend/api` 内无独立同名符号，由结构体列名与内联字面量承载，逐项位置见 `build/.qa/e206-local-keys.txt`。
+
+### E207 · 活动侧与计划侧键的池命中矩阵
+
+证据：`build/.qa/e207-activity-schedule-keys.txt`（脚本 `build/.qa/E207.cjs`）与 `build/.qa/e207-local-keys.txt`（脚本 `build/.qa/E207b.cjs`、`build/.qa/E207d.cjs`、`build/.qa/E207e.cjs`）。口径同 E204：main、lottery、worker 用非空条目 1 起序号，render 用 `build/.qa/original-ui-labels-e197.json` 的 `strings` 0 起下标，等值匹配前去掉条目尾部反引号。
+
+面板与详情上报键集中在 lottery 池的连续段：`redBagType` 19855、`redBagSubType` 19857、`needCost` 19859、`diamondCount` 19861、`copiesCount` 19863、`remainTime` 19866、`likeCount` 19869、`isExpired` 19872、`isTuanFenRedBag` 19874、`todaySendLightBoard` 19876、`hourSendPopularTicket` 19878，与 E195 第 2 组的十个上报字段同源。同一批键在 main 池只有 `diamondCount` 47469 命中，在 worker 池只有 `redBagSubType` 4335 命中。`prizeName` 仅在 lottery 池 11846 命中。
+
+计划侧键集中在 main 池：`scheduleId` 103861、`planId` 105516、`startAt` 82166、`taskConcurrency` 110495、`groupId` 59977；`scheduleName`、`endAt`、`windowIndex` 在四池与渲染池均无独立条目。渲染池的可核对相邻项为 843 `groupId`、1509 `taskConcurrency`、1517 `totalDiamonds`、1573 `taskTemplateList`。
+
+四池与渲染池均无独立条目、按运行时回包字段处理的：`lottery_info`、`red_packet_infos`、`luckymoney_num`、`lottery_finish_time`、`win_conditions`、`isTuanFen`、`input_extend`、`joinCount`、`sn`、`boundTemplateRevision`，以及通用名 `prize`、`price`、`name`、`count`、`total`、`type`、`time`、`participant` 中的 main 池缺项；`name` 66、`type` 166、`count` 167、`time` 183、`participant` 593、`total` 1605 仅渲染池命中（0 起）。
+
+本机对应：`backend/desktop/room_activity_collection.go:262` 以 `lottery_info` 解析福袋详情；`backend/api/collected_bag_rooms.go:32`、`backend/api/collected_bag_rooms.go:162`、`backend/api/collected_red_bag.go:20`、`backend/api/collected_red_bag.go:45` 使用 `prizeCount`；`backend/api/collected_red_bag.go:46` 与 `backend/desktop/red_bag_collection.go:26` 使用 `averageDiamond`；`backend/api/collected_red_bag.go:27` 与 `backend/api/collected_red_bag.go:44` 使用 `copiesCount`；`backend/api/collected_red_bag.go:123`、`backend/api/room_assignment.go:122`、`backend/api/room_assignment.go:125` 使用 `redBagType`；`backend/api/bag_spend.go:30`、`backend/api/bag_spend.go:50`、`backend/api/bag_task_rules.go:157` 使用 `redBagSubType` 与 `redBagSubTypes`；`backend/api/legacy_task_schedules.go:135`、`backend/api/live_lottery_batch.go:407`、`backend/api/live_task_schedules.go:86` 使用 `scheduleId`；`backend/api/auth.go:38`、`backend/api/auth.go:126`、`backend/api/auth.go:163` 使用 `taskConcurrency`；`backend/api/bag_template_sync.go:18`、`backend/api/bag_template_sync.go:35`、`backend/api/bag_template_sync.go:48` 使用 `restCycle`；`backend/api/live_lottery_template_sync.go:47`、`backend/api/live_lottery_template_sync.go:48` 使用 `boundTemplateRevision`。逐项位置见 `build/.qa/e207-local-keys.txt`。
+
+### E208 · 分房条件、初筛概率、排序与调剂键的池命中矩阵
+
+证据：`build/.qa/e208-filter-sort-keys.txt`（脚本 `build/.qa/E208.cjs`、`build/.qa/E208c.cjs`）与 `build/.qa/e208-local-keys.txt`（脚本 `build/.qa/E208d.cjs`、`build/.qa/E208e.cjs`）。口径同 E204。
+
+main 池的连续段：`minHitRate` 78304、`smartSelectJoinCount` 78307、`fansClubOnly` 78310、`allowFansClub` 78313 构成一组，`filters` 78635 与 `order` 78637 相邻，`preferThousand` 78575 独立；`allowAdjustment` 78730 紧随 E206 的 `taskTemplateId` 78725 与 `taskTemplateRevision` 78727，即模板对象内的调剂开关。lottery 与 worker 池对本组键全部缺席。
+
+渲染池（0 起）成段命中，与 `ConfigPanel` 的条件行一致：`lotteryRange` 1103、`redBagRange` 1105、`cycleParticipationCount` 1108、`minAverageDiamond` 1135、`maxAverageDiamond` 1136、`hitRate` 1137、初筛概率文案 1138、`smallLimitOnlineTotal` 1140、在线人数文案 1141、`smallRemainTimeSeconds` 1142、`smallRemainMinTimeSeconds` 1144、`smallRemainMaxTimeSeconds` 1145、`smallMiniMumPackageSize` 1146、福袋包数文案 1147、`allowAdjustment` 1149 与「无完全匹配时允许调剂」1150、`joinCountMode` 1151、`smart` 1152、智能选择 1153、`fixed` 1154、固定人数 1155、`maxAccountsPerRoom` 1156、`selectLiveRoom` 1158、总价值优先 1159、智能筛选 1160、`priorityOneThousand` 1163 与优先千钻福袋 1164、`secondInspect` 1165 与参与前二筛大于 1166、`spendDiamondLimit` 1168。`totalValue`、`adjusted`、`adjustment`、`strictMatch`、`matchLevel`、`candidateCount`、`probability`、`firstScreen` 在四池与渲染池均无独立条目。
+
+本机对应：`backend/api/collected_bag_match.go:16`、`backend/api/collected_bag_match.go:101`、`backend/api/collected_bag_match.go:118` 与 `backend/api/room_assignment.go:113` 使用 `minHitRate`；`backend/api/collected_bag_match.go:127`、`backend/api/legacy_task_model.go:192`、`backend/api/room_assignment.go:157` 使用 `smartSelectJoinCount`；`backend/api/collected_bag_match.go:76`、`backend/api/collected_bag_match.go:83`、`backend/api/room_assignment.go:176` 使用 `preferThousand`；`backend/api/collected_bag_match.go:20`、`backend/api/collected_bag_match.go:62`、`backend/api/room_assignment.go:173`、`backend/api/legacy_task_model.go:183` 使用 `allowAdjustment`；`backend/api/builtin_task_templates.json:6-9` 与 `:45` 承载 `allowAdjustment`、`maxAccountsPerRoom`、`joinCountMode`、`secondInspect`、`selectLiveRoom`；`backend/api/room_assignment.go:85`、`:98`、`:107`、`:141`、`:155`、`:164` 逐项对应同名的本机入参。逐项位置见 `build/.qa/e208-local-keys.txt`。
+
+### E209 · 异常处置、通知与排列键的池命中矩阵及库存值
+
+证据：`build/.qa/e209-account-notify-keys.txt`（脚本 `build/.qa/E209.cjs`）与 `build/.qa/e209-local-keys.txt`（脚本 `build/.qa/E209b.cjs`、`build/.qa/E209c.cjs`、`build/.qa/E209d.cjs`）。口径同 E204。
+
+五个异常处置键在 main 池连续命中并与 E198 一致：`captchaAction` 141655、`mutedAccountAction` 141658、`offlineAction` 141661、`missingLotteryAction` 141663、`insufficientBalanceAction` 141665；渲染池另给出对应条目 1277、1278、1279、1340、1342。五个标签取值在 main 池：`captcha` 115170、`offline` 115172、`muted` 115174、`missingLottery` 115176、`insufficientBalance` 115178。
+
+通知段沿用 E198 的连续区间并复核：`notifyOnScheduleStart` 187694、`notifyOnScheduleEnd` 187696、`notifyOnMuted` 187710、`notifyOnMissingLottery` 187713、`feishuWebhook` 187727；渲染池仅 `notifyOnScheduleStart` 1302 有条目，`notifyOnWinning` 四池与渲染池均无独立条目。`windowBoundsConfig` 只在渲染池 1510 命中，`windowAutoArrangeEnabled`、`taskStatus` 之外的 `restartCount`、`lastHeartbeat`、`isOnline`、`accountStatus`、`goodsName`、`physicalGoods`、`winPrize`、`winDiamond`、`notWinning`、`winningDetail` 均无独立条目，按运行时字段处理。`taskStatus` 在 main 池 156340 命中。
+
+本机使用位置：`backend/api/live_lottery_tasks.go:151` 读 `captchaAction`、`backend/api/live_lottery_tasks.go:107` 读 `insufficientBalanceAction`、`backend/api/live_account_observation.go:105` 读 `offlineAction`，三者统一经 `backend/api/live_lottery_tasks.go:141` 的按字段名读取，SQL 见 `backend/api/live_lottery_tasks.go:143`；`mutedAccountAction`、`missingLotteryAction`、`tagOnMutedAccount`、`tagOnMissingLottery` 由 `backend/api/json_store.go:12` 与 `backend/api/json_store.go:26` 整段 jsonb 读写，表结构见 `backend/api/schema.go:11`。通知开关在 `backend/api/task_sounds.go:13`、`backend/api/task_sounds.go:15`、`backend/api/task_sounds.go:22`、`backend/api/task_sounds.go:27`、`backend/api/task_sounds.go:28`，前端映射见 `frontend/web/workspace-settings.js:34`、`frontend/web/workspace-settings.js:35`、`frontend/web/workspace-settings.js:37`、`frontend/web/workspace-settings.js:38`。排列入参在 `backend/desktop/window_arrangement.go:27`、`backend/desktop/window_arrangement.go:71`、`backend/desktop/window_arrangement.go:72`、`backend/desktop/window_arrangement.go:74`，前端七项见 `frontend/web/workspace-settings.js:10` 至 `frontend/web/workspace-settings.js:16`。
+
+正式库实测：`docker exec qihang-postgres psql -U qihang -d qihang -At -c "select value from diagnostics"` 返回 `e198loop|{"tagOnMutedAccount": true, "mutedAccountAction": "stop", "tagOnMissingLottery": true, "missingLotteryAction": "ignore"}`，与 E198 的 `build/.qa/e198-api-roundtrip.txt:9` 一致，证明这两组键在本机以 jsonb 原样承载并跨进程恢复。
+
+### E210 · 真实场次只读观察复跑与列表解析口径
+
+证据：`build/.qa/e210-real-session.txt`、`build/.qa/e210-feed.json`，脚本 `build/.qa/E210f.cjs`（解析修正见 `build/.qa/E210b.cjs`、`build/.qa/E210d.cjs`、`build/.qa/E210e.cjs`）。环境：交付包内 Playwright 1.61.1、chromium-1228、无头匿名上下文，时间戳 2026-11-28T16:51:58Z。
+
+解析口径：`webcast/feed` 回包中 `data` 为数字键对象而非数组，需在 `Array.isArray` 之外按 `Object.keys` 的数字下标升序还原列表；房间号取 `room.web_rid`，活动字段取 `room.data`。E201 使用同一份 `build/.qa/e201-feed.json` 时，`room.data.web_rid` 为空、`id_str` 可读，本节的 `web_rid` 改从外层取，因此两处房间号来源不同但活动字段结论一致。
+
+实测：首页列表 20 个房间，`luckymoney_num` 非零 0 条、`lottery_finish_time` 非零 0 条、`lottery_info` 存在 0 条、`red_packet_infos` 存在 0 条；`id_str` 与 `online` 正常，例如 `web_rid` 791768489723 对应 `id_str` 7713260375052553000、在线 2930。入房阶段在 200 秒观察窗口内未返回新的活动回包。
+
+结论：与 E201 一致，本轮仍无平台返回的可核对活动实体，PRD-07、PRD-09、PRD-11、PRD-13、PRD-17 与 AC-04、AC-05、AC-06 的真实闭环继续等待获准的已登录测试场次；本节仅补齐列表解析口径，不改动业务代码。
+
+### E211 · 开奖记录、统计指标与任务状态键的池命中矩阵
+
+证据：`build/.qa/e211-record-stat-keys.txt`（脚本 `build/.qa/E211.cjs`）与 `build/.qa/e211-local-keys.txt`（脚本 `build/.qa/E211b.cjs`、`build/.qa/E211c.cjs`、`build/.qa/E211d.cjs`）。口径同 E204。
+
+main 池命中：礼物分桶与背包段 `roomTitle` 41630、`giftCount` 41635、`diamondTotal` 41637、`lastSentAt` 41640、`unknownValueCount` 41206、`roomCount` 41203 前邻 `dayCount`、`cleanableGiftCount` 38519、`nickName` 38516、`accountCode` 39989、`groupId` 59977、`walletDiamonds` 164967、`sentDiamondTotal` 33714、`nextExpire` 126032、`createdAt` 87761、`updatedAt` 101601、`taskType` 38321；结束统计段 `redBagWinCount` 47463、`redBagWinDiamondCount` 47465、`redBagSpendDiamondCount` 47467 连续，`winningCount` 142110 独立。lottery 池命中 `winningCount` 1094、`nickName` 28651、`accountCode` 28649、`taskType` 11844；worker 池只有 `roomTitle` 2880。
+
+渲染池命中（0 起）：`gift` 39、`status` 75、`message` 105、`count` 167、`redBagWinCount` 620、`redBagWinDiamondCount` 622、`redBagSpendDiamondCount` 623、`accountCode` 818、`nickName` 819、`cleanableGiftCount` 820、`nextExpire` 827、`groupId` 843、`walletDiamonds` 844、`sentDiamondTotal` 899、`taskType` 1100、`diamond` 1098、`selectedTemplateId` 1508、`taskConcurrency` 1509、`windowBoundsConfig` 1510、`taskTemplateName` 1513、`lotteryParticipationCount` 1514、`redBagParticipationCount` 1515、`winningCount` 1516、`totalDiamonds` 1517、`spendDiamond` 1518、`redBagSpendDiamond` 1519、`updatedAt` 1569、`createdAt` 1575。
+
+四池与渲染池均无独立条目、按运行时字段处理：`prize_describe`、`prize`、`winning_count`、`winDiamond`、`winGoods`、`goodsName`、`physicalPrize`、`historyType`、`winTime`、`joinedAt`、`drawnAt`、`anchor`、`progress`、`taskModelVersion`（仅渲染池 1567）。`knownValueCount` 在归一化后仍无条目，本机以 `KnownValueCount` 结构体字段承载，见 `backend/api/statistics.go:84`。
+
+本机对应：礼物分桶八列的 Scan 见 `backend/api/statistics.go:146-147`，字段声明见 `backend/api/statistics.go:79-87`，与渲染池 1513–1520 的结束统计列名同段；定时结束统计的八项聚合与格式化见 `backend/api/feishu_schedule_notification.go:105-135`；`totalDiamonds`、`spendDiamond`、`redBagSpendDiamond` 见 `backend/api/bag_task.go:53`、`backend/api/bag_spend.go:114`、`backend/api/bag_spend.go:120`；`nextExpire` 见 `backend/desktop/account_wallet.go:106`；`accountCode`、`nickName` 见 `backend/api/history.go:268-269`；`groupId` 见 `backend/api/task_schedules.go:22`；`taskType` 见 `backend/api/bag_kind.go:17`；`winning_detail` 列见 `backend/api/sqlite_import.go:30`，与 E195 的 14 项中奖历史字段同源。逐项位置见 `build/.qa/e211-local-keys.txt`。
+
+### E212 · 任务、设置与通知键的池命中矩阵及设置分区段
+
+证据：`build/.qa/e212-task-settings-keys.txt`（脚本 `build/.qa/E212.cjs`）与 `build/.qa/e212-local-keys.txt`（脚本 `build/.qa/E212b.cjs`、`build/.qa/E212c.cjs`、`build/.qa/E212d.cjs`、`build/.qa/E212e.cjs`、`build/.qa/E212f.cjs`）。口径同 E204。
+
+main 池命中：`closeBrowser` 124767、`closeBrowserAfterBagOpen` 141689、`autoPauseLive` 141691、`lotteryFindTimeoutSeconds` 141669、`redBagFindTimeoutSeconds` 141671；通知段连续命中 `notifyOnScheduleStart` 187694、`notifyOnScheduleEnd` 187696、`notifyOnScheduleEndStatistics` 187698、`notifyLotteryWin` 187700、`notifyRedBagWin` 187703、`notifyOnCaptcha` 187705、`notifyOnOffline` 187707、`notifyOnMuted` 187710、`notifyOnMissingLottery` 187713、`notifyOnInsufficientBalance` 187715、`playWinSound` 187717、`playErrorSound` 187719、`dailyReportEnabled` 187721、`feishuWebhook` 187727。lottery 与 worker 池对本组全部缺席。
+
+渲染池命中（0 起）：超时与设置类 `redBagFindTimeoutSeconds` 1280、`closeBrowserAfterBagOpen` 1286、`lotteryFindTimeoutSeconds` 1355、`playErrorSound` 1305、`notifyOnInsufficientBalance` 1304、`notifyLotteryWin` 1303、`notifyOnScheduleStart` 1302、`playWinSound` 1613；三种异常处置取值 `stop` 876、`stop-close` 1275、`ignore` 1276；两类任务名 `lottery` 633、`redBag` 719；顶层入口 `workspace-tabs` 1651、`collectRef` 1653、`winningDetailsRef` 1656；通道与缓存名 `home_ui_state` 1501、`taskTemplateList` 1573、`savedConfig` 1581、`set-home-window-list` 1582、`asyncConfig` 1583、`refreshCells` 1512。`windowAutoArrangeEnabled`、`stopTask`、`keepBrowser`、`taskBoard`、`won`、`unconfirmed`、`prepared`、`joined` 四池与渲染池均无独立条目，按运行时字面量处理。
+
+设置分区段（0 起，与 E197 第 2 组逐字一致）：打开设置 1323、settings-tabs 1324、settings-close 1325、关闭设置 1326、global 1328、「 全局设置 」1329、notification-section-heading 1331、异常处理 1332、三种处置文案 1333、1335、1336、超时配置 1353、通用配置 1359、性能优化配置 1361、接收方式 1374、定时任务通知 1385、中奖通知 1389、异常通知 1393、每日数据统计 1397、修改密码 1411、邀请码激活 1421、解绑当前设备 1429、开发者选项 1436、显示诊断信息 1438；顶层入口 1651–1657 的四项为「 面板 」「 任务模板 」「 统计 」「 我的背包 」。
+
+本机对应：超时与置顶在 `backend/api/room_assignment.go:23-26` 与 `backend/api/room_assignment.go:401-407`，桌面侧见 `backend/desktop/browser_accounts.go:113-115`；通知与音效的十六个 json 标签集中在 `backend/api/task_sounds.go:19-36`，SQL 表达式见 `backend/api/task_sounds.go:38-50`，其中 `notifyOnScheduleStart` 与 `notifyOnScheduleEnd` 兼容旧版 `enabled` 的分支见 `backend/api/task_sounds.go:13-16`；`dailyReportEnabled` 见 `backend/api/feishu_daily_report.go:69`；`windowAutoArrangeEnabled` 见 `backend/desktop/window_arrangement.go:27`；三种处置取值以字面量出现在 `backend/api/live_lottery_tasks.go:124-131`；前端映射见 `frontend/web/workspace-settings.js:5-7`、`frontend/web/workspace-settings.js:19-20`、`frontend/web/workspace-settings.js:23-25`、`frontend/web/workspace-settings.js:28-40`；九项顶层入口见 `frontend/web/index.html:124-161`。
+
+### E213 · 账号与采集侧键的池命中矩阵及入房完整观察
+
+证据：`build/.qa/e213-account-keys.txt`（脚本 `build/.qa/E213.cjs`）与 `build/.qa/e213-local-keys.txt`（脚本 `build/.qa/E213b.cjs`）。口径同 E204。
+
+main 池命中：`status_code` 185564、`accountCode` 39989、`accountNickname` 47448、`roomInfo` 38525、`data` 26441、`room_id` 177949、`web_rid` 177951。lottery 池命中 `status_code` 28596、`user` 28598、`accountCode` 28649、`room_id` 10573、`web_rid` 10576、`data` 3085。worker 池命中 `nickname` 2882、`data` 2917、`room_id` 4192。渲染池（0 起）命中 `status` 75、`type` 166、`count` 167、`time` 183、`participant` 593、`data` 94、`list` 635、`total` 1605、`accountCode` 818。
+
+四池与渲染池均无独立条目、按运行时字段处理：`sec_user_id`、`connection_status`、`isLogin`、`loginStatus`、`lottery_info`、`red_packet_infos`、`luckymoney_num`、`lottery_finish_time`、`totalValue`、`firstScreen`、`probability`，与 E207 的结论一致。
+
+本机对应：`backend/desktop/live_account_session.go:18` 定义 `status_code`、`:20` 定义 `id_str`、`:21` 定义 `is_anonymous`，判定分支见 `backend/desktop/live_account_session.go:26` 与 `backend/desktop/live_account_session.go:146`，上报入口见 `backend/desktop/live_account_session.go:165`；其余采集回包键分别为 `backend/desktop/account_wallet.go:56`、`backend/desktop/account_wallet.go:122`、`backend/desktop/lottery_collection_discovery.go:201`、`backend/desktop/red_bag_collection.go:45`、`backend/desktop/room_activity_collection.go:305`、`backend/desktop/room_activity_panel.go:305` 的 `status_code`，`backend/desktop/room_activity_collection.go:42` 与 `backend/desktop/backpack_room_probe.go:143` 的 `id_str`，`backend/desktop/backpack_room_probe.go:146` 的 `nickname`，`backend/desktop/room_activity_panel.go:322` 的 `lottery_id_str`，`backend/desktop/red_bag_collection.go:30` 的 `box_id_str`。逐项位置见 `build/.qa/e213-local-keys.txt`。
+
+E210 入房完整观察补录（脚本 `build/.qa/E210f.cjs`，时间戳 2026-11-28T17:35:03Z）：首页列表 20 间的非零 `luckymoney_num` 为 0、非零 `lottery_finish_time` 为 0、`lottery_info` 存在 0、`red_packet_infos` 存在 0；入房 `https://live.douyin.com/384537180391` 新增响应 443 条，其中含活动字段的响应 0 条，页面控件类名命中 `redpacket`。示例条目 `web_rid` 384537180391 对应 `id_str` 7713271616154929935、在线 1345。该结果与 E201 及 E210 首跑一致：本时段平台未返回活动实体，PRD-05、PRD-07、PRD-09、PRD-11、PRD-13、PRD-17 与 AC-04、AC-05、AC-06 的真实闭环仍待获准场次。
+
+### E214 · 入房回包 room 结构与四项活动字段复核
+
+证据：`build/.qa/e214-enter-structure.txt`（脚本 `build/.qa/E214d.cjs`，数据源为已归档的 `build/.qa/e201-room-enter.json` 与 `build/.qa/e201-feed.json`；实时复跑脚本 `build/.qa/E214.cjs`）。
+
+`webcast/room/web/enter` 回包顶层为 `data`、`extra`、`status_code`，`status_code` 为 0；`data` 下可读键为 `enter_room_id`、`room_status`、`partition_road_map`、`similar_rooms`、`shark_decision_conf`、`web_stream_url`、`login_lead`、`auth_cert_info`、`user`、`qrcode_url`、`extra` 及数字键的 room 对象；`data.extra` 为 `digg_color`、`pay_scores`、`is_official_channel`、`signature`、`vr_type`。
+
+room 对象共 42 个键，顺序为 `id_str`、`status`、`status_str`、`title`、`user_count_str`、`cover`、`stream_url`、`mosaic_status`、`mosaic_status_str`、`admin_user_ids`、`admin_user_ids_str`、`owner`、`room_auth`、`live_room_mode`、`stats`、`has_commerce_goods`、`linker_map`、`linker_detail`、`room_view_stats`、`scene_type_info`、`toolbar_data`、`ecom_data`、`room_cart`、`AnchorABMap`、`like_count`、`owner_user_id_str`、`paid_live_data`、`basis`、`game_data`、`pico_info`、`extra`、`gift_msg_style`、`fansclub_msg_style`、`follow_msg_style`、`share_msg_style`、`short_touch_area_config`、`preview_expose`、`req_user`、`others`、`admin_user_open_ids`、`admin_user_open_ids_str`、`owner_open_id_str`。该次入房可读值：`id_str` 7713207013850336038、`status` 2、`user_count_str` 300+、`like_count` 18336、`has_commerce_goods` true。
+
+同一 room 对象内 `luckymoney_num`、`lottery_finish_time`、`lottery_info`、`red_packet_infos` 四项均无键，即该次入房回包未含活动实体，与 E201、E210 的列表侧观察一致（列表侧 `luckymoney_num` 与 `lottery_finish_time` 以数字 0 出现，另两项无键；E210 的 20 间非零计数为 0）。入房阶段的 DOM 命中的是 `redpacket` 类名，本身不携带活动编号。
+
+本机对应：福袋详情按 `lottery_info` 解析，见 `backend/desktop/room_activity_collection.go:262`；红包按行数组解析，见 `backend/desktop/room_activity_collection.go:272`；入房侧的房间编号与在线人数取 `id_str`、`user_count_str`，见 `backend/desktop/room_activity_collection.go:42`。三项活动字段在四池与渲染池均无独立条目，与 E207 结论一致，均按运行时回包字段处理。
+
+### E215 · 模板负载、诊断、通知与统计键的本机回环
+
+证据：`build/.qa/e215-api-roundtrip.txt`，脚本 `build/.qa/E215.cjs`、`build/.qa/E215c.cjs`。环境：镜像 `qihang-replica-api:0.1.280`（manifest `09c40cc22b6b`），容器 `qihang-api` 监听 `127.0.0.1:8788`，`qihang-postgres` healthy，账号 `e198loop`，登录返回 userId=24。
+
+模板读取：`lottery/taskTemplateList` 返回 3 套内置模板，首项 name=小包内置模板、id=15、revision=1，条目键为 `id`、`reference`、`name`、`payload`、`revision`、`createdAt`、`updatedAt`，与渲染池 1574 `revision`、1575 `createdAt`、1569 `updatedAt` 对应；`reference` 与可选 `aliases` 为本机自有列。payload 共 57 个键，逐项与 E193 的回放一致，其中条件类键取值：`taskModelVersion` 为 5、`hitRate` 为 enabled true 且 value 0.05、`allowAdjustment` enabled true、`selectLiveRoom` value 数字 2、`joinCountMode` value `fixed`、`maxAccountsPerRoom` value 1、`priorityOneThousand` enabled false、`secondInspect` free 与 paid 各 0.05 且 enabled false、`minAverageDiamond` 0、`maxAverageDiamond` 1000、`smallLimitOnlineTotal` 9999 且 enabled false、`smallMiniMumPackageSize` 2 且 enabled false、`lotteryRange` value `small`、`redBagRange` value `diamond`、`redBagSubTypes` 为 `common_diamond`、`heart_diamond`、`like_diamond` 三值数组。
+
+两种池侧名的对应关系：负载侧与渲染侧用 `hitRate`（render 1137），分房请求侧用 `minHitRate`（main 78304）；负载与渲染侧用 `joinCountMode`（render 1151），引擎输入侧用 `smartSelectJoinCount`（main 78307），本机在 `backend/api/legacy_task_model.go:192` 由 `smartSelectJoinCount.enabled` 推出 `joinCountMode` 取 `fixed` 或 `smart`；`priorityOneThousand.enabled` 与请求侧 `order.preferThousand`（main 78575）的对应由 E196 记录。`presetKey`、`presetVersion` 属原版预设计数名，本机负载以 `taskModelVersion` 与三套内置 name 承载，故回环中不出现同名字段。
+
+诊断读写：`diagnostics/get` 返回 `tagOnMutedAccount` true、`mutedAccountAction` stop、`tagOnMissingLottery` true、`missingLotteryAction` ignore；`diagnostics/set` 需 `value` 信封，`backend/api/json_store.go:26-33`，缺信封时 400「诊断设置必须是 JSON 对象」。以 `{"value":{...}}` 提交 `captchaAction`=stop、`offlineAction`=ignore、`insufficientBalanceAction`=stop 后返回 200，再读取时七项齐备，证明 E198 与 E209 的五项处置键与两个标签开关均以 jsonb 原样承载。
+
+通知与统计：`notifications/settings/get` 返回 `playWinSound` true、`playErrorSound` false、`feishuWebhook` 为合成地址，其余关闭项按 `backend/api/task_sounds.go:19-36` 的 omitempty 省略；`history/list` 的 daily 返回九项 snake_case 字段的 `field`/`total`/`count`，gift 返回 `giftStatistics.summary` 与 `day`、`gift`、`room` 三类分桶，七字段为 `label`、`records`、`recorded`、`diamonds`、`knownValueCount`、`unknownValueCount`、`diamondTotal`，与 E200、E211 的键名逐项一致。
+
+### E216 · 范围与证据索引
+
+证据：`build/.qa/scope-evidence-index-e216.txt`，脚本 `build/.qa/E216.cjs`，生成时间 2026-11-28T18:33:13Z。由本机三份文档自证生成，用于最终验收时的逐项追溯。
+
+功能目录条目共 67 项：✅ 完成 38 项、🟡 部分完成 26 项、◻️ 原版参考 3 项。二十六个 🟡 为 WIN-04、WIN-05、TPL-10、COL-01、COL-06、MATCH-03、MATCH-04、MATCH-05、MATCH-06、LOT-02、LOT-03、LOT-05、RED-02、RED-03、RED-04、RED-05、RED-07、TASK-05、TASK-07、SCH-04、HIS-02、HIS-03、HIS-04、SET-03、SET-04、PKG-02；三项 ◻️ 为 AUTH-02、WIN-03、SET-05。
+
+PRD 需求 22 项中已勾选 12 项：PRD-01、PRD-02、PRD-03、PRD-04、PRD-06、PRD-08、PRD-10、PRD-12、PRD-14、PRD-16、PRD-18、PRD-20。未勾选 10 项：PRD-05、PRD-07、PRD-09、PRD-11、PRD-13、PRD-15、PRD-17、PRD-19、PRD-21、PRD-22，均因需要获准的已登录场次提供活动详情、参与回执与开奖结果；对应的验收用例 AC-04、AC-05、AC-06 同为该条件。
+
+`HANDOFF.md` 现有编号章节 101 个，最近三个为 E215、E216、E217。上述 🟡 项中，键名与序号层面已由 E206 至 E215 逐组核对；剩余的均为真实回包或真实收件类证据。
+
+### E217 · 账号分区入口的渲染池序号
+
+证据：脚本 `build/.qa/E217.cjs`。口径同 E204，渲染池用 `strings` 0 起下标，等值匹配前去掉条目尾部反引号。
+
+账号分区四个入口在渲染池连续命中：`修改密码` 1411、`邀请码激活` 1421、`解绑当前设备` 1429、`开发者选项` 1436，其后为 `显示诊断信息` 1438，与 E197 第 2 组的设置抽屉一致；`任务模板` 961。`我的背包`、`凭据`、`localStorage`、`token` 在归一化后仍无独立条目。四个入口在 main、lottery、worker 三份解码池均无条目，仅存在于渲染池，说明属页面文案而非进程间字段。
+
+本机对应：`frontend/web/index.html:124-161` 的九项 `nav-tab` 为面板、任务模板、统计、账号分组、定时任务、直播采集、定时日报、设置、本地数据；`backend/api` 的账号读写见 `backend/api/auth.go:38`、`backend/api/auth.go:126`、`backend/api/auth.go:163`。上述四个原版入口在本机 index 无对应，与 PKG-02 与 PRD-21 的记录一致。
+
+### E218 · 最终验收清单
+
+证据：`build/.qa/final-acceptance-e218.txt`，脚本 `build/.qa/E218.cjs`，生成时间 2026-11-28T18:44:56Z。
+
+交付包 `build/offline-windows-amd64-0.1.280/` 逐项重算 SHA-256 与 `SHA256SUMS.txt` 比对：部署说明.md、compose.json、docker-images.tar、playwright-runtime.zip、qihang-local-setup-0.1.280-amd64.exe、QihangLocal.exe、start-offline.ps1 共七项一致、零不一致；docker-images.tar 122603008 字节、playwright-runtime.zip 299540353 字节、QihangLocal.exe 15597056 字节、安装包 4770144 字节。
+
+运行时：镜像 `qihang-replica-api:0.1.280`（manifest `09c40cc22b6b`），容器 `qihang-api` 绑定 `127.0.0.1:8788`，`qihang-postgres` 为 `postgres:16-alpine`；`GET /health` 返回 code 200、database postgresql、ok true、service qihang-local-go。
+
+需求状态：PRD 中 12 项已勾选（PRD-01、02、03、04、06、08、10、12、14、16、18、20），10 项待补（PRD-05、07、09、11、13、15、17、19、21、22）。待补条件集中于同一项：需获准的已登录场次返回活动实体，用于取齐活动详情、参与回执与开奖结果；MATCH-03 至 MATCH-06、SET-03、SET-04、TPL-10、HIS-02 至 HIS-04、WIN-04、WIN-05、TASK-05、TASK-07 依赖该批真实回包。◻️ 原版参考三项（AUTH-02、WIN-03、SET-05）不计入本机验收。
+
+本机部署方式：在交付目录运行 `./start-offline.ps1`（导入镜像、启动服务、解包 Playwright 运行时并打开桌面），或手动 `docker load --input .\docker-images.tar` 后 `docker compose -f .\compose.json up -d --no-build --pull never --wait`；停止但保留数据库用 `docker compose -f .\compose.json stop`。
+
+### E219 · 原厂教程要点与原包条目交叉核对
+
+证据：`build/.qa/e219-tutorial-check.txt`，脚本 `build/.qa/E219.cjs`、`build/.qa/E219b.cjs`、`build/.qa/E219c.cjs`、`build/.qa/E219d.cjs`、`build/.qa/E219e.cjs`、`build/.qa/E219f.cjs`、`build/.qa/E219g.cjs`、`build/.qa/E219h.cjs`。教程原文取自原厂文档 `https://icnvozesxfwm.feishu.cn/docx/PYK7dNI4goi8yXx04X7c8J3InSf`，用交付包内 Playwright 1.61.1 与 chromium-1228 渲染读取；序号口径同 E204。
+
+教程给出的跑法七项为「免费小包、粉丝团小包、免费大包、粉丝团大包、免费红包、付费红包、礼物红包」，另有两条硬性提示：先导入 ck，以及禁止开一键排列或自适应排列。按去尾部反引号后的等值匹配，这七个跑法名与「自适应」在三份解码池与渲染池中均无独立条目，属教程侧表述；原包内的同段可读条目见下。
+
+模板名与条件字段（渲染池 0 起）：`小包内置模板` 1505、`template_` 1506、`random` 1507、`selectedTemplateId` 1508、`taskConcurrency` 1509、`windowBoundsConfig` 1510、`startX` 1511、`refreshCells` 1512；条件段 `lotteryRange` 1103、`fansClubOnly` 1107、`free` 1106、`freeFirst` 1113、`hitRate` 1137、「初筛概率大于」1138、`allowAdjustment` 1149、「无完全匹配时允许调剂」1150、`joinCountMode` 1151、`smart` 1152、「智能选择」1153、`fixed` 1154、「固定人数」1155、`maxAccountsPerRoom` 1156、`selectLiveRoom` 1158、「总价值优先」1159、「智能筛选」1160、`priorityOneThousand` 1163、「优先千钻福袋」1164、`secondInspect` 1165、「参与前二筛大于」1166、「付费（粉丝团）」1134、`large` 1563、「红包 」174、「 红包总钻石/价值范围 」1189、「红包包数不少于」1191、「红包找包超时时间」1357、「红包加载直播间超时时间」1358。免费与粉丝团的区分由 `lotteryBagScope` 承载，取值 `all`、`fansClubOnly`、`freeOnly`，本机对应 `backend/api/legacy_task_model.go:207` 与 `backend/api/room_assignment.go:98`。
+
+CK 导入与浏览器来源（教程「导入 ck」对应的原包条目）：渲染池 170 `bitBrowserImportCookies`、166 `type`、167 `count`、168 `activate`、169 `removeListener`、171 `status-dot`、172 `直播间采集`、173 `未启动`、174「红包 」、175「可用 CK 」。main 池的浏览器来源连续段 58820 `bitbrowser`、58822 `seekbrowser`、58825 `processName`。本机以 `backend/api/browser_accounts.go:170` 的 `groupId` 与 `backend/api/task_schedules.go:22` 的分组清单承载窗口归属，CK 由独立 Playwright 持久上下文读取，见 `backend/desktop/playwright_browser.go:197`。
+
+窗口排列段（教程提示禁止开启的两项与参数段，渲染池 0 起）：1030「自动排列」、1031「X 轴偏移」与 1032 `offsetX`、1033「Y 轴偏移」与 1034 `offsetY`、1035「每行列数」与 1036 `col`、1037「 应用排列 」、1038「一键排列」、1039「对角线排列」、1040「 窗口排列 」、1041「 软件置顶 」、1042「同时运行窗口」。教程说明关闭一键排列与自适应排列后窗口尺寸稳定，与 E202 记录的排列入参 `startX`、`startY`、`col`、`spaceX`、`spaceY`、`offsetX`、`offsetY`、`orderBy`（main 141867–141890）同一套参数，本机在 `backend/desktop/window_arrangement.go:71-74` 读取，前端七项见 `frontend/web/workspace-settings.js:10-16`，分区标题见 `frontend/web/index.html:1248` 与 `frontend/web/index.html:1249` 的 `window-auto-arrange`。
+
+内置模板的三套名与本机一致性：`backend/api/builtin_task_templates.json` 的 presets 依次为 `小包内置模板`、`大包内置模板`、`红包内置模板`，首字段顺序 `taskType`、`lotteryRange`、`redBagRange`、`redBagSubTypes`、`selectLiveRoom`、`hitRate`，与渲染池 1505、1100、1103、1105、1101、1158、1137 段一致；小包取 `small` 与 `hitRate` 0.05、大包取 `large` 与 0.1 且开启千钻优先、红包取 `all` 与 `freeOnly`，即教程「免费／粉丝团」两类在模板层的落点。E215 的回环已验证该 57 字段负载读写一致。
+
+### E221 · 教程七种跑法到原包字段取值的映射
+
+证据：`build/.qa/e220-mode-mapping.txt`（脚本 `build/.qa/E220.cjs`、`build/.qa/E220n.cjs`）。口径同 E204：三份解码池按 trim-only 的非空条目 1 起编号，等值匹配前去除尾部反引号；渲染池 `build/.qa/original-ui-labels-e197.json` 的 `strings` 数组 0 起下标。
+
+教程给出的七种跑法与取值，在原包内的等值条目位置：`small` render 127（main／lottery／worker 无条目）、`large` render 1563、`all` render 813、`free` main 73444／render 1106、`paid` main 73446／render 1133、`fansClubOnly` main 78310／render 1107、`diamond` main 77774／render 1098、`gift` main 77776／render 39。红包子类 `common_diamond` main 77761、`heart_diamond` main 77763／render 1564、`like_diamond` main 77765／render 1565、`common_gift` main 77767／render 1566、`popular_gift` main 77769／render 1099、`fansclub_gift` main 77771；`freeOnly` 与 `lotteryBagScope`、`lotteryRange`、`redBagRange`、`cycleParticipationCount` 中仅后四项在渲染池有条目，分别为 render 1561、1103、1105、1108，`freeOnly` 在四池与渲染池均无独立条目。`redBagSubTypes` main 78450／render 1101，`taskType` main 38321／lottery 11844／render 1100。
+
+交替方式与节奏段（渲染池 0 起）：`pattern` render 1109（main 另有 73322）、`freeFirst` render 1113、`paidFirst` render 1115、`bagMixPattern` render 1111、自定义节奏示例 `FFFP` render 1562；`ratio` 在四池与渲染池均无独立条目。福袋范围两值与三种子类取值成对相邻：render 1558 `smartSelectJoinCount`、1559 `physicalJoinFansClub`、1560 `lapJoinFansClub`、1561 `lotteryBagScope`、1562 `FFFP`、1563 `large`、1564–1566 三个子类。付费（粉丝团）说明文字 render 1134。
+
+main 池的常量段连续出现，为上述取值提供声明位置：`LOTTERY_BAG_SCOPES` 76614、`BAG_MIX_STRATEGIES` 76616、`MAX_PATTERN_SLOTS` 76618、`MINUTE_MS` 76620、`BAG_SLOT_FIELDS` 76623，紧接解析函数 `resolveLotteryBagScope` 76626、`resolveBagMixPlan` 76628、`resolveMixShares` 76630、`normalizeBagPattern` 76632、`resolveSlotShare` 76634、`pickBagSlot` 76637、`resolveBagSlotState` 76640；红包子类六项为 77761–77771 连续段，两个范围名 77774、77776 紧随其后。
+
+本机对应：`bagMixStrategy` 与 `bagMixPattern` 读取见 `backend/api/bag_plan.go:104`、`backend/api/bag_plan.go:115`，策略取值判定同 `backend/api/bag_plan.go:105`；`Pattern []string` 见 `backend/api/bag_plan.go:23`，`Mix bagMix` 见 `backend/api/bag_plan.go:34`；「免费→F、付费→P」转写见 `backend/api/legacy_task_model.go:242`，节奏上限 32 见 `backend/api/legacy_task_model.go:252`；`freeOnly`／`fansClubOnly` 判定见 `backend/api/bag_plan.go:101`、`backend/api/legacy_task_model.go:207`、`backend/api/room_assignment.go:96`、`backend/api/room_assignment.go:98`、`backend/api/live_lottery_tasks.go:294`、`backend/api/live_lottery_tasks.go:456`、`backend/api/live_lottery_template_sync.go:277`、`backend/api/bag_round.go:214`、`backend/api/bag_round.go:216`、`backend/desktop/browser_accounts.go:235`；`active.Slot == "paid"` 见 `backend/api/bag_task.go:430`。逐项位置见 `build/.qa/e225-local-keys.txt`。
+
+内置模板落点：`backend/api/builtin_task_templates.json` 基础默认段第 13 行 `bagMixStrategy` 取值 `freeFirst`、第 14 行 `bagMixPattern` 取值 `FFFP`；小包预设第 41–44、54 行为 `lottery`、`small`、`diamond`、三类钻石、`lotteryBagScope` 取 `all`，大包第 70–73、83 行改为 `large`，红包第 99–102、112 行为 `redBag`、`all`、`all`、三类钻石加礼物、`lotteryBagScope` 取 `freeOnly`；本轮参与次数见第 48、77、106 行。逐项位置见 `build/.qa/e220-mode-mapping.txt` 末段。
+
+### E222 · 分房请求、活动面板与定时计划三组字段结构
+
+证据：`build/.qa/e222-keys.txt`、`build/.qa/e223-segments.txt`、`build/.qa/e224-match-keys.txt`（脚本 `build/.qa/E222.cjs`、`build/.qa/E223.cjs`、`build/.qa/E224.cjs`）。口径同 E204：三份解码池 trim-only 非空条目 1 起、比对前去尾部反引号，渲染池 0 起；只登记条目原文与位置，不改写为自创结构。
+
+分房请求侧（main 池）。条件段 78276–78313 依次为 `minRemainSeconds` 78276、`maxRemainSeconds` 78279、`maxOnlineTotal` 78281、`minLuckyCount` 78283、`minHitRate` 78304、`smartSelectJoinCount` 78307、`fansClubOnly` 78310、`allowFansClub` 78313；红包条件段 78437–78450 为 `minPrizeCount` 78437、`maxPrizeCount` 78439、`minCopiesCount` 78442、`redBagType` 78448、`redBagSubTypes` 78450；排序与调剂段给出 `preferThousand` 78575、`filters` 78635、`order` 78637、`allowAdjustment` 78730；批次与模板标识为 `taskTemplateId` 78725、`taskTemplateRevision` 78727，请求骨架段给出 `workerItem` 78746、`taskConfig` 78748、`bagScope` 78750、`profileHash` 78753、`request` 78755。即请求体由 `filters`、`order`、`allowAdjustment` 三块与模板标识组成，嵌套的 `mode`、`weight`、`probability` 等名称在各池均无独立条目。
+
+活动面板侧。福袋五字段在 worker 池成段：`lotteryId` 4427、`lotteryName` 4429、`lotteryType` 4431、`joinTotal` 4435、`conditions` 4439；红包七字段成段：`redBagId` 4322、`prizeCount` 4325、`startTime` 4327、`endTime` 4329、`luckyCount` 4331、`average` 4333、`redBagSubType` 4335；详情请求三键 `room_id` 4192、`query_from` 4195、`msToken` 4197；房间信息七项 `webRid` 2876、`roomId` 2878、`roomTitle` 2880、`nickname` 2882、`secUid` 2885、`anchorId` 2887、`onlineTotal` 2889。上报侧在 lottery 池连续段 19855–19878 共十一项：`redBagType` 19855、`redBagSubType` 19857、`needCost` 19859、`diamondCount` 19861、`copiesCount` 19863、`remainTime` 19866、`likeCount` 19869、`isExpired` 19872、`isTuanFenRedBag` 19874、`todaySendLightBoard` 19876、`hourSendPopularTicket` 19878。中奖登记侧在 lottery 池 10565–10596 为蛇形十四项，另 `detail_key` 10565、`win_time` 10592、`prize_name` 10588、`participation_command` 10585，驼峰形态 `detailKey` 10613、`roomEnterTime` 10615、`roomDurationMs` 25494，任务事件三项 `taskType` 11844、`prizeName` 11846、`prizeCount` 11849。
+
+定时计划侧。main 池给出 `scheduleId` 103861、`runId` 105513、`planId` 105516、`alreadyStopping` 105520、`startAt` 82166、`restUntil` 125418、`restDuration` 125420、`restFillCompleted` 125422、`accounts` 110492、`taskConcurrency` 110495、`takeover` 110499。`nextRunAt`、`endAt`、`cronExpress`、`inRest` 在各池均无独立条目。
+
+本机对应。条件与排序读取见 `backend/api/collected_bag_match.go:93`（`order.mode` 与 `preferThousand` 合成随机判定）、`backend/api/collected_bag_match.go:101`、`backend/api/collected_bag_match.go:110-119`、`backend/api/collected_bag_match.go:127`、`backend/api/collected_bag_match.go:131-141`、`backend/api/collected_bag_match.go:149-154`；红包区间键见 `backend/api/collected_red_bag.go:141`、`backend/api/collected_red_bag.go:147-151` 与 `backend/api/room_assignment.go:138`、`backend/api/room_assignment.go:141`；面板字段结构见 `backend/desktop/room_activity_collection.go:50-65`、`backend/desktop/red_bag_collection.go:17-33`；计划侧 `scheduleId`/`planId`/`runId` 由 `backend/api/task_schedules.go:14`、`backend/api/task_schedules.go:18-40` 与 `backend/api/task_schedules.go:92-95` 的 `local_task_schedule_runs` 承载，`startAt`/`restUntil` 的语义由 `backend/api/task_schedules.go:31-32` 的 `startTime`/`endTime` 与 `backend/api/bag_task.go:84-85` 的 `resumeAt`/`restStartedAt` 分别对应，休息进度结构见 `backend/api/bag_task.go:98-103`，任务与计划的关联列见 `backend/api/bag_task.go:20`、`backend/api/bag_task.go:156-158`；交替与随机取号见 `backend/api/bag_round.go:13-19` 与 `backend/api/bag_round.go:96-100`。
+
+### E223 · 请求骨架、公共参数序与混排计划键
+
+证据：`build/.qa/e222-keys.txt`、`build/.qa/e223-segments.txt`、`build/.qa/e224-match-keys.txt`。口径同 E204：解码池 trim-only 非空条目 1 起、比对前去尾部反引号。
+
+请求骨架（worker 池）。单次请求四要素成段：`method` 2716、`url` 2718、`params` 2720、`headers` 2722。参数按出现次序为 `aid` 2725、`app_name` 2727、`live_id` 2729、`device_platform` 2732、`enter_from` 2735、`cookie_enabled` 2737、`screen_width` 2739、`screen_height` 2741、`browser_language` 2744、`browser_platform` 2746、`browser_name` 2748、`browser_version` 2751、`channel` 2753、`request_tag_from` 2755、`need_map` 2758、`liveid` 2761、`is_draw` 2763、`inner_from_drawer` 2765、`custom_count` 2767、`action` 2770、`action_type` 2772、`enter_source` 2774、`source_key` 2776。请求头段 2784–2815 为 `accept` 2784、`accept-language` 2786、`cache-control` 2789、`pragma` 2791、`priority` 2793、`referer` 2795、`sec-ch-ua` 2798、`sec-ch-ua-mobile` 2800、`sec-ch-ua-platform` 2805、`sec-fetch-dest` 2807、`sec-fetch-mode` 2809、`sec-fetch-site` 2811、`user-agent` 2813、`Cookie` 2815。
+
+同段在其他池的对应：lottery 池 28499–28526 给出 `device_platform` 28499、`aid` 28501、`live_id` 28504、`channel` 28506、`cookie_enabled` 28508、`screen_width` 28511、`screen_height` 28513、`browser_language` 28515、`browser_platform` 28517、`browser_name` 28519、`browser_version` 28521，随后是 `msToken` 28523 与 `a_bogus` 28526；main 池同一序列出现在 `enter_from` 184830、`msToken` 184841、`a_bogus` 184843，头段 `accept-language` 184875、`priority` 184877、`Cookie` 184897。入房侧另有 `os_name` 185473、`os_version` 185475、`room_id_str` 185479、`is_need_double_stream` 185483、`insert_task_id` 185485、`live_reason` 185488。详情请求三键为 `room_id` worker 4192、`query_from` 4195、`msToken` 4197，与 lottery 池的 `query_from` 29847、`room_id` 10573 同形。窗口与房间字段段在 main 池：`window_id` 177942、`window_name` 177944、`group_name` 177947、`room_id` 177949、`web_rid` 177951、`room_title` 177953、`anchor_name` 177955、`anchor_home_url` 177958、`gift_id` 177960；worker 池另有一组驼峰 `webRid` 2876、`roomId` 2878、`roomTitle` 2880、`nickname` 2882、`secUid` 2885、`anchorId` 2887、`onlineTotal` 2889。房间号与域名两条正则作为条目出现：`live\.douyin\.com\/(\d+)` main 128310、`(^|\.)douyin\.com$` main 141488。
+
+混排计划侧（main 池）。计划结构键成段：`scope` 74152、`freeChecked` 74154、`paidChecked` 74156、`mix` 74160；额度剩余键 75685–75691 为 `freeLeft` 75685、`paidLeft` 75687、`freeRemaining` 75689、`paidRemaining` 75691；停止原因键 `paidBlocked` 78171。常量段与解析函数见 E221（`LOTTERY_BAG_SCOPES` 76614 起）。
+
+本机对应。首页列表整串见 `backend/desktop/lottery_collection_job.go:19-21`，逐项对应 worker 池 2735、2753、2755、2758、2761、2763、2765、2767、2770、2772、2774、2776；基座参数 `aid`、`app_name`、`live_id`、`device_platform`、`language`、`browser_language` 见 `backend/desktop/live_room.go:16`，站点常量见 `backend/desktop/live_room.go:15`。三类端点常量为 `backend/desktop/room_activity_collection.go:17`、`backend/desktop/red_bag_collection.go:15`、`backend/desktop/room_activity_panel.go:94`，详情整串拼装见 `backend/desktop/room_activity_collection.go:238-239`，两类回包解析分别见 `backend/desktop/room_activity_collection.go:262` 与 `backend/desktop/room_activity_collection.go:272`。钱包与背包见 `backend/desktop/account_wallet.go:17`、`backend/desktop/account_wallet.go:18`，账号身份见 `backend/desktop/live_account_session.go:14-15`。混排计划结构见 `backend/api/bag_plan.go:29-34`，取值判定见 `backend/api/bag_plan.go:100-106`、`backend/api/bag_plan.go:112`，节奏令牌见 `backend/api/bag_plan.go:47-50`，交替取号见 `backend/api/bag_round.go:60-61`。
+
+差异登记（仅记原包条目与本机名称不同，不改写含义）：原包详情请求三键中的 `query_from`、`msToken` 与入房侧的 `room_id_str`、`os_name`、`os_version`、`is_need_double_stream`、`insert_task_id`、`live_reason`、`a_bogus` 在本机源码无同名符号，本机详情串以 `enter_from` 加 `room_id` 收尾（`backend/desktop/room_activity_collection.go:239`）；`freeLeft`、`paidLeft`、`freeRemaining`、`paidRemaining`、`paidBlocked` 在本机亦无同名符号，等价判定分别落在 `backend/api/bag_plan.go:119-131` 与 `backend/api/live_lottery_progress.go:247`。
+
+### E224 · 采集链路在 worker 池的执行顺序与字段段
+
+证据：`build/.qa/e224-collect-order.txt`，脚本 `build/.qa/E219.cjs`、`build/.qa/E219b.cjs`、`build/.qa/E219d.cjs`、`build/.qa/E219f.cjs`、`build/.qa/E219g.cjs`。worker 池取 `u_worker.txt` 归一化后的非空条目并按 1 起编号，等值匹配前去除尾部反引号，口径同 E204。
+
+采集入口在 worker 池连续出现：`getCookie` 72、`getLiveRoom` 75、`getMsToken` 78、`getLotteryInfo` 80、`getRedBagInfo` 82，其后是归类函数 `judgeRedBagType` 86、`judgeRedBagSubType` 88、`checkJoinType` 91，以及队列约束 `MAX_DETAIL_TASK_QUEUE` 94、`taskQueue` 96、`isProcessingTask` 98、`shouldStop` 100。`waitForVisitDelay` 68 紧跟 `VISIT_DELAY_MIN_SECONDS` 64 与 `VISIT_DELAY_MAX_SECONDS` 66，`requiresCollectType` 70 在两者之后，说明按类型取详情前先做区间延时。
+
+请求骨架段 2716–2776 给出单次请求四要素 `method` 2716、`url` 2718、`params` 2720、`headers` 2722，以及列表参数 `aid` 2725、`app_name` 2727、`live_id` 2729、`device_platform` 2732、`enter_from` 2735、`cookie_enabled` 2737、`screen_width` 2739、`screen_height` 2741、`browser_language` 2744、`browser_platform` 2746、`browser_name` 2748、`browser_version` 2751、`channel` 2753、`request_tag_from` 2755、`need_map` 2758、`liveid` 2761、`is_draw` 2763、`inner_from_drawer` 2765、`custom_count` 2767、`action` 2770、`action_type` 2772、`enter_source` 2774、`source_key` 2776。请求头段 2784–2815 为十三项标准头，末两项 `user-agent` 2813 与 `Cookie` 2815。房间信息段 2876–2889 为 `webRid` 2876、`roomId` 2878、`roomTitle` 2880、`nickname` 2882、`secUid` 2885、`anchorId` 2887、`onlineTotal` 2889 七项。详情请求键段 4192–4197 为 `room_id` 4192、`query_from` 4195、`msToken` 4197 三项。
+
+两类面板字段各自连续：红包 `redBagId` 4322、`prizeCount` 4325、`startTime` 4327、`endTime` 4329、`luckyCount` 4331、`average` 4333、`redBagSubType` 4335；福袋 `lotteryId` 4427、`lotteryName` 4429、`lotteryType` 4431、`joinTotal` 4435、`conditions` 4439。同一组字段在 lottery 池以驼峰形式出现在 11844–11849，即 `taskType` 11844、`prizeName` 11846、`prizeCount` 11849。
+
+本机对应：列表参数见 `backend/desktop/lottery_collection_job.go:19-21`，福袋面板十一字段见 `backend/desktop/room_activity_collection.go:50-65`，红包七字段与 `box_id_str`、`send_time`、`delay_time` 见 `backend/desktop/red_bag_collection.go:17-33`，上传侧两类指标见 `backend/api/collected_bag_rooms.go:30-38`，条件键读取见 `backend/api/collected_bag_match.go:101`。逐项位置见 `build/.qa/e225-local-keys.txt`。
+
+### E225 · 采集侧、统计归档与分房条件键的四池命中矩阵
+
+证据：`build/.qa/e225-collection-keys.txt`（脚本 `build/.qa/E220.cjs`、`build/.qa/E220b.cjs`、`build/.qa/E220d.cjs`、`build/.qa/E220l.cjs`）与 `build/.qa/e225-local-keys.txt`（脚本 `build/.qa/E220c.cjs`、`build/.qa/E220m.cjs`）。口径同 E204。
+
+main 池命中：归档列连续段 178613–178632 为 `room_url` 178613、`gift_filter` 178619、`window_count` 178621、`total_count` 178623、`total_diamond` 178625、`unknown_value_count` 178627、`started_at` 178629、`finished_at` 178632；汇总统计段 43587–43599 为 `totalLotteryParticipant` 43587、`totalLotteryWin` 43589、`totalLotterySpendDiamond` 43591、`totalLotteryWinDiamond` 43593、`totalPhysicalWin` 43595、`totalRedBagParticipant` 43597、`totalRedBagWin` 43599；日历统计段 47448–47474 为 `accountNickname` 47448、`date` 47450、`lotteryParticipantCount` 47452、`lotteryWinCount` 47454、`lotterySpendDiamondCount` 47456、`lotteryWinDiamondCount` 47458、`redBagParticipantCount` 47460、`redBagWinCount` 47463、`redBagWinDiamondCount` 47465、`redBagSpendDiamondCount` 47467、`diamondCount` 47469、`createTime` 47472、`updateTime` 47474；分房条件段 78276–78313 为 `minRemainSeconds` 78276、`maxRemainSeconds` 78279、`maxOnlineTotal` 78281、`minLuckyCount` 78283、`minHitRate` 78304、`smartSelectJoinCount` 78307、`fansClubOnly` 78310、`allowFansClub` 78313。
+
+lottery 池命中：中奖历史十四项连续段 10565–10596 为 `detail_key` 10565、`task_type` 10568、`activity_id` 10570、`room_id` 10573、`web_rid` 10576、`room_title` 10578、`anchor_id` 10580、`anchor_name` 10583、`participation_command` 10585、`prize_name` 10588、`prize_count` 10590、`win_time` 10592、`room_enter_time` 10594、`room_duration_ms` 10596，同段驼峰 `detailKey` 10613、`roomEnterTime` 10615；另命中 `lottery_spend_diamond_count` 23102 与 `lottery_id` 30489。worker 池对统计与归档两组均无条目，面板字段见 E219。
+
+本机侧无同名符号、按列名或位置化 Scan 承载：统计名共十六项，即汇总七项 `totalLotteryParticipant`、`totalLotteryWin`、`totalLotterySpendDiamond`、`totalLotteryWinDiamond`、`totalPhysicalWin`、`totalRedBagParticipant`、`totalRedBagWin`，日历九项 `accountNickname`、`lotteryParticipantCount`、`lotteryWinCount`、`lotterySpendDiamondCount`、`lotteryWinDiamondCount`、`redBagParticipantCount`、`redBagWinCount`、`redBagWinDiamondCount`、`redBagSpendDiamondCount`；另有 `query_from`、`secUid`、`anchorId` 三项在四池与本机均无同名符号。本机对应：归档八列见 `backend/api/sqlite_import.go:29-32`，日统计列见 `backend/api/live_daily_history.go:16`、`backend/api/live_daily_history.go:85`，统计列见 `backend/api/statistics.go:20`，`diamondCount` 见 `backend/desktop/account_wallet.go:103`，`accountNickName` 的列映射见 `backend/api/history.go:269` 与 `frontend/web/workspace-reports.js:281`，条件键见 `backend/api/collected_bag_match.go:101`、`backend/api/collected_bag_match.go:110-119`、`backend/api/collected_bag_match.go:127`、`backend/api/collected_bag_match.go:131-141`，人数推导见 `backend/api/legacy_task_model.go:192`。逐项位置见 `build/.qa/e225-local-keys.txt`。
+
+### E226 · 原版四项顶层入口对齐与多余入口收拢
+
+证据：`build/.qa/e226-ui-alignment.txt`（渲染池来源 `build/.qa/original-ui-labels-e197.json`）、`build/.qa/e226-remaining-features.txt`，浏览器烟测脚本 `build/.qa/e226-smoke.cjs`、`build/.qa/e226-backpack-smoke.cjs`。
+
+原版 home.vue 的 `workspace-tabs` 只有四项：渲染池 1652「面板」、1654「任务模板」、1655「统计」、1657「我的背包」，`workspace-tabs` 1651；直播间采集（`collect-toolbar` 146）、账号工作区（`account-workspace` 970，含 `group-table` 972、`account-toolbar` 980、`window-layout-panel` 983、`task-scheduling-control` 988、`task-template-toolbar` 989、`task-run-actions` 992）、定时任务（`scheduled-tasks` 910）与设置（`account-settings` 1244、`settings-tabs` 1324）都是面板内分区；我的背包是独立页（`backpack-page` 751、`backpack-workspace` 754、`account-panel` 755、`account-list` 756、`backpack-content` 762）。
+
+对齐前本机有九项顶层标签，其中 `定时日报` 与 `本地数据` 是原版没有的页面，`我的背包` 反而没有独立页。本机改为四项：`frontend/web/index.html:126`、`frontend/web/index.html:129`、`frontend/web/index.html:132`、`frontend/web/index.html:135`；面板分区见 `frontend/web/index.html:151`，为工作台、浏览器分组、定时任务、直播间采集、设置；定时日报与本地数据收进设置，见 `frontend/web/index.html:1179`；本机福袋与红包测试抽屉在 0.1.281 曾默认隐藏，E281 核对原版没有该抽屉后已于 0.1.289 删除。导航切换在 `frontend/web/workspace.js:233`，日报与本地数据归到设置分区。新增 `frontend/web/workspace-backpack.js` 承载我的背包的账号勾选、钱包与背包查询，页面结构见 `frontend/web/index.html:908`。
+
+烟测：`e226-smoke.cjs` 加载页面后核对顶层四项、面板五项，依次切换工作台、我的背包、浏览器分组、日报，每次仅目标 section 可见且无 pageerror；`e226-backpack-smoke.cjs` 用桩目录和背包回包验证账号列表 2 条、勾选 1 条、查询返回 `窗口1 · 120 钻` 与 3 件礼物，状态为「已完成 1/1 个账号的钱包与背包查询」。
+
+仍缺：清空礼物、CK 管理、修改密码、邀请码激活、解绑设备、开发者选项、窗口右键菜单、一键与对角线排列；与 `build/.qa/e226-remaining-features.txt` 的 29 项部分或参考项、10 项未勾选 PRD 一并跟踪。
+
+本轮按原版四项入口完成界面收拢并新增我的背包页（E226），业务采集与分房代码未改动。0.1.280 离线包仍为九项旧界面，重出 0.1.281 后生效；真实场次的采集、参与与开奖仍待获准环境验收。
+
+
+### E227 · 原包内 1:1 重建源码、字节码回放与入库表列
+
+证据：`../reverse-engineering/src/public/electron/utils/request-signature.js`、`../reverse-engineering/qihang-legacy-reference/electron/models/lottery-manager/LotteryBagPlan.js`、`../reverse-engineering/qihang-legacy-reference/electron/models/Lottery.js`、`../reverse-engineering/VERIFY.txt`、`../reverse-engineering/PROBE7.txt`、`../reverse-engineering/PROBE8.txt`、`../reverse-engineering/PROBE13.txt`、`../reverse-engineering/PROBE14.txt`、`../reverse-engineering/PROBE15.txt`、`../reverse-engineering/db_schema.txt`。这些是 `app.asar` 内的明文 JS 与 `.jsc` 字节码对照产物；解码池口径仍同 E204。
+
+混排计划（`LotteryBagPlan.js`，与原包 27 个导出同序）。常量：`LOTTERY_BAG_SCOPES` 第 6 行、`BAG_MIX_STRATEGIES` 第 7 行、`MAX_PATTERN_SLOTS` 32 第 8 行、`MINUTE_MS` 60000 第 9 行、`BAG_SLOT_FIELDS` 七项第 10 行、`BAG_SLOT_TYPES` 第 20 行、`MAX_MIX_WEIGHT` 4 第 21 行、`DEFAULT_BAG_PATTERN` 四项第 22 行、`LEGACY_SWITCH_FIELDS` 第 30 行、`RED_BAG_COST_ONLY_SUB_TYPES` 第 31 行。判定：`resolveLotteryBagScope` 第 94 行经 `pickEnum` 第 43 行取枚举、非枚举落 `all`；`resolveBagMixPlan` 第 73 行读 `bagMixStrategy` 与 `bagMixPattern`，无效策略落 `freeFirst`、无效节奏落四项默认；`normalizeBagPattern` 第 49 行按逗号切分、转小写、`f/free→free`、`p/paid→paid`、首个未知令牌即停、上限 32；`resolveLotteryBagPlan` 第 166 行输出 `scope`、`freeChecked`、`paidChecked`、`time`、`count`、`mix` 六项，其中 `freeChecked = scope !== 'fansClubOnly'`、`paidChecked = scope !== 'freeOnly'`；`resolveBagSlotState` 第 282 行与 `evaluateLotteryBagRound` 第 330 行的收尾判定为 `time > 0` 取 `duration`、否则 `count > 0` 取 `participation`、否则未结束；`applyBagSlotState` 第 309 行按 `bagSlot`、`bagFreeRunTime`、`bagPaidRunTime`、`bagFreeCount`、`bagPaidCount`、`bagSlotCursor`、`bagSlotSeed` 顺序回写；`resetLotteryBagRound` 第 347 行清零六项并换发新的 32 位种子。
+
+字节码回放取值（`VERIFY.txt` 与 PROBE 系列，均为原包 `.jsc` 实际输出）。`resolveLotteryBagScope` 对 `fansClubOnly` 返回 `fansClubOnly`、空对象返回 `all`；`normalizeBagPattern` 对 `free,paid,free` 与 `f,p,f` 均返回三项、对 `[['free','paid']]` 返回两项、对 `0` 返回 `null`；`resolveSlotShare` 在带 `strategy` 时返回 1、否则 `null`；`pickBagSlot` 对全部受测入参返回 `null`；`resolveNextBagSlot` 恒为 `free`；`resolveMixShares` 恒为 `free:1, paid:1`；`resolveLotteryBagRequestScope` 四种入参均返回 `fansClubOnly`；五个额度判定函数与 `resolveSpendGuard`、`isRedBagCostOnlyConfig` 在受测入参下分别返回 `false` 与 `null`；`hasLotteryBagBudget` 仅 `time:100`、`count:3` 为 `true`，`time:0,count:0`、`time:0`、空对象为 `false`。`VERIFY.txt` 另有九处 jsc 与重建 js 的差异，一律以 jsc 为准：`pickBagSlot` 取 `null`；`isLotterySpendLimitReached`、`isLotteryTotalSpendLimitReached`、`isRedBagCostOnlyConfig`、`hasLotteryBagBudget` 取 `false`；`resolveLotteryBagRequestScope` 取 `fansClubOnly`；`resolveBagSlotState` 与 `resolveLotteryBagPlan` 取 jsc 的形状与四项默认节奏；`Lottery.keys` 取 jsc 的两项 `createTaskRuntime`、`isOutsideRedBagRange`。上述取值与本机 `backend/api/bag_plan.go:99-117`、`backend/api/bag_plan.go:64-89` 的 `go test` 结果逐项一致。
+
+签名实现（`request-signature.js`，明文）。`getABogus` 第 106 行：取 `url` 问号后的查询串并拼接字面量 `dhzx`（第 107 行），`data` 亦拼接 `dhzx`（第 108 行），经 `getGarbledString` 第 165 行后用字母表 `Dkdpgh2ZmsQB80/MfvV36XI1R45-WUAlEixNLwoqYTOPuzKFjJnry79HbGcaStCe`（第 110 行）按三位一组输出。`get_arr29` 第 461 行定长 55 槽，其中 `arr[0] = 41` 第 479 行、`ua_salt = 1` 第 472 行、`6241` 第 520 行写入 `arr[41..44]` 第 521 行起、`6383` 第 525 行写入 `arr[45..48]` 第 526 行起；`get_arr2` 第 603 行的窗口序列为 `2056,1080,2056,1201,2056,1201,2056,1329,Win32` 第 610 行（非 Win 分支为 `…,MacIntel` 第 607 行）；UA 侧另用字母表 `ckdp1h4ZKsUB80/Mfvw36XIgR25+WQAlEi7NLboqYTOPuzmFjJnryx9HVGDaStCe` 第 685 行；`getNumList` 第 622 行按三位混入随机令牌。原包 `Lottery.js` 另给出 `DEFAULT_BROWSER_API_BASE_URL`、`DEFAULT_ACCOUNT_REQUEST_TIMEOUT_MS` 30000、`DISPOSE_GRACE_MS` 300000，以及 `getTaskType`、`getAccountTaskTotals` 十项驼峰计数、`getTaskSessionMetrics` 四项、`buildMsToken`、`webviewCookieToHeaderCookie`、`getChromePath`；引擎协议八项为 `engine-ready`、`engine-crash`、`create`、`slot-message`、`slot-error`、`slot-exit`、`terminate`、`shutdown`，通道与客户端两个类名为 `TaskChannel`、`TaskEngineClient`。
+
+入库表列（`db_schema.txt`，原包内置 SQLite，共 16 个对象）。列序即导入列序：`winning_detail` 21 列，含 `detail_key`、`participation_command`、`prize_name`、`prize_count`、`win_time`、`room_enter_time`、`room_duration_ms`；`gift_send_record` 22 列，含 `record_key`、`batch_key`、`window_id`、`anchor_home_url`、`gift_id`、`gift_name`、`gift_image_url`、`unit_diamond`、`value_source`、`sent_at`、`send_date`；`gift_send_batch` 15 列，含 `batch_key`、`room_url`、`gift_filter`、`window_count`、`total_count`、`total_diamond`、`unknown_value_count`、`started_at`、`finished_at`；`history` 21 列，九项计数码加 `physical_count`、`diamond_count`、`upload_time`，唯一键为 `account_code` 与 `date`。索引 10 个，其中 `idx_winning_detail_key` 对 `detail_key` 唯一。
+
+本机对应。计划结构与判定见 `backend/api/bag_plan.go:21-40`（三结构的九个 json 标签与第 166 行原包形状一一对应）、`backend/api/bag_plan.go:99-117`、`backend/api/bag_plan.go:64-89`、`backend/api/bag_plan.go:119-155`、`backend/api/bag_plan.go:157-176`；交替取号见 `backend/api/bag_round.go:60-71`、`backend/api/bag_round.go:113-141`、`backend/api/bag_round.go:176-177`、`backend/api/bag_round.go:93-104`、`backend/api/bag_round.go:242`；收尾原因见 `backend/api/live_lottery_progress.go:236-247`；导入列序见 `backend/api/sqlite_import.go:29-32`；礼物单价回填见 `backend/api/red_bag_gift_prices.go:36-42`；均值与总额区间判定见 `backend/api/bag_task_rules.go:192`、`backend/api/bag_task_rules.go:202`；`retryCount` 退避见 `frontend/web/workspace.js:853-859`；持久化浏览器上下文见 `backend/desktop/playwright_browser.go:183`；列名映射见 `backend/api/history.go:269` 与 `frontend/web/workspace-reports.js:281`。
+
+### E228 · 活动发现的五个来源端点与首页标记键
+
+口径更正：原版没有“活动下发”“场次批次”或“批次下发”的用户操作。活动实体由采集线程在首页列表和两类详情端点读取；任务批次只是批量启动窗口后的本机关联编号，不参与活动发现。真实操作顺序见 E232。
+
+证据：`build/.qa/e222-keys.txt` 的 worker 池采集顺序段，本机 `backend/desktop/` 常量与解析结构。口径同 E204。
+
+来源端点。活动数据全部来自 `https://live.douyin.com/` 下的五个 webcast 接口，本机以常量固定：首页列表 `backend/desktop/lottery_collection_job.go:18`（`/webcast/feed/`，整串含 `need_map=1`、`liveid=1`、`is_draw=1`、`inner_from_drawer=0`、`custom_count=8`、`action=load_more`、`action_type=loadmore`，见 `backend/desktop/lottery_collection_job.go:19-21`）；入房 `backend/desktop/room_activity_collection.go:17`（`/webcast/room/web/enter/`）；福袋详情 `backend/desktop/room_activity_panel.go:94`（`/webcast/lottery/melon/lottery_info/`）；红包详情 `backend/desktop/red_bag_collection.go:15`（`/webcast/luckybox/box/list/`）；钱包与背包 `backend/desktop/account_wallet.go:17`、`backend/desktop/account_wallet.go:18`（`/webcast/wallet/info/`、`/webcast/props/mine/`），身份 `backend/desktop/live_account_session.go:14`、`backend/desktop/live_account_session.go:15`。基座参数串见 `backend/desktop/live_room.go:16`。
+
+首页标记键。列表按 `status_code` 与 `data` 解析，见 `backend/desktop/lottery_collection_discovery.go:201`；每条房间取 `data[].owner.web_rid`、`data[].others.web_enter_benefit_point_data.has_ongoing_lottery`、`data[].others.web_enter_benefit_point_data.has_ongoing_lucky_money` 三项，见 `backend/desktop/lottery_collection_discovery.go:218-225`。入房回包只读 `data.id_str` 与 `data.user_count`，见 `backend/desktop/room_activity_collection.go:42-43`。两类详情各自的承载键为福袋 `data.lottery_info`（`backend/desktop/room_activity_collection.go:262`、`backend/desktop/room_activity_panel.go:307`）与红包 `data` 数组（`backend/desktop/room_activity_collection.go:272`），红包行内身份为 `box_id_str`、`send_time`、`delay_time`（`backend/desktop/red_bag_collection.go:30-32`）。详情串以 `enter_from` 加 `room_id` 收尾，见 `backend/desktop/room_activity_collection.go:238-239`。
+
+执行顺序沿用原包 worker 池：`getCookie` 72、`getLiveRoom` 75、`getMsToken` 78、`getLotteryInfo` 80、`getRedBagInfo` 82，其后 `judgeRedBagType` 86、`judgeRedBagSubType` 88、`checkJoinType` 91，队列受 `MAX_DETAIL_TASK_QUEUE` 94、`isProcessingTask` 98、`shouldStop` 100 约束，即先列表标记、再按类型取两类详情、归类后入库，与本机 `backend/desktop/lottery_collection_job.go:19` 与 `backend/desktop/room_activity_collection.go:230` 的分派一致。
+
+### E232 · 原版开始任务、自动采集与活动发现的真实顺序
+
+证据：`build/.qa/e229-original-components/Home.js`、`Collect.js`，原包渲染资源 `public/dist/assets/home-DTgJ7e7g.js`，复核记录 `build/.qa/e232-original-start-sequence.txt`。口径同 E204。
+
+原版没有“活动下发”或“批次”用户步骤。`Home.js` 3023-3030、3034-3041、3057-3064 的任务启动负载只有 `accounts`、`config`、`taskConcurrency`、`type`，没有活动编号、活动列表、场次批次或下发确认。界面入口仍是“开始任务”。
+
+原版点击开始任务后的顺序：`Home.js` 2971-3003 校验分组和窗口、解析主模板与临时休息模板及必需采集类型；3023 `setRequiredTypes(requiredTypes)`；3023-3030 采集已在运行时直接 `invoke(lottery.start, ...)`；3031-3034 采集未运行时先 `checkConfig("home")`，再 `startCollect(requiredTypes)`，成功后才 `invoke(lottery.start, ...)`；3047-3058 配置检查失败时确认并导入 CK，然后同样先 `startCollect` 再启动任务；3071 取消时停止任务和采集。
+
+`Collect.js` 456、467、484、557-587 证明原版面板确有“直播间采集”、采集中/未启动、已扫描、福袋、红包、可用 CK 和 `start-collect`/`stop-collect`。它是面板内的独立控制，不是必须先完成的前置步骤；开始任务会在采集未运行时自动启动采集。本机 `frontend/web/workspace.js` 1628-1661 已按相同分支处理，开始按钮只受选窗和模板约束，不受采集状态约束。
+
+活动详情属于采集线程内部步骤。首页 `webcast/feed` 只返回房间和活动标记；活动编号、截止时间、份数及参与条件来自福袋 `lottery_info` 与红包 `red_packet_infos` 详情回包，worker 顺序见 E224。上传队列的 `batch` 只是多条活动的 JSON 分片；批量启动的 `batch_id` 只关联本次启动的任务，供停止和状态查询使用。两者都不是用户选择的“活动批次”，也不是“活动下发”阶段。
+
+### E233 · 打开窗口的 success/focused/focusError 契约
+
+证据：`build/.qa/e229-original-components/Home.js:3125-3136`；原包 main 池 `MAP_main.txt:13547`/`:13549`、`ids_main.txt:12071`/`:12073`、`e_main.txt:43417`/`:43419`；本机 `backend/desktop/browser_accounts.go`、`backend/desktop/playwright_browser.go`、`frontend/web/workspace-account-workspace.js`；测试 `backend/desktop/browser_accounts_test.go`、`build/.qa/e230-account-workspace-smoke.cjs`。
+
+原版渲染侧调用 `invoke("browser-open-and-focus", { windowId })`：`success !== true` 时报错；`focused === false` 时警告“窗口 X 已打开，但置前台失败：focusError”；否则提示“窗口 X 已打开/唤醒并置前台”。主进程字符串池中 `focused` 与 `focusError` 相邻出现，确认该回包属于原版主进程契约。
+
+本机账户打开改由 `accountBrowserOpenResponse` 生成回包：正常打开返回 `{"success":true,"focused":true}`；`BringToFront` 失败包装为 `browserFocusError`，返回 HTTP 200 与 `{"success":true,"focused":false,"focusError":"..."}`；导航、会话和运行时错误仍保留原来的错误码。窗口右键“打开窗口”按成功、置前台失败、打开失败三段提示，文案与原版一致。
+
+置前台失败只属于 `browser-open-and-focus` 的账户打开入口。后续修正把 `focusBrowserPage(page, required)` 分成两种语义：账户打开要求成功并返回 `focused/focusError`；采集、任务房间、手动房间和背包导航只尽力置前，失败不再中断已经加载的页面。
+
+验证：`go test -run 'TestAccountBrowser' ./...` 通过；E230 冒烟输出 `focusWarning` 为“窗口「窗口一」已打开，但置前台失败：前台拒绝”，`failures` 为空；`scripts\verify.ps1` 全量桌面/API 测试、vet、JS 语法和工作区布局检查通过。
+
+### E234 · 窗口九项统计是任务快照，不是历史累计
+
+证据：`build/.qa/e229-original-components/Home.js` 3196-3235、3304-3320、3393、3455-3465、3810；`../reverse-engineering/qihang-legacy-reference/electron/models/Lottery.js` 22-36；`build/.qa/e234-window-stats-lifecycle.txt`。口径同 E204。
+
+原版新窗口对象把 `walletDiamonds`、两类参与/中奖/钻石/消耗等字段全部初始化为 0。任务运行期间，`update-account` 和 `update-account-batch` 按 `windowId` 把任务快照合并进窗口行；`get-task-status` 在存在 `tasks` 时也做同样合并。`Lottery.js` 的 `getAccountTaskTotals(progress)` 证明计数来自任务 `progress` 的十项 snake_case 字段，不是历史库查询。
+
+因此本机 `backend/api/browser_accounts.go` 对未运行窗口返回 0 是正确口径，不应改成历史 SQL。运行中由 `backend/api/live_lottery_batch.go` 的 `readLiveLotteryTaskStats` 从 `live_lottery_attempts` 汇总当前任务，`frontend/web/workspace.js` 1927-1934 优先使用任务成员快照。
+
+剩余差异：原版 `get-task-status` 返回全部任务；本机 `LiveLotteryRunStatus` 只返回当前一个批次或单任务。多个独立批次同时运行时，未包含在当前回包里的窗口会回落到窗口行的 0。该项已登记，另行处理。
+
+### E235 · 原版采集来源是 CK，不是独立采集浏览器
+
+证据：`build/.qa/e229-original-components/Collect.js` 387-448、467、557-578；`build/.qa/e229-original-components/CkManager.js` 266-268、315-336、399-449、469-499；记录 `build/.qa/e235-collector-ck-contract.txt`。口径同 E204。
+
+原版 `update-config` 把状态为 1 的 CK 数组写入配置；`checkConfig` 只有在该数组非空时返回成功，随后 `start-collect` 接收含 `cookies` 的配置。没有可用 CK 时，home 模式提示“未添加采集 CK，是否继续使用当前运行的账号 CK 进行采集并开始任务？”，确认后导入当前运行账号的 CK 再启动采集。CK 管理用 `getAccountInfo({cookie})` 的 `status_code` 判定可用/失效。
+
+本机手动“开始采集”当前使用 `manual-<userID>` 独立 Playwright 资料，需要单独登录；`frontend/web/workspace-ck.js` 的手动添加把状态写为 0，导入和检查按钮仍提示未接入。该差异属于 COL-01，不能把本机独立采集资料说成原版方式。下一步应补 CK 校验与 CK 驱动的采集上下文，并用隔离请求验证 `start-collect` 的 `cookies` 输入。
+
+该差异已在 E236 修正：手动采集和开始任务都优先使用 status=1 的 CK；没有 CK 时只用当前运行账号窗口，不再打开 `manual-<userID>` 采集资料。
+
+### E236 · 采集来源改为 CK/运行账号会话，移除手动采集资料
+
+证据：`build/.qa/e229-original-components/Home.js` 3023-3030、3034-3041、3057-3064；`Collect.js` 387-448、467、557-578；`CkManager.js` 484-499；记录 `build/.qa/e236-collection-ck-source.txt`。口径同 E204。
+
+原版没有“活动下发”或“场次批次”用户步骤。开始任务只提交账号、模板配置、并发数和类型；采集未运行时先 `checkConfig("home")`、`startCollect(requiredTypes)`，成功后才启动任务。活动详情由采集线程内部读取。原版采集配置携带 status=1 的 CK 数组，未配置时才提示使用当前运行账号的 CK。
+
+本机源码把 `StartLotteryCollection` 改为接收 CK：每个 CK 建立独立无界面 Playwright BrowserContext，详情工作页按来源轮转；开始任务时优先用可用 CK 启动采集，没有 CK 时使用所选分组中正在运行的已登录窗口。`StartLiveTasksUsingGroupCollection` 和定时采集不再用 `manual-<userID>` 兜底。`manualLiveRoomDirectory` 只剩手动打开直播间入口，不再属于采集链路。
+
+`frontend/web/workspace-collection.js` 手动“开始采集”只传 status=1 的 CK，无 CK 时按原版手动入口提示且不启动；`workspace-ck.js` 的手动添加和“检查全部”调用 `CheckLotteryCookies` 写回 1/2 状态。原厂 BitBrowser/SeekBrowser IPC 不调用；分组导入已在 E239 以本机 Playwright 资料读取接入，未伪造成功。
+
+隔离测试新增 CK 头解析、去重、运行窗口枚举、采集不引用手动资料和绑定存在性检查；`scripts\verify.ps1` 全量通过。真实 CK 采集、同场参与回执与开奖结果仍需获准场次验收。
+
+### E237 · 原版执行入口复核：没有活动下发，采集是面板内工具条
+
+证据：`build/.qa/e229-original-components/Home.js` 2971-3074、3841-3865；`Collect.js` 587-615；记录 `build/.qa/e237-original-execution-order.txt`。REA 打开原包 `C:\Users\Admin\Desktop\启航_2.0.6.exe`，确认 SHA-256 `b9606ff28657be6684f03e4e1b2218be422b7e0264226436329354d2856fce43`；对应 ASAR 为 `C:\workspace\dy\reverse-engineering\resources\app.asar`，SHA-256 `d6bbb7a85cd41af22358ccb0aea89e15aff89ddd4d049c206fc8e01d9a2ee2a9`。
+
+原版顶层入口只有面板、任务模板、统计、我的背包四项。“直播间采集”是面板内工具条，包含 CK 管理、采集线程和开始/停止采集，不是独立页面或开始任务前的必做步骤。点击“开始任务”时，采集已运行则直接启动任务；采集未运行则先 `checkConfig("home")`、`startCollect(requiredTypes)`，成功后才 `lottery:start`。启动负载只有 `accounts`、`config`、`taskConcurrency`、`type`，没有活动编号、活动列表、活动批次或场次批次。活动详情由采集线程内部读取。
+
+本机顶层入口和工具条位置与上述结构一致；`frontend/web/workspace.js` 1646-1663 按运行状态分支。此前把上传队列 `batch` 或本机批量 `batch_id` 表述为“活动下发/场次批次”是错误的，已从当前需求状态删除。真实 CK 采集、同场参与回执和开奖结果仍待获准场次验收。
+
+### E238 · 无可用 CK 的开始任务确认与多批任务状态汇总
+
+证据：`build/.qa/e229-original-components/Home.js` 3031-3058、3069-3071、3455-3465；`Collect.js` 411-448；记录 `build/.qa/e238-no-ck-prompt-and-multi-batch-status.txt`。原版在采集未运行且 `checkConfig("home")` 失败时显示两类 CK 提示，用户确认后才继续导入 CK、启动采集并启动任务；`get-task-status` 返回全部 tasks，而不是只返回一个批次。
+
+本机 `frontend/web/workspace.js` 已加入同样的两类确认文案，取消时不再启动任务。`backend/api/live_lottery_batch.go` 新增全部活动任务读取：同一 batch 时保留 batchId，多批同时运行时省略 batchId，前端按窗口逐个停止；没有活动任务时仍回包最近的完成记录。原厂 BitBrowser/SeekBrowser IPC 不调用，分组导入由 E239 以本机 Playwright 资料读取承载，不伪造导入成功。`TestSharedLiveLotteryBatchID`、`TestTaskStartUsesOriginalNoCKCookiePrompt` 和 `build/.qa/e238-smoke.cjs` 通过；冒烟记录见 `build/.qa/e238-smoke.txt`。
+
+### E239 · 分组 CK 导入与原版七项汇总
+
+证据：`build/.qa/e229-original-components/CkManager.js` 338-349、351-463；`Home.js` 3031-3058、3069-3071；记录 `build/.qa/e239-group-ck-import.txt`、`build/.qa/e239-ck-import-smoke.txt`。口径同 E204。
+
+原版“导入 CK”顺序：分组列表来自浏览器服务且窗口数为 0 的分组禁用；没有选择分组时提示“请选择分组”；按分组读取窗口列表，失败或全部分组无窗口时分别提示“选择的分组窗口列表获取失败”或“选择的分组下没有窗口”；逐个窗口读取详情 Cookie，空值、格式错误和读取失败分别计数；用 `webviewCookieToHeaderCookie` 规则过滤空 name 并用 `name=value; name=value` 连接；按 `cookieList` 去重；新增项逐条调用 `getAccountInfo({cookie})`，命中 `status_code` 为 0 写可用，否则写失效，每两条间隔 100 毫秒；最后写回 `cookieList`。
+
+原版汇总的“可用”是本次新增且校验通过的条数，不是列表总可用数。全部为重复项时仍显示“新增 0 个……重复 N 个”；若列表中没有任何可用 CK，则返回“导入完成，但没有可用 CK”；有可用 CK 时返回“导入分组 CK 成功”。原版使用 BitBrowser/SeekBrowser 窗口详情 IPC；本机 `backend/desktop/collection_import.go` 在独立 Playwright 架构下读取同一分组窗口的持久化资料，已打开资料复用现有 BrowserContext，未打开资料用同一持久化目录启动无界面上下文并立即关闭。`seq` 只按分组窗口顺序展示，不参与业务。
+
+本机 `frontend/web/workspace-ck.js` 已按上述七项汇总修正；`frontend/web/workspace-account-workspace.js` 从所选窗口所属分组导入；`frontend/web/workspace.js` 在无可用 CK 时先确认，导入到可用 CK 后才启动采集和任务，取消或导入失败均不启动。E239 冒烟验证空窗口分组禁用、导入参数、CK 校验、首次写回、重复导入和原版汇总文案；E238 冒烟验证取消确认不启动，确认后按“导入 CK -> 校验 -> 启动采集与任务”的顺序调用。真实登录资料的现场分组导入、真实平台 CK 采集、同场参与回执和开奖结果仍需获准场次验收。
+
+### E240 · 0.1.283 源码、运行栈与交付包重建
+
+证据：`build/.qa/e240-package-rebuild.txt`、`build/.qa/e238-smoke.txt`、`build/.qa/e239-ck-import-smoke.txt`、`build/offline-windows-amd64-0.1.283-verified/SHA256SUMS.txt`。原版要求沿用 E232、E237、E239；本轮不改变已核对的原版操作顺序。
+
+`mygo.json`、`docker-compose.yml` 和文档已统一为 0.1.283。`scripts\verify.ps1` 全量通过，含桌面与 API 的 Go 测试、Go vet、前端语法和工作区布局检查。镜像 `qihang-replica-api:0.1.283` 已构建并切入 Compose，`qihang-api` 与 `qihang-postgres` 均 healthy；`/health` 返回 PostgreSQL、本机 Go 服务和 `ok=true`，数据库仍使用原 `qihang-postgres` 卷。升级后计数为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。
+
+桌面用 MyGo 0.10.0 在 `golang:1.27.3-alpine` 下重建，`QihangLocal.exe` 为 15,706,112 字节，安装包 `qihang-local-setup-0.1.283-amd64.exe` 为 4,788,257 字节。二进制内已核对到“直播间采集”“我的背包”“导入分组 CK 成功”，确认修正后的四项入口和分组导入逻辑已随包。离线包位于 `build/offline-windows-amd64-0.1.283-verified/`，七项 SHA-256 与清单逐项一致。
+
+本机 Playwright 安装目录当前混有 Linux 根目录条目和重解析点，直接压缩会生成约 3.4 GB 的错误 ZIP。交付包改用 0.1.280 包内同一 Playwright 1.61.1 / chromium-1228 的干净运行时（424 项、299,540,353 字节），必需项齐全且非 Windows 条目为 0；`scripts\export-offline.ps1` 已增加污染检查和 `-PlaywrightRuntimeArchive` 参数。真实登录资料的现场分组导入、真实平台活动详情、同场参与回执和开奖结果仍需获准测试场次验收。
+
+### E241 · 0.1.284 原版开始任务与取消顺序复核
+
+证据：`build/.qa/e229-original-components/Home.js` 2971-3071、`Collect.js` 456-587、`build/.qa/e232-original-start-sequence.txt`、`build/.qa/e237-original-execution-order.txt`、`build/.qa/e241-original-start-flow-recheck.txt`、`build/.qa/e238-smoke.txt`。
+
+原版没有“活动下发”“场次批次”或“活动批次”用户步骤。用户只选择窗口、模板并点击“开始任务”。原版先校验分组和窗口、组装主模板与临时休息模板、设置必需采集类型；采集已运行时直接 `lottery:start`，未运行时先 `checkConfig("home")`、`startCollect(requiredTypes)`，成功后才启动任务。启动负载只有 `accounts`、`config`、`taskConcurrency`、`type`。活动详情由采集线程按 `getCookie -> getLiveRoom -> getMsToken -> getLotteryInfo/getRedBagInfo` 内部读取，不是用户前置步骤。
+
+无可用 CK 时，原版提示确认；点“取消”后先调用 `lottery.stop`，再调用 `stop-collect`。本机 `frontend/web/workspace.js` 与 `workspace-collection.js` 已按相同顺序调用 `Workspace.StopAllLiveLotteryTasks`、`Workspace.StopLotteryCollection`，`backend/desktop/live_lottery_commands.go` 提供停止全部任务并清理队列的实现。
+
+验证：`scripts\verify.ps1` 全量通过；`TestDetachAllLiveLotteryTasksCancelsJobsAndQueue`、`TestTaskStartUsesOriginalNoCKCookiePrompt`、`TestLiveTaskQueueResizesAndCancelsPendingWindows`、`TestFrontendFileBudget` 通过；E238 冒烟显示取消时 `starts=[]`、`stops=[Workspace.StopAllLiveLotteryTasks, Workspace.StopLotteryCollection]`，确认时先导入 CK、校验，再启动采集和任务，`failures=[]`。真实平台活动详情、同场参与回执和开奖结果仍未验收。
+
+### E242 · 0.1.284 源码、运行栈与交付包重建
+
+证据：`build/.qa/e242-package-rebuild.txt`、`build/offline-windows-amd64-0.1.284-verified/SHA256SUMS.txt`、`build/.qa/e238-smoke.txt`、`build/.qa/e239-ck-import-smoke.txt`。
+
+`mygo.json`、`docker-compose.yml` 和文档统一为 0.1.284。`scripts\verify.ps1` 全量通过，含桌面与 API 的 Go 测试、Go vet、前端语法和工作区布局检查。镜像 `qihang-replica-api:0.1.284` 已切入 Compose，`qihang-api` 与 `qihang-postgres` 均 healthy；`/health` 返回 PostgreSQL、本机 Go 服务和 `ok=true`，数据库仍使用原 `qihang-replica_qihang-postgres` 卷。切换前后计数均为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。
+
+桌面用 MyGo 0.10.0 的既有 installer 逻辑重建，NSIS 为 3.08-3+deb12u1；`QihangLocal.exe` 为 15,707,648 字节，文件/产品版本均为 0.1.284，安装包 `qihang-local-setup-0.1.284-amd64.exe` 为 4,869,277 字节。二进制内已核对到“直播间采集”，确认面板内采集工具条随包。离线包位于 `build/offline-windows-amd64-0.1.284-verified/`，七项 SHA-256 与清单逐项一致；Playwright 运行时为已验证的 1.61.1 / chromium-1228（424 项、299,540,353 字节），非 Windows 条目为 0。
+
+E238 与 E239 冒烟重新通过：取消开始任务时严格先停全部任务再停采集；确认后按“导入 CK、校验、启动采集与任务”的顺序执行；分组 CK 导入的空窗口禁用、重复导入和七项汇总均符合原版。真实登录资料的现场分组导入、真实平台活动详情、同场参与回执、开奖结果、真实定时运行、钱包/礼物背包清空与扣费对账、真实飞书收件仍需获准测试场次验收，不能用本机构建或模拟回执替代。
+
+### E243 · 原版没有“活动下发”步骤，采集是面板内工具条
+
+证据：`build/.qa/e229-original-components/Home.js` 2971-3071、`Collect.js` 456-587、`build/.qa/e243-no-activity-dispatch.txt`、`build/.qa/e226-smoke.cjs`。
+
+原版开始任务只有一条用户操作链：选择窗口和模板后点击“开始任务”。程序先校验分组和窗口、解析主模板与临时模板、调用 `setRequiredTypes(requiredTypes)`；采集已运行时直接 `invoke(lottery:start, payload)`，采集未运行时先 `checkConfig("home")`、`startCollect(requiredTypes)`，成功后才启动任务。`lottery:start` 负载只有 `accounts`、`config`、`taskConcurrency`、`type`，没有活动编号、活动列表、活动批次或场次批次。
+
+“直播间采集”在原版 `Collect.js` 中确实存在，但它是面板内工具条，提供 CK 管理、采集线程数、开始/停止采集和扫描计数；它不是独立采集页，也不是开始任务前的必做步骤。活动详情由采集线程内部读取；上传队列的 `batch` 是请求分片，本机批量任务的 `batch_id` 只用于停止和状态查询。此前把它写成“活动下发/场次批次”是错误的，已从当前 PRD、功能目录和 README 中纠正。
+
+本机当前顶层只有面板、任务模板、统计、我的背包四项，采集工具条位于面板内；`e226-smoke.cjs` 已检查页面不存在“活动下发/活动批次/活动详情获取”文案。真实平台活动详情、参与回执和开奖仍需获准场次验收，不能用本记录替代。
+
+### E244 · 0.1.284 开始任务顺序逐行对照：原版没有活动下发
+
+证据：`build/.qa/e229-original-components/Home.js` 2971-3071、`Collect.js` 512-618、`build/.qa/e244-start-flow-no-dispatch.txt`、`frontend/web/workspace.js` 1641-1690、`backend/desktop/collection_group_job.go` 83-153、`build/.qa/e350-smoke.json`。
+
+原版开始任务只有一条链：校验分组与窗口 → 组装主模板和临时模板 → `setRequiredTypes(requiredTypes)` → 采集已运行时直接 `lottery:start`；未运行时 `checkConfig("home")` → `startCollect(requiredTypes)` → `lottery:start`；配置失败时确认后 `bitBrowserImportCookies(分组)` → `startCollect` → `lottery:start`；取消时 `lottery:stop` → `stop-collect`。三处启动负载都只有 `accounts`、`config`、`taskConcurrency`、`type`，没有活动编号、活动列表、活动批次或场次批次。
+
+“直播间采集”在原版 `Collect.js` 512-618 是面板内工具条（状态、已扫描、福袋、红包、可用 CK、采集线程、CK 管理、开始/停止采集），不是独立页面，也不是开始任务前的必做步骤。活动详情只在采集线程内部读取；上传分片 `batch` 和本机批量 `batch_id` 都是内部编号。
+
+本机 `frontend/web/index.html` 顶层仍只有面板、任务模板、统计、我的背包；采集工具条在面板内；`workspace.js` 1641-1670 按采集运行状态分支，未运行时先准备并启动采集，成功后才启动任务。2026-11-29 在 `127.0.0.1:8899` 重跑 `e226-smoke.cjs`，`nav=["面板","任务模板","统计","我的背包"]`、`subnav=false`、`activityUi=false`、`failures=0`、`errors=0`。真实平台活动详情、同场参与回执和开奖结果仍未验收。
+
+### E245 · 原版背包送礼的 5 段 DOM 脚本与调用顺序
+
+证据：`build/.qa/e347-gift-closure.json`、`build/.qa/e347-gift-closure.txt`、`build/.qa/e292-mock-trace.log`、`build/.qa/e245-backpack-original-dom-scripts.txt`。
+
+运行时读取原版 `GiftBackpackCleaner.sendBackpackGifts` 的 `[[Scopes]]` 闭包，取得 5 段 DOM 脚本原文：`_0x196cfb` 等“更多”可见、`_0x2b831c` 取“更多”中心点、`_0xa3eb91` 等背包面板、`_0x14727e` 取“背包”标签中心点、`_0x5a6979` 取礼物面板关闭按钮。`e292-mock-trace.log` 记录原版函数原样执行的顺序：等“更多”→点击“更多”→等 `/webcast/props/mine/`→`response.json()`→等背包面板→点“背包”→等 `/webcast/props/consume/`→`response.json()`→访问 `arg.frames` 后阻塞。
+
+结论：原版送礼入口在直播间礼物面板内切到“背包”标签，再触发平台 `/webcast/props/consume/` 消耗回执；不是独立页面。第 12 步之后需要真实 Playwright Frame 才能继续观察，纯 JS mock 不满足原生 Frame 行为，因此选礼物、数量、确认、库存变化和关闭面板仍未取得原版证据。本机非探测模式继续阻止伪造清空成功。
+
+### E246 · 0.1.284 原版背包送礼完整序列与回执契约
+
+证据：`build/.qa/e246-trace.log`、`build/.qa/e256-original-gift-click.js`、`build/.qa/e246-backpack-send-flow.txt`、`build/.qa/e246-gift-panel.html`、`build/.qa/e257-consume-body.json`。
+
+在原始 main 进程中把真实 Playwright Page 包装对象传给原版 `sendBackpackGifts`，页面为受控礼物面板，路由拦截 `/webcast/props/mine/` 与 `/webcast/props/consume/`。关键发现：`arg.frames` 是方法而不是数组；传数组会让原版抛错并导致主进程退出，传可调用且带 length/下标/迭代器的对象后流程继续。
+
+完整顺序：title/url → 等 `/props/mine/`（20 秒）→ 取“更多”中心点并点击 → 等背包面板（60 秒，polling 300）→ 取“背包”标签中心点并点击 → 约 1.5 秒后等 `/props/consume/`（8 秒）→ `frames()` 逐帧 `isDetached()` → `frame.evaluate` 点击礼物卡片 → 对下一个礼物重复 → 取关闭按钮并点击 → 键盘收尾 → 返回结果。礼物卡片脚本要求可见 `[role="tabpanel"]`、含 img、文本含“过期”、宽高 > 20，命中后 `card.click()`，见 `e256-original-gift-click.js`。
+
+消耗回执逐项试验：只有 `data.result` 为真才确认发送；`data.msg_id` 写入 `sentRecords[].msgId`；`data.status_code` 在 result 为真时不影响；礼物编号、名称、单价取自 `/props/mine/` 的 `prop_lists`。结果对象含 `success`、`clickedCount`、`clickCount`、`unconfirmedCount`、`stockOutCount`、`sentByGift`、`sentValueByGift`、`sentDiamondTotal`、`unknownValueCount`、`sentRecords`、`room`、`apiGifts`、`reason`，完整样例见 `e246-backpack-send-flow.txt`。
+
+E246 阶段本机仍只有“仅探测直播间”入口，非探测模式继续阻止伪造清空成功。E258 已按该序列接通本机逐件清空，并用同一受控页面核对结果字段；真实抖音礼物卡片、真实 consume 回包与库存变化仍需获准会话验收。
+
+### E258 · 原版背包消耗回执边界与本机逐件清空
+
+证据：`build/.qa/e258-false-trace.log`、`build/.qa/e258-stockout-trace.log`、`build/.qa/e258-backpack-receipt-boundaries.txt`、`build/.qa/e258-parse-consume.js`、`build/.qa/e258-parse-consume.json`、`backend/desktop/backpack_clear.go`、`backend/desktop/backpack_clear_test.go`。
+
+在原版 main 进程的真实 Playwright 页面中分别回放普通失败和库存不足回包。`status_code=10001, data.result=false` 时 `clickedCount=0, clickCount=2, unconfirmedCount=2, stockOutCount=0`；`status_code=90501, data.result=true` 时 `clickedCount=0, clickCount=2, unconfirmedCount=0, stockOutCount=2`。直接调用原版 `parseConsumePayload` 扫描 `0..300000`，只有 `90501` 使 `notEnough=true`。成功回执才把 `data.msg_id` 写入 `sentRecords[].msgId`。
+
+本机 `ClearBackpackGifts` 按 E246/E258 顺序读取标题、监听 `/webcast/props/mine/`、鼠标 `Up + Click` 点击“更多”、等背包面板、点击“背包”、等待 1.5 秒、解析 `prop_lists`，对每件礼物按 `qty` 逐件点击，每次等待 `/webcast/props/consume/` 8 秒。普通失败计入 `unconfirmedCount` 并停止该礼物剩余数量；`status_code=90501` 优先于 `data.result`，计入 `stockOutCount` 并停止该礼物剩余数量；成功才逐件写 `sentRecords`。`clickedCount = clickCount - unconfirmedCount - stockOutCount`。前端非“只探测”分支已调用 `Workspace.ClearBackpackGifts` 并显示平台确认件数、钻石、未确认、库存不足和礼物明细。
+
+验证：`scripts\verify.ps1` 全量通过；`go test ./backend/desktop -count=1` 通过，`backpack_clear_test.go` 覆盖原版逐件点击顺序、成功/普通失败/库存不足计数、`msgId`、无 `mouse.move`、1500ms 与每次 400ms 等待。边界：真实抖音礼物卡片、真实 `/props/consume/` 回执、库存前后变化和历史入库仍需获准会话验收；单价字段的原版边界已由 E262 补齐。
+
+### E262 · 原版背包礼物单价边界与本机对齐
+
+证据：`build/.qa/e262-backpack-diamond-value-boundaries.txt`、`build/.qa/e261-unknown-value-trace.log`、`build/.qa/e261-null-value-trace.log`、`build/.qa/e261-zero-value-trace.log`、`build/.qa/e261-negative-value-trace.log`、`build/.qa/e261-bad-string-trace.log`、`build/.qa/e261-diamond-only-trace.log`、`build/.qa/e261-fallback-value-trace.log`、`build/.qa/e261-string-value-trace.log`、`build/.qa/e261-decimal-value-trace.log`、`build/.qa/e246-trace.log`、`build/.qa/e246-backpack-realpage.js`。
+
+在原版 main 进程的真实 Playwright 页面中逐项改变 `/webcast/props/mine/` 的 `gift.diamond_count`，保持 `/webcast/props/consume/` 成功，执行原版 `GiftBackpackCleaner.sendBackpackGifts`。缺省、`null`、`0`、`-1`、`"abc"`、只有 `diamond`、以及 `diamond_count=0` 且 `diamond=7` 均得到 `unitDiamond=0`、`valueSource=unknown`、`apiGifts[].diamondSource=unknown`；每成功一件使 `unknownValueCount` 加一，`sentDiamondTotal` 保持 0，不回退使用 `diamond`。`diamond_count=5`、`"5"` 和 `"5.5"` 分别得到 `5`、`5`、`5.5` 的 `api` 单价；两件 `"5.5"` 的合计为 11。默认数值回放仍为 5 件成功、`sentDiamondTotal=23`。
+
+本机 `backend/desktop/backpack_clear.go` 只解析 `diamond_count`，正数数字或正数字符串记为 `api`，其余记为 `unknown`；成功消耗时逐件累加 `UnknownValueCount`，未知单价不增加 `SentDiamondTotal`。`backend/desktop/backpack_clear_test.go` 已增加表驱动单价边界、两件未知单价和两件小数的清空断言。真实平台礼物卡片、真实消耗回执与库存变化仍待获准会话验收。
+
+### E261 · 原版“直播间采集”工具条与“活动下发”口径再核对
+
+证据：`build/.qa/e229-original-components/Home.js` 2971-3071、`Collect.js` 456-618、`build/.qa/e232-original-start-sequence.txt`、`build/.qa/e237-original-execution-order.txt`、`build/.qa/e243-no-activity-dispatch.txt`、`build/.qa/e244-start-flow-no-dispatch.txt`、`frontend/web/index.html` 132-180、`frontend/web/workspace.js` 1642-1681、`backend/desktop/collection_group_job.go` 83-153。
+
+原版 `Home.js` 的三处 `lottery:start` 负载都只有 `accounts`、`config`、`taskConcurrency`、`type`；`Home.js` 2971-3071 的顺序是校验分组和窗口 → 解析主模板与临时模板 → `setRequiredTypes(requiredTypes)` → 采集已运行时直接 `lottery:start`，未运行时 `checkConfig("home")` → `startCollect(requiredTypes)` → `lottery:start`，配置失败时确认后导入分组 CK 再走同一顺序，取消时 `lottery:stop` → `stop-collect`。没有任何活动编号、活动列表、活动批次、场次批次或“活动下发”字段。
+
+`Collect.js` 456-618 同时证明原版面板确有“直播间采集”工具条：状态、已扫描、福袋、红包、可用 CK、采集线程、CK 管理、开始/停止采集。它位于面板内，不是独立页面，也不是开始任务前的必做步骤。教程省略该工具条只说明教程写的是用户主路径，不能据此否定原版入口；反过来也不能把工具条当成“活动下发”步骤。活动详情由采集线程内部按首页列表、入房、`lottery_info`/红包详情读取。
+
+本机顶层仍只有面板、任务模板、统计、我的背包四项，采集工具条位于面板内；`workspace.js` 未运行时先准备并启动采集，成功后才启动任务。代码和页面均无“活动下发/活动批次/场次批次”入口。`batch_id` 只用于批量任务的停止和状态查询，上传队列的 `batch` 只是请求分片。真实平台活动详情、同场参与回执和开奖结果仍未验收。
+
+### E263 · 原版背包单窗口操作与清空前预筛
+
+证据：`build/.qa/e229-original-components/Backpack.js` 1040-1110、1275-1335、1650-1700，`build/.qa/e263-backpack-original-actions.cjs`，`build/.qa/e263-backpack-original-actions.txt`，`backend/desktop/live_room.go`，`backend/desktop/browser_accounts_test.go`，`frontend/web/workspace-backpack.js`。
+
+原版批量清空必须先查询背包，只处理查询成功且可清数量大于零的窗口；零礼物窗口直接跳过，不打开窗口。全部窗口为零时按筛选状态显示“勾选的窗口背包里没有命中这些礼物，无需清空”或“勾选的窗口背包里都没有礼物，无需清空”，部分为零时提示执行时跳过。筛选分隔符为 `/[|,，、\n\r]+/`，名称按 NFKC、去空白、去掉尾部括号说明、trim 规范化。
+
+原版单窗口条目有“打开窗口”“打开直播间”“探测该窗口/清空该窗口礼物”。“打开窗口”和“打开直播间”都调用 `browser-api-request` 的 `POST /browser/open`，带 `queue: true`、`ignoreDefaultUrls: true`；“打开窗口”固定 `newPageUrl: https://www.douyin.com/user/self`，“打开直播间”使用用户输入地址。原版只校验输入地址匹配 `/^https?:\/\//i`，不校验 host、userinfo、路径或长度。单窗口清空只勾选该窗口，再走批量清空同一预筛与提交逻辑。
+
+本机 `workspace-backpack.js` 已对齐名称规范化、可清数量、批量预筛、零礼物跳过和单窗口操作；`Workspace.OpenAccountPage` 固定打开用户主页，`Workspace.OpenAccountRoom` 打开输入地址；`browserRoomURL` 只做 trim 和 `(?i)^https?://` 前缀判断。E263 独立 Playwright 页面测试结果为批量清空只调用窗口 11、窗口 12 显示“没有可用礼物，已跳过”、单窗口清空窗口 12 不提交、窗口 11 只提交一次、“打开窗口”参数为 `https://www.douyin.com/user/self`，“打开直播间”参数为输入地址，`failures=[]`；`go test ./backend/desktop -count=1` 通过。
+
+边界：真实抖音礼物卡片、真实 `/props/consume/` 回执、库存变化和扣费对账仍需获准会话验收，不能把本次隔离页面测试当成真实验收。
+
+### E264 · 0.1.285 源码、运行栈与交付包重建
+
+证据：`build/.qa/e264-package-rebuild.txt`、`build/offline-windows-amd64-0.1.285-verified/SHA256SUMS.txt`、`build/.qa/e263-backpack-original-actions.txt`、`build/.qa/e264-entry-smoke.json`、`build/.qa/e238-smoke.txt`、`build/.qa/e239-ck-import-smoke.txt`。
+
+`mygo.json`、`docker-compose.yml`、README 与当前验收文档统一为 0.1.285。`scripts\verify.ps1` 全量通过，含桌面与 API 的 Go 测试、go vet、前端语法和工作区布局检查。镜像 `qihang-replica-api:0.1.285` 已切入 Compose，`qihang-api` 与 `qihang-postgres` 均 healthy；`/health` 返回 PostgreSQL、本机 Go 服务和 `ok=true`，数据库仍使用原 `qihang-replica_qihang-postgres` 卷。切换前后计数均为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。
+
+桌面继续使用 MyGo 0.10.0 的既有 installer 逻辑；`QihangLocal.exe` 为 15,759,360 字节，文件/产品版本均为 0.1.285，SHA-256 为 `dd6ba54e511e066d16f1b740b8938c8422830a7505254fd1745935cfad7e40b5`；安装包 `qihang-local-setup-0.1.285-amd64.exe` 为 4,879,346 字节，SHA-256 为 `318394c1637d205ac671154ac26996336b1069dda3f355b33e62ec731d045ac6`。二进制内已核对到“直播间采集”“打开窗口”“开始任务”“我的背包”。
+
+离线包位于 `build/offline-windows-amd64-0.1.285-verified/`，七项 SHA-256 与清单逐项一致；Playwright 运行时复用已验证的 1.61.1 / chromium-1228（424 项、299,540,353 字节），必需项齐全，非 Windows 条目为 0。独立 Chromium 页面冒烟记录 `e264-entry-smoke.json`：顶层 nav 为面板、任务模板、统计、我的背包四项，`activityUi=false`，`failures=[]`、`errors=[]`。E238 冒烟重跑确认取消顺序为 StopAllLiveLotteryTasks → StopLotteryCollection，确认后先导入并校验 CK 再启动采集与任务；E239 重跑确认空分组禁用、首次导入和重复导入汇总。E263 背包操作、E241 取消顺序和 E244 无活动下发口径均进入本轮可执行产物。
+
+真实登录资料、真实平台活动详情、同场参与回执、开奖结果、真实定时运行、钱包/礼物背包清空与扣费对账、真实飞书收件仍需获准测试场次验收，不能用本机构建或隔离回执替代。
+
+### E281 · 0.1.289 原版界面边界、窗口排列与交付包重建
+
+证据：`build/.qa/e281-original-window-arrangement-and-extra-ui.txt`、`build/.qa/e281-window-arrangement-smoke.cjs`、`build/.qa/e281-script-sources.json`、`build/.qa/e281-script-list.json`、`build/.qa/e229-original-components/Home.js`、`build/.qa/e229-original-components/AccountWorkspace.js`、`build/.qa/e229-original-components/ScheduledTasks.js`、REA 证据 `ev_b616f9e8517d9a6e9547c33249639da5628870a5bc2d86af7638305a57ee967c` 与父分析 `ev_cdbcf2d86806c8ab5c4bb42de9b80781b0e981a9de8d13ae557011e1627deb6f`。
+
+原版 `Home.js:3522-3555` 的窗口排列中，`customWindowBounds` 和 `diagonalWindowBounds` 都发送选中窗口的 `ids`；`oneKeyWindowBounds` 只发送 `seqlist` 到 `/windowbounds/flexable`，客户端不消费返回值，也没有“已排列 N 个窗口”的成功提示。`AccountWorkspace.js:829-1022` 没有本机福袋与红包测试抽屉，也没有同步模板、批量同步模板或测试参与记录。`ScheduledTasks.js:436-569` 的计划卡片只有启用、编辑和删除，没有“查看任务”“查看直播窗口”或“直播执行/本机测试”标签。
+
+本机 0.1.289 删除了上述原版不存在的 DOM、事件绑定和轮询分支；保留原版已有的窗口排列、分配任务、开始任务、直播间采集工具条和计划卡片启用/编辑/删除。窗口应用与对角线排列请求增加选中窗口 `ids`，后端手动排列只处理对应 `accountWindowIDs`；自动排列仍处理全部已记住窗口。空选择不排列，成功后不显示数量提示。
+
+验证：定向 Go 测试覆盖无活动下发阶段、原版账号面板/计划卡片边界、`ids` 解析、选中过滤、空选择、默认参数、偏移和对角线位置；`scripts\verify.ps1` 全量通过，含桌面与 API 的 Go 测试、go vet、前端语法和工作区布局检查。`node build\.qa\e271-ui-parity-smoke.cjs`、`node build\.qa\e238-smoke.cjs` 与 `node build\.qa\e281-window-arrangement-smoke.cjs` 均为 `failures=[]`。窗口冒烟选中窗口 101 时，box 与 diagonal 请求的 `ids` 都是 `[101]`，状态文本为空。
+
+交付：`mygo.json`、`docker-compose.yml` 和当前文档统一为 0.1.289。镜像 `qihang-replica-api:0.1.289` 与 PostgreSQL 均 healthy，`/health` 返回 `code=200`、`database=postgresql`、`ok=true`；原 `qihang-replica_qihang-postgres` 卷保留，计数为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。`QihangLocal.exe` 为 15,745,536 字节，SHA-256 `4d6fb3f48415d0f1b62f3ae261e6eb665289cbab2b3d0f9b6b9302d5b62600d1`；安装包为 4,875,724 字节，SHA-256 `902c19f863ab30b41d3391208f6c59f4d697995630d3f4d92d9b24d8b2ef41a0`。离线目录 `build/offline-windows-amd64-0.1.289-verified/` 八件，除清单外七项 SHA-256 逐项一致。
+
+仍未完成：`/windowbounds/flexable` 的原厂服务端算法与回包、真实抖音登录会话、真实活动详情、同场参与回执和开奖结果仍需获准环境验收；不能用本机模拟、构建成功或隔离冒烟替代。
+
+### E283 · 0.1.291 模板页、无活动下发复核与交付包
+
+证据：`build/.qa/e283-original-flow-and-template-evidence.txt`、`build/.qa/e283-template-page-parity-smoke.json`、`build/.qa/e283-template-page-parity-smoke.cjs`、`build/.qa/e229-original-components/Home.js`、`build/.qa/e229-original-components/Collect.js`。
+
+REA 复核：原包 SHA-256 为 `b9606ff28657be6684f03e4e1b2218be422b7e0264226436329354d2856fce43`，`app.asar` SHA-256 为 `d6bbb7a85cd41af22358ccb0aea89e15aff89ddd4d049c206fc8e01d9a2ee2a9`。`inspect_electron_fuses` 为 `ev_fd86f4a6198f01abbfe953fe343e2e4e0055bdf1743a22eedc853a9499f52a5c`；`Home.js`/`Collect.js` 的 `analyze_javascript_application` 为 `ev_eff970e5c1d2dba79b9344795c099dcb8bfc3c276bd6edd1406411e708870b0a`，父分析为 `ev_669ecdbd06299be8f9e72b9742a0b5c72c9a2d780e26e3c30a606082f75d306b`。静态解析成功、覆盖为 partial，具体调用顺序以同一原包还原组件逐行核对为准。
+
+原版 `Home.js:2971-3071` 的用户操作只有选择窗口和模板后点击“开始任务”；采集已运行时直接 `lottery:start`，未运行时先 `checkConfig("home")`、`startCollect(requiredTypes)`，成功后才启动任务。三处启动负载只有 `accounts`、`config`、`taskConcurrency`、`type`，没有活动编号、活动列表、活动批次或场次批次。活动详情由采集线程内部读取；上传 `batch` 是请求分片，本机 `batch_id` 只用于停止和状态查询。原版 `Collect.js:512-618` 的“直播间采集”是面板内工具条，不是独立页面或开始任务前置步骤。
+
+模板页依据 `Home.js:1947-2280` 和 `Home.js:3774-3780`：默认模型为 57 字段、`taskModelVersion=5`，新建模板使用当前编辑器配置。本机恢复新建/重命名弹窗、30 字名称限制、模板卡片选择、顶部复制/重命名/删除/保存和侧栏刷新/新建；没有原版不存在的测试入口。
+
+验证：`e283-template-page-parity-smoke.cjs` 为 `failures=[]`、`errors=[]`；默认模型 `fieldCount=57`、`taskModelVersion=5`、任务类型标签为“任务类型（福袋、红包）”、`maxAccountsPerRoom.value=1`。`e271`、`e238`、`e268`、`e281` 和 `scripts\verify.ps1` 均通过；`verify.ps1` 只覆盖 Go 测试、`go vet`、JS 语法和布局检查，Playwright 冒烟与真实平台验收分别记录。
+
+交付：`qihang-replica-api:0.1.291` 为 linux/amd64，创建时间 `2026-11-30T08:45:44Z`，容器 healthy；`/health` 返回 `code=200`、`database=postgresql`、`ok=true`。数据库沿用 `qihang-replica_qihang-postgres`，计数为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。`QihangLocal.exe` 为 15,765,504 字节、SHA-256 `024360cfdb970bc3b22e73e4d5e3e6485b89275de92e5f3a19e5087ef9bf4388`；安装包为 4,874,867 字节、SHA-256 `f4dfcd7417b4922704173be66739dc1f2260c07577555c7e22124ea43737a031`。
+
+离线目录 `build/offline-windows-amd64-0.1.291-verified/` 八件，七项 SHA-256 与清单一致：`部署说明.md` `ed1c1190eb7c8cccb7c1fccd47b859f0999b30eca2723506daed69adff84e99b`、`compose.json` `082c54813fc4a75ade3c2303c1b12d650bac0dae93a341062831c00b4dd17f5f`、`docker-images.tar` `29abf346719dcca3c0229fb0f112e41e98fab329eb17c873e582a179f30c3276`、`playwright-runtime.zip` `ebad6e319aeeb1a51a032a033c37d2b54de3ae512522a80e26893f4a015272a2`、安装包 `f4dfcd7417b4922704173be66739dc1f2260c07577555c7e22124ea43737a031`、便携程序 `024360cfdb970bc3b22e73e4d5e3e6485b89275de92e5f3a19e5087ef9bf4388`、`start-offline.ps1` `f214fef12b686f540ebe13f5767d8b416ffbb6fb20f473ea27b47e6e29ab6e6a`。真实平台闭环仍未验收。
+
+### E280 · 原版开始任务链路再次复核：没有活动下发或场次批次
+
+证据：`build/.qa/e280-original-start-flow-no-activity-dispatch.txt`、`build/.qa/e280-ui-parity-smoke.json`、`build/.qa/e280-start-flow-smoke.json`、`build/.qa/e229-original-components/Home.js`、`build/.qa/e229-original-components/Collect.js`。
+
+本轮用 REA 重新核对原包身份和静态解析：原包 SHA-256 为 `b9606ff28657be6684f03e4e1b2218be422b7e0264226436329354d2856fce43`，`app.asar` SHA-256 为 `d6bbb7a85cd41af22358ccb0aea89e15aff89ddd4d049c206fc8e01d9a2ee2a9`。`inspect_electron_fuses` 为 `ev_fd86f4a6198f01abbfe953fe343e2e4e0055bdf1743a22eedc853a9499f52a5c`；对 `home-DTgJ7e7g.js` 的 `analyze_javascript_application` 为 `ev_576cb663b0c7d07aaaa1a8d03cf2aa0e022dbbb2723f7ed3a9654fb354cb3920`，对 `e229-original-components` 的 `Home.js`、`Collect.js` 分析为 `ev_96b96b0200ef08a9f2d195895e7fc9c6404e13776fbc5d424bf2195ade39a790`。两组静态解析均为 `parse_failures=0`，但覆盖为 partial；结论以下面的原包组件逐行调用为准，不把 REA 图中未命中当作功能不存在。
+
+原版 `Home.js:2971-3071` 的真实顺序是：校验分组和已选窗口 → 解析窗口主模板/临时模板和 requiredTypes → `setRequiredTypes` → 采集已运行则直接 `lottery:start`，未运行则 `checkConfig("home")` → `startCollect(requiredTypes)` → `lottery:start`。无 CK 确认失败时先导入分组 CK；用户取消时先 `lottery:stop`，再 `stop-collect`。三处 `lottery:start` 负载均只有 `accounts`、`config`、`taskConcurrency`、`type`，没有活动编号、活动列表、活动批次、场次批次或 `dispatch` 字段。
+
+活动详情不是用户步骤：首页 `webcast/feed` 只提供房间身份和活动标记，活动编号、截止时间、份数、参与条件和同场身份来自采集线程内部读取的 `lottery_info`/`red_packet_infos`。上传队列的 `batch` 是多条活动的 JSON 请求分片；本机批量任务的 `batch_id` 只用于停止所选任务和状态查询，均不是活动来源。
+
+原版 `Collect.js:512-618` 确实在面板内渲染“直播间采集”工具条，显示采集状态、已扫描、福袋、红包、可用 CK，并提供采集线程数、CK 管理和开始/停止采集。它是原版面板内控件，不是独立页面，也不是开始任务前的必做步骤。教程只写“1导入ck / 2.运行步骤”，是用户操作摘要，不能据此删除原版已有的工具条，也不能把工具条扩成额外的“活动下发”流程。
+
+本轮隔离冒烟重跑 `e271-ui-parity-smoke.cjs` 与 `e238-smoke.cjs`：顶层导航仍为面板、任务模板、统计、我的背包；页面无活动下发/活动批次/场次批次文案；无 CK 取消顺序为 `StopAllLiveLotteryTasks` → `StopLotteryCollection`；确认后只调用 `StartLiveTasksUsingGroupCollection`，参数为窗口/模板、`bound` 和可用 CK，两项均为 `failures=[]`、`errors=[]`。本机没有新增活动下发或场次批次功能。
+
+### E272 · 0.1.288 窗口模板回退与交付包重建
+
+证据：`build/.qa/e272-original-window-template-fallback.txt`、`build/.qa/e272-api-template-selection.json`、`build/.qa/e272-e238-smoke.json`、`build/.qa/e272-e239-smoke.json`、`build/.qa/e272-e266-exception-tag-clear.json`、`build/.qa/e272-e268-template-match-fields.json`、`build/.qa/e272-ui-parity-smoke.json`、`build/offline-windows-amd64-0.1.288-verified/SHA256SUMS.txt`。
+
+原版 `Home.js` 1749、2764–2768、2776–2780、2880、2894–2896、2927 的窗口模板解析顺序为 `window.taskTemplateId` → `windowId -> templateId` 映射 → `templates[0]`；映射写入本机 jsondb 的 `jd` 键，绑定模板时同步窗口行和映射。原版 `Home.js` 2991–3006 的 `accounts` 每项携带 `taskTemplateId`、`taskTemplateName`、`taskTemplateRevision`、已保存 `taskConfig` 和 `restTaskTemplate`；3023–3063 三处 `lottery:start` 仍只有 `accounts`、`config`、`taskConcurrency`、`type`。
+
+本机开始任务时按同一顺序解析每个窗口模板，并把 `{windowId, templateId}` 随请求发送；桌面和 API 按该编号读取已保存模板快照，不再在后端按 `updated_at desc,id desc` 自行选择最新模板。旧客户端未携带模板编号时才保留数据库绑定/最新模板兼容回退。`e272-api-template-selection.json` 的临时集成验证中，旧模板 18、新模板 19，窗口 4/5 分别返回 18/19，`failures=[]`；测试结束删除临时用户、会话、分组、窗口、模板和任务，数据库基线计数恢复。
+
+`mygo.json`、`docker-compose.yml`、README 与当前验收文档统一为 0.1.288。`scripts\verify.ps1` 全量通过。镜像 `qihang-replica-api:0.1.288` 已切入 Compose，`qihang-api` 与 `qihang-postgres` 均 healthy；`/health` 返回 PostgreSQL、本机 Go 服务和 `ok=true`，数据库仍使用原 `qihang-replica_qihang-postgres` 卷。切换前后计数均为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。
+
+桌面继续使用 MyGo 0.10.0 的既有 installer 逻辑；`QihangLocal.exe` 为 15,760,896 字节，文件/产品版本均为 0.1.288，SHA-256 为 `9743d8da15ad11b67963b1db66300d1b030e9a69d75aac3087940171122cb8a7`；安装包 `qihang-local-setup-0.1.288-amd64.exe` 为 4,881,492 字节，SHA-256 为 `8b53086c1326698bcc72ce531bde2be7a3aa8c23a0d73d4977975fedc968290a`。离线包位于 `build/offline-windows-amd64-0.1.288-verified/`，七项 SHA-256 与清单逐项一致；Playwright 运行时复用已验证的 1.61.1 / chromium-1228（424 项、299,540,353 字节），必需项齐全，非 Windows 条目为 0。
+
+页面冒烟 `e272-ui-parity-smoke.json`：顶层 nav 为面板、任务模板、统计、我的背包四项，`failures=[]`。E238 重跑确认取消顺序为 StopAllLiveLotteryTasks → StopLotteryCollection，确认后先导入并校验 CK 再启动采集与任务，启动参数为 `[[{"windowId":101,"templateId":7}], "bound", ["sessionid=abc; ttwid=xyz"]]`；E239、E266、E268 均 `failures=[]`、`errors=[]`。
+
+真实登录资料、真实平台活动详情、同场参与回执、开奖结果、真实定时运行、钱包/礼物背包清空与扣费对账、真实飞书收件仍需获准测试场次验收，不能用本机构建或隔离回执替代。
+
+### E265 · 原版分房客户端边界：没有可复刻的候选排序/权重/调剂算法
+
+证据：`build/.qa/e265-match-client-boundary.txt`、`build/.qa/e208-filter-sort-keys.txt`、`build/.qa/e224-match-keys.txt`、`build/.qa/original-match-request-replay-e196.txt`、`build/.qa/e196-rows.tsv`、`C:\workspace\dy\reverse-engineering\s_main.txt`、REA `ev_7da793a19cbba40359f093402bcf8270563d50fea1053ad1d2a974b5154697c6`。
+
+原包客户端只把模板条件写成 `filters` 与 `order`，并把服务端回包指定的房间交给工作线程。main 字符串池只找到 `minHitRate`、`smartSelectJoinCount`、`preferThousand`、`allowAdjustment` 等请求字段，没有 `probability`、`weight`、`candidateCount`、`matchLevel`、`adjusted`、`strictMatch`、`firstScreen` 等客户端候选计算键。E196 的 166 组断网请求只证明 `minHitRate` 来自模板、数字 `selectLiveRoom=2` 生成 `order.mode="random"`、两个开关作为独立请求标志；没有客户端自行排序或调剂的证据。
+
+因此本机保持已证实的严格条件、唯一候选分房、响应关联、错误重试和调剂回包处理，不新增猜测性的服务端算法。PRD-09 / MATCH-03 至 MATCH-06 的真实闭环仍缺原厂服务端多候选回包、初筛概率、排序权重、智能进人和调剂结果；没有回包时不能伪造算法结果。该结论是逆向边界，不是真实平台验收。
+
+### E266 · 异常标签清理入口与原版确认流程对齐
+
+证据：`build/.qa/e266-exception-tag-clear.txt`、`build/.qa/e266-exception-tag-clear.json`、`build/.qa/e229-original-components/AccountSettings.js`。
+
+原版 `AccountSettings.js:1248-1278` 在异常打标签区显示“遇到异常时”“清理标签”“删除所有异常标签”，点击先弹出“确定删除所有异常标签？”；`AccountSettings.js:670-690` 在该版本 `exception-tags-clear` 返回 `implemented=false` 时显示“清理入口已就绪，具体实现待补充”。本机已补齐同一分组标签、按钮文字和确认步骤，取消不发送请求，确认后只显示原版占位提示，不新增未证实的删除逻辑。
+
+隔离 Playwright 记录：标签区和按钮文案正确，取消前后状态栏一致，确认后显示原版占位提示，`failures=[]`、`errors=[]`。该版本原版自身也未实现删除，因此没有可核对的真实删除数量。
+
+### E267 · 0.1.286 源码、运行栈与交付包重建
+
+证据：`build/.qa/e267-package-rebuild.txt`、`build/offline-windows-amd64-0.1.286-verified/SHA256SUMS.txt`、`build/.qa/e267-e238-smoke.json`、`build/.qa/e267-e239-smoke.json`、`build/.qa/e267-entry-smoke.json`、`build/.qa/e266-exception-tag-clear.json`。
+
+`mygo.json`、`docker-compose.yml`、README 与当前验收文档统一为 0.1.286。`scripts\verify.ps1` 全量通过，含桌面与 API 的 Go 测试、go vet、前端语法和工作区布局检查。镜像 `qihang-replica-api:0.1.286` 已切入 Compose，`qihang-api` 与 `qihang-postgres` 均 healthy；`/health` 返回 PostgreSQL、本机 Go 服务和 `ok=true`，数据库仍使用原 `qihang-replica_qihang-postgres` 卷。切换前后计数均为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。
+
+桌面继续使用 MyGo 0.10.0 的既有 installer 逻辑；`QihangLocal.exe` 为 15,758,848 字节，文件/产品版本均为 0.1.286，SHA-256 为 `47490796d3a3326e691825a7798c002c01639105dda68bd75037fef1b64e0440`；安装包 `qihang-local-setup-0.1.286-amd64.exe` 为 4,876,218 字节，SHA-256 为 `a3f1487bb1044031504ba135ab9253645615e3b70187221429f798ab721ff30e`。二进制内已核对到“直播间采集”“打开窗口”“开始任务”“我的背包”“删除所有异常标签”“确定删除所有异常标签？”。
+
+离线包位于 `build/offline-windows-amd64-0.1.286-verified/`，七项 SHA-256 与清单逐项一致；Playwright 运行时复用已验证的 1.61.1 / chromium-1228（424 项、299,540,353 字节），必需项齐全，非 Windows 条目为 0。页面冒烟记录 `e267-entry-smoke.json`：顶层 nav 为面板、任务模板、统计、我的背包四项，`activityUi=false`，`failures=[]`、`errors=[]`。E238 冒烟重跑确认取消顺序为 StopAllLiveLotteryTasks → StopLotteryCollection，确认后先导入并校验 CK 再启动采集与任务；E239 重跑确认空分组禁用、首次导入和重复导入汇总。
+
+真实登录资料、真实平台活动详情、同场参与回执、开奖结果、真实定时运行、钱包/礼物背包清空与扣费对账、真实飞书收件仍需获准测试场次验收，不能用本机构建或隔离回执替代。
+
+### E268 · 原版模板匹配字段恢复
+
+证据：`build/.qa/e229-original-components/TaskTemplates.js`、`build/.qa/e268-template-match-fields.txt`、`build/.qa/e269-e268-template-match-fields.json`。
+
+原版福袋段 1190–1241 和红包段 1516–1568 显示“同直播间进房人数”（智能选择/固定人数）、“同直播间最多账号数”（仅固定人数可编辑）、“无完全匹配时允许调剂”、“优先千钻福袋”和“直播间筛选”（总价值优先/智能筛选）。本机已恢复相同标签、选项和联动，并继续使用 `joinCountMode`、`maxAccountsPerRoom`、`allowAdjustment`、`priorityOneThousand`、`selectLiveRoom`。
+
+`workspace-template-config.js` 保持无 DOM 依赖；DOM 同步和事件绑定位于 `workspace-template-fields.js`，`workspace.js` 保持 2200 行预算。隔离 Playwright 初始值、切换联动和模板写入均通过，`failures=[]`、`errors=[]`。
+
+### E269 · 0.1.287 源码、运行栈与交付包重建
+
+证据：`build/.qa/e269-package-rebuild.txt`、`build/offline-windows-amd64-0.1.287-verified/SHA256SUMS.txt`、`build/.qa/e269-e238-smoke.json`、`build/.qa/e269-e239-smoke.json`、`build/.qa/e269-e266-exception-tag-clear.json`、`build/.qa/e269-e268-template-match-fields.json`、`build/.qa/e269-entry-smoke.json`。
+
+`mygo.json`、`docker-compose.yml`、README 与当前验收文档统一为 0.1.287。`scripts\verify.ps1` 全量通过，含桌面与 API 的 Go 测试、go vet、前端语法和工作区布局检查。镜像 `qihang-replica-api:0.1.287` 已切入 Compose，`qihang-api` 与 `qihang-postgres` 均 healthy；`/health` 返回 PostgreSQL、本机 Go 服务和 `ok=true`，数据库仍使用原 `qihang-replica_qihang-postgres` 卷。切换前后计数均为 users=5、task_templates=9、collected_bag_rooms=7、live_lottery_tasks=4、live_lottery_attempts=0、local_history=5、json_store=1、diagnostics=1。
+
+桌面继续使用 MyGo 0.10.0 的既有 installer 逻辑；`QihangLocal.exe` 为 15,761,920 字节，文件/产品版本均为 0.1.287，SHA-256 为 `5a4ad60c8d40cabe5edb299b8f0691fe2bbff7d3dbd0372272e9a61b4559a5a5`；安装包 `qihang-local-setup-0.1.287-amd64.exe` 为 4,880,978 字节，SHA-256 为 `b7748eb7d11c43d73d6dd8444429194955c7ddd7a9b6b26558edf88c075fa616`。离线包位于 `build/offline-windows-amd64-0.1.287-verified/`，七项 SHA-256 与清单逐项一致；Playwright 运行时复用已验证的 1.61.1 / chromium-1228（424 项、299,540,353 字节），必需项齐全，非 Windows 条目为 0。
+
+页面冒烟记录 `e269-entry-smoke.json`：顶层 nav 为面板、任务模板、统计、我的背包四项，`activityUi=false`，`failures=[]`、`errors=[]`。E238 冒烟重跑确认取消顺序为 StopAllLiveLotteryTasks → StopLotteryCollection，确认后先导入并校验 CK 再启动采集与任务；E239 重跑确认空分组禁用、首次导入和重复导入汇总。
+
+### E270 · 活动详情、批次与教程口径复核
+
+证据：`build/.qa/e270-activity-detail-batch-boundary.txt`、`build/.qa/e232-original-start-sequence.txt`、`build/.qa/e241-original-start-flow-recheck.txt`、`build/.qa/e244-start-flow-no-dispatch.txt`、`build/.qa/e229-original-components/Home.js`、`build/.qa/e229-original-components/Collect.js`。
+
+教程正文只列“1导入ck / 2.运行步骤”，省略了内部采集；原版 `Home.js:2971-3071` 仍是用户点击“开始任务”后自动准备采集，`Collect.js:583-618` 仍是面板内工具条，不是独立页面或前置步骤。首页列表只给房间身份和活动标记，活动编号、截止时间、奖品/份数和参与条件来自详情回包，所以详情必须由采集线程内部读取。
+
+上传 `batch` 是请求分片，本机 `batch_id` 只用于停止和状态查询；两者都不是用户步骤。原版 `lottery:start` 负载只有 `accounts`、`config`、`taskConcurrency`、`type`，没有活动编号、活动列表、活动批次或场次批次。本机保留原版采集工具条，但不把它做成额外流程。
+
+真实登录资料、真实平台活动详情、同场参与回执、开奖结果、真实定时运行、钱包/礼物背包清空与扣费对账、真实飞书收件仍需获准测试场次验收，不能用本机构建或隔离回执替代。
+
+### E293 · short_touch 不是活动详情源，采集不需要活动下发
+
+证据：`build/.qa/e293-short-touch-evidence.txt`、`build/.qa/e293-short-touch-evidence.json`、`build/.qa/e293-detail-readonly.txt`、`build/.qa/e293-detail-readonly.json`、`build/.qa/e293-p0-closure-audit.txt`、`build/.qa/e229-original-components/Home.js`、`build/.qa/e229-original-components/Collect.js`。
+
+本轮使用隔离的已保存登录资料做只读 GET，没有领取、参与、扣费或写生产库。`/webcast/room/short_touch/` 共捕获 6 次，全部为 HTTP 200、78 字节，结构均为 `{"data":{"short_touch_area":[]},"extra":{"now":...},"status_code":0}`；没有 `lottery_info`、`red_packet_infos`、活动编号、截止时间或开奖字段。同轮 `/webcast/room/web/enter/` 仍出现 3 次且为 200，回包含 `short_touch_area_config`，但不含活动实体，未观察到 `short_touch` 替换入房接口。
+
+另一只读样本从首页 `webcast/feed` 的 20 间房、2 个 `has_ongoing_lottery` 标记，使用内部房间号直读 `/webcast/lottery/melon/lottery_info/`，取得两条真实福袋详情：`7713887162198477604`（`draw_time=1796030239`、`lucky_count=100`、`candidate_num=291`、`prize_count=1000`、`conditions=[8,3,6]`）和 `7713887473798286122`（`draw_time=1796030278`、`lucky_count=1`、`candidate_num=109`、`prize_count=10`、`conditions=[3,6]`）。该样本未出现红包详情。
+
+结论：活动详情由采集线程内部用 feed 身份主动读取；`short_touch` 当前只是 UI/短触配置，不是新的详情端点。原版 `Home.js:3023-3064` 和 `Collect.js:512-618` 仍只有“开始任务”和面板内采集工具条，没有用户可见的“活动下发”“活动批次”或“场次批次”。现有证据不支持修改生产采集链路，也不支持把本机 `batch_id` 写成活动来源。
+
+边界：两条真实福袋详情是直连接口只读结果，没有经过本机采集队列、上传和 PostgreSQL 入库；真实红包详情、两类持续采集、真实参与回执、开奖和扣费仍未验收。E293 P0 审计另记录 `smartSelectJoinCount=true` 被本机解析层拒绝的分房死锁、`confirmed_diamond_cost` 在 `joined` 时复制授权消耗、DOM 文本被当作参与/开奖回执、本地随机候选和 CK 启动前未复验登录态等本机实现风险；这些不能写成原版算法或真实平台结果。
+
+### E351 · E294–E299 真实证据归档与口径修正（E300 编号冲突，顺延）
+
+编号说明：`build/.qa` 已存在 `e300-list-gifts-data.*`、`e300-predicate-location.*`、`e300-real-lottery-network.cjs` 等 E300 文件，E301–E350 也已有证据文件；按任务要求不使用 E300，改用下一可用编号 E351。`e300-real-lottery-network.cjs` 目前没有 JSON/TXT/日志输出，不作为证据。
+
+证据：`build/.qa/e294-login-check.json`、`build/.qa/e295-get-account-live-probe.jsonl`、`build/.qa/e295-get-account-live-probe-3.log`、`build/.qa/e296-ck-handler.log`、`build/.qa/e296-cookie-header.txt`、`build/.qa/e297-real-lottery-evidence.txt`、`build/.qa/e297-live-observe.log`、`build/.qa/e297-real-lottery-live.png`、`build/.qa/e297-real-lottery-result.png`、`build/.qa/e297-real-lottery-participation.png`、`build/.qa/e298-redbag-discovery.json`、`build/.qa/e298-redbag-discovery.txt`、`build/.qa/e299-free-redbag-discovery.json`、`build/.qa/e299-free-redbag-discovery.txt`。
+
+**E294 · 登录资料只读核对。** 使用 `build/.qa/e292-profile-6219453b` 在无界面 Chromium 中打开 `live.douyin.com`，分别读取 `/webcast/user/me/` 与 `/aweme/v1/web/user/profile/self/`。现代端点返回 HTTP 200、`content-type: application/json`、0 字节、无 JSON 实体；旧端点返回 HTTP 200、15,926 字节、`status_code=0`、`user` 对象和用户编号，脚本判定 `signed_in=true`。Cookie 数为 49，含 `sessionid` 与 `ttwid`。该轮证明保存资料当时仍有登录态；不证明任何活动参与、开奖或平台回执，也不证明所有账号窗口都已登录。
+
+**E295 · 原版 get-account 外呼探针（被阻断）。** 从 55 个 Cookie 生成 5,847 字节请求头，注入原版 `get-account` 处理器后尝试读取 `/webcast/user/me/`。`e295-get-account-live-probe.jsonl` 记录 `network.https.request.error`，错误为 `[harness] outbound connection blocked: live.douyin.com`；`CALL_RESULT` 为 `null`。该轮只证明 Cookie 提取和插桩成功，是负向对照，不能作为平台账号状态、活动参与或开奖回执。
+
+**E296 · 原版 get-account 处理器真实资料。** 在隔离原版运行时找到 `get-account` 处理器（`AsyncFunction`，2 个参数），Cookie 头 4,890 字节，含 `sessionid` 与 `ttwid`。调用结果为真实用户资料：`id=723941267881224`、`short_id=34462911608`、`nickname=霜降`、`is_anonymous=false`。该轮证明原版处理器能用该 CK 读取真实登录资料；不证明活动参与或开奖。日志同时记录一次代理连接错误（`127.0.0.1:7890`），因此该结果只能作为账号资料读取证据，不能当作平台活动回执。
+
+**E297 · 真实免费福袋页面 DOM joined/lost + 本机入库。** 使用 `build/.qa/QihangLocal-e297.exe`（15,775,232 字节，SHA-256 `101794f8e4e53100bfc24aeb04178720b001d676b8eca18014017a08766aa66c`），真实登录窗口 6、本机 Go API + PostgreSQL 运行任务 7。真实活动 `7714131426878556971`（web_rid `530067220735`、room_id `7714087686797445930`、截止 `1796087165` 即 2026-12-01 09:06:05、条件 `[3,6]`、授权与确认消耗均为 0 钻）。第一次 attempt 的 `joined_at=2026-12-01 01:05:56.117+00`（北京时间 09:05:56）与 `lost updated_at=2026-12-01 01:06:05.21073+00`（北京时间 09:06:05）来自 PostgreSQL 查询；`e297-live-observe.log` 从 09:07:00 才开始，首行只是读到该库记录，不能作为 09:05:56 的日志观察。日志实际记录的是第二次参与：09:11:15.066 `prepared`、09:11:17.258 `joined`（activity_id `7714133105624599305`），该场随后在 `01:11:24.065+00`（北京时间 09:11:24）记录为 lost。截图 `e297-real-lottery-live.png`/`e297-real-lottery-result.png` 显示“没抽中福袋”，`e297-real-lottery-participation.png` 显示“已参与”。`joined_receipt_hash_hex=e6a337...` 与 `settled_receipt_hash_hex=c1eecd...` 是发往本机 API 的 `manager/liveLotteryUpdate` update JSON 的 SHA-256：`backend/api/live_lottery_http.go:135-143` 对 `json.Marshal(input)` 计算，`backend/api/live_lottery_tasks.go:630-645` 写入对应字段；`preparation_hash` 同理来自 prepare 请求体。它们不是平台网络回执的哈希。E297 的证明范围是“真实页面 DOM joined/lost 观察 + 本机 PostgreSQL 入库”，不是“平台网络回执闭环”。本文件“数据库计数”中的 `live_lottery_attempts=1` 是 09:08:06 的时点快照；2026-12-01 审计时 task_id=7 已有 2 条 attempt，均为 lost。
+
+**E298 · 真实红包只读发现。** 10 轮、10 个首页回包、200 个房间样本、3 个红包标记，取得 1 条未过期礼物红包详情：web_rid `95707550483`、room_id `7714134032618965794`、`activity_id=AC202509231602294103473098`、`box_id_str=7714134070376680202`、标题“礼物红包”、199 钻、`business_type=772`、`box_tab_type=1`（popular_gift）、截止 `1796088184`。只读 `webcast/feed` 与 `webcast/luckybox/box/list/`，未参与、未领取、未入库、未扣费。“有效红包”只表示详情未过期且有 `box_id_str`，不是成功抢到；唯一身份应使用 `web_rid + box_id_str + end_time`，`activity_id` 是活动/活动组字符串，不是单个红包编号。
+
+**E299 · 免费红包只读发现。** 20 轮、19 个首页回包、380 个房间样本、3 个红包标记，取得 1 条有效详情，`free_red_bags=0`。唯一样本：web_rid `48698636097`、room_id `7714139048557726504`、`activity_id=AC202509231602294103473098`、`box_id_str=7714134981710269199`、标题“礼物红包”、99 钻、`business_type=771`、`box_tab_type=1`（popular_gift）、截止 `1796088303`。免费判定只接受 `common_diamond`/`common_gift`，`popular_gift` 是付费/人气礼物红包；本轮未观察到免费红包。未参与、未领取、未入库、未扣费。
+
+**状态同步。** PRD-07 仍为部分完成：E297 只覆盖一条真实免费福袋的活动详情、任务与本机入库；真实红包详情入库、两类持续采集和已登录多窗口现场验收仍缺，E298/E299 的只读发现不能替代。PRD-11 保持未勾选：E297 的 joined/lost 是页面 DOM + 本机库，不是平台网络回执，粉丝团福袋仍未验证。PRD-13 保持未勾选：E298/E299 只读发现，无参与、领取、入库或扣费。PRD-17 保持未勾选：E297 是手动开始任务，E298/E299 是只读发现，没有真实定时运行。PRD-11、PRD-13、PRD-17 不得提前勾选。
+
+**仍阻塞。** 同一 activity_id、同一账号窗口的平台参与与开奖网络回执（请求 URL、请求体、响应体、状态码或平台侧可核对记录）尚未取得；E295 被 harness 阻断；E298/E299 未进入本机采集队列；当前运行库缺少工作区源码已声明的 `joined_receipt_source`/`settled_receipt_source` 列，无法从库中复核 `receiptSource` 字段；`e300-real-lottery-network.cjs` 尚无输出，不能作为证据。平台回执闭环仍需在获准测试场次补齐。
+
+### E352 · 启航 2.0.10 四项更新对照
+
+2026-12-01 对照用户提供的 `C:\Users\Admin\Downloads\启航_2.0.10.exe`，SHA-256 为 `1cebcd9b48879f5a299697d8a2112ee9ad1f13c7f8e4b56743ccdbf9d774bed7`。原包 `app.asar` 哈希为 `c939234e60b01572d9606a057ae2d5cbe369559b34a4332054205847b372c4ea`。REA 证据 `ev_37423eda8405079bb0ea344f887ab719b74b0693c4b3c06e899222310ab4692d` 覆盖选定的渲染和引擎脚本。工作线程细节来自原包 `Lottery.jsc` 的隔离回放，文件哈希为 `eb9f177b06d8c1f55e8567e6b3a201e370381913918af7054a692ecd9b050c4d`。
+
+- **在线人数（PRD-07、PRD-09）**。原版采集状态驱动在线人数更新器。30 秒后第一次刷新，配置 TTL 5 分钟，默认并发 10，范围 1–20。首批样本为空时更新 `ttwid` 并再查一次。隔离 HTTP 覆盖查询、解析、上报和重试。独立 PostgreSQL 验证同房两类有效活动更新为 12000，过期和其他账号的记录仍为 80。目标列表为本机未过期活动房间，原厂服务端的目标选择规则仍待核实。证据为 `ONLINE-COUNT-FINDINGS.md` 和 `tools/verify-local-online.ps1`。
+- **余额不足（PRD-13、PRD-15、PRD-21）**。小心心、人气票、团粉三个原版回放都在付费点击「抢」后等待 1000 毫秒，再读 `#recharge-web` 内的余额不足文案。普通红包未调用余额检测。原版报告理由为「参与付费红包余额不足」。忽略分支更换直播间，停止分支发余额不足事件。主进程依据活动类型读取各自设置并应用停止、关窗及标签规则。本机处理释放活动与暂占预算，发生余额不足的隔离 Chromium 红包只提交准备状态。证据为 `raw/worker-balance-browser-210.json`、`raw/balance-matrix-210.json`、`raw/tag-matrix-210.json`。
+- **浏览器检测（PRD-05、PRD-15）**。原版的浏览器服务状态探测向配置或自动发现的服务发 `POST /group/list`，本地替身显示超时为 2500 毫秒。工作线程连接回放对符合条件的错误共尝试三次，等待 10 秒和 20 秒，最终发 `startBrowserError`。本机在独立 Playwright 任务启动接入对应重试，回归覆盖恢复、耗尽、不可重试和取消。原版外层 `retryOnStartBrowserError` 对最终失败的调度仍待确认。证据为 `raw/browser-api-check-210.json` 和 `raw/worker-balance-browser-210.json`。
+- **1095 异常与标签（PRD-15、PRD-21）**。原版 `checkMutedAccount` 在人工提供 `communicationBan` 的隔离样本里发 `updateAccountMuted`。在入房和送礼处理器注入 1095 的样本没有产生标记。1095 和这一分支之间的关系仍待验证。本机已知滑块、掉线和余额不足标签落库，并提供按账号清理。证据为 `raw/muted-dependencies-210b.json`、`raw/worker-account-exception-210.json`。
+
+证据目录为 `build/.qa/e352-2.0.10-four-fixes/`。Windows 本机 Go 测试启用独立 Playwright Chromium 1.61.1，桌面包全量测试通过。`scripts/verify.ps1` 的两模块测试、静态检查、JavaScript 语法与工作区布局检查通过。
+
+本地测试产物为 `build/.qa/QihangLocal-e352.exe`，22,670,336 字节，SHA-256 `117244f424348e1d05c889cf0bf07a06500efd3da4f0ac0f098b10243b47fbf3`。Go API 测试镜像 `qihang-replica-api:e352-210-qa`，镜像 ID `sha256:3f0a1731c3fd805f00e4cbe8b0d7f74ebc7cbdf20c2da03f28ab7cec92765c99`，已在临时数据库验证。正式运行栈及原数据库卷保留。外层浏览器调度见 E353，真实平台回执和 1095 专项仍待验收。
+
+### E353 · 浏览器启动失败后的重新入队
+
+- 原版 2.0.10 的 `startTaskCore` 建立工作队列，`pushAccountToQueueTask` 创建工作线程并注册 `message`。隔离槽回放 `startBrowserError` 时，主进程先判断定时重试。普通任务读取 `retryOnStartBrowserError`，默认关闭。关闭回放得到 `removeFromCycle:true, closeBrowser:true`，开启回放得到 `removeFromCycle:false, closeBrowser:false`。原包渲染设置在「开包后关闭浏览器」后显示「开窗失败自动重新入队」。
+- 普通任务开启时原版 `finalizeTaskWorker` 将任务放回等候队列，回放的 `earlyNextExecuteTime` 为当前时间加 3000 毫秒。定时 `queueScheduledRetry` 对计划所属账号单独记录下一次重试时间，实测间隔 5、10、20、40、60 秒，后续保持 60 秒。证据为 `build/.qa/e352-2.0.10-four-fixes/raw/manager-browser-exhaustion-210.json` 和 `raw/browser-retry-renderer-210.json`。
+- 本机用现有诊断设置保存开关，Go API 根据任务归属和设置返回处置，桌面释放运行名额，在等待结束后回到现有队列。配置默认关窗，定时重试采用原版退避。与采集共用浏览器上下文时保留仍在工作的采集页面。
+- 独立 PostgreSQL 回环验证默认关闭时失败并关窗、最终失败报告重复提交、开启时正常重排行为，以及定时优先和退避上限。桌面故障注入验证失败等待期间其他窗口获得名额，失败窗口随后正常入队。前端验证原版开关默认关闭并写入诊断设置。
+
+测试版桌面文件 `build/.qa/QihangLocal-e353.exe`，22,673,408 字节，SHA-256 `e894a7cdd5de45857419bdc83d42099a58610bde37a7f2a86a110b63bf4dc3f2`。API 镜像 `qihang-replica-api:e353-browser-qa`，镜像 ID `sha256:1954662768e0d27521cb2a23e06847485c79b60674d36cacfcf243d8ebdb147d`。现场浏览器故障、原版服务探测的版本差异和真实平台回执仍待完成。1095 触发和标签映射见 E354。
+
+### E354 · 1095 天禁言识别与标签
+
+- 原版证据来自 E352 同一套 2.0.10 原包。`Lottery.jsc` 的 `getMe` 请求 `/aweme/v1/web/user/profile/self/`，在 `status_code=0` 且有用户资料时将字符串 `user.user_ban_info` 解析为 JSON。有效非零 `communication_ban` 秒数除以 86400 得到禁言天数，94,608,000 秒对应 1095 天。原版回放也覆盖 1 秒、1 天、1095 天相邻秒数和顶层 `status_code=1095`。
+- 隔离调用原版 `Lottery.start`，福袋和红包均在进房前调用 `checkMutedAccount`。忽略时继续，其他处置发送 `updateAccountMuted`。主进程 `handleAccountMuted` 默认停止并关窗，设置为 `stop` 时停止并保留窗口。已开启标签时绑定 `muted`（「禁言」，`#E60E0E`），同时派发界面更新与飞书通知事件。
+- 本机复用任务开始时已有的账号请求，在分房前提交处置。忽略时继续分房。停止时复用窗口关闭逻辑及采集窗口保护。Go API 复用 `mutedAccountAction`、`tagOnMutedAccount` 和飞书禁言开关。原版证据为 `build/.qa/e352-2.0.10-four-fixes/raw/original-account-profile-210.json` 与同目录 `raw/manager-muted-account-9401-210.json`。
+- 本机隔离测试通过。桌面测试覆盖账号资料解析、两类任务停止、忽略后分房和窗口保留或关闭。`tools/verify-local-online.ps1 -VerifyBrowserRetry -VerifyMuted` 在独立 PostgreSQL 核对两类禁言、默认关窗、保留窗口、忽略、关闭标签、重复报告和用户隔离。Windows 桌面全量 Go 测试启用独立 Playwright 1.61.1，`scripts/verify.ps1` 通过。
+
+测试版桌面文件 `build/.qa/QihangLocal-e354.exe`，22,676,992 字节，SHA-256 `db92f4a046e2041782774e7c1b7cf10bbbe7fb40360a92929f237ac3c78dd479`。API 镜像 `qihang-replica-api:e354-muted-qa`，镜像 ID `sha256:1e79e413869af23e92029090dda1a37255a92f7e6b265dbae3dea36faaa98471`。正式运行栈保留原部署。真实禁言账号和飞书收件待验收，自动参与与开奖的真实平台回执仍待补齐。

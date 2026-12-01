@@ -35,8 +35,13 @@ function renderBrowserWindows() {
     const controls = document.createElement('div');
     controls.className = 'actions';
     controls.append(recordButton('打开浏览器', button => run(button, 'workspace-message', async () => {
-      unwrap(await window.mygo.call('Workspace.OpenAccountBrowser', windowRecord.id));
-      message('workspace-message', '已打开该账号的 Playwright 浏览器。');
+      const result = unwrap(await window.mygo.call('Workspace.OpenAccountBrowser', windowRecord.id));
+      if (result?.success !== true) throw new Error(result?.msg || result?.message || '打开浏览器失败');
+      if (result.focused === false) {
+        message('workspace-message', `浏览器已打开，但置前台失败：${result.focusError || '未知错误'}`, true);
+        return;
+      }
+      message('workspace-message', '已打开该账号的 Playwright 浏览器并置前台。');
     })), recordButton('关闭浏览器', button => run(button, 'workspace-message', async () => {
       unwrap(await window.mygo.call('Workspace.CloseAccountBrowser', windowRecord.id));
       message('workspace-message', '该账号的浏览器窗口已关闭。');

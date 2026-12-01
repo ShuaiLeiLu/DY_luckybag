@@ -44,15 +44,44 @@ func TestTaskStartupAccountUsesVerifiedIdentity(t *testing.T) {
 				}
 				return collectionDetailTestResponse{status: http.StatusOK, body: test.modern}, nil
 			}}
-			if status := readTaskStartupAccount(context.Background(), request); status != test.want || requests != test.requests {
-				t.Fatalf("got account state %q with %d requests, want %q with %d", status, requests, test.want, test.requests)
+			if profile := readTaskStartupAccount(context.Background(), request); profile.status != test.want || profile.mutedDays != 0 || requests != test.requests {
+				t.Fatalf("got account state %+v with %d requests, want %q with %d", profile, requests, test.want, test.requests)
 			}
 		})
 	}
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if status := readTaskStartupAccount(canceled, collectionDetailTestClient{}); status != "" {
-		t.Fatalf("a canceled lookup reported state %q", status)
+	if profile := readTaskStartupAccount(canceled, collectionDetailTestClient{}); profile != (liveTaskProfile{}) {
+		t.Fatalf("a canceled lookup reported state %+v", profile)
+	}
+}
+
+func TestTaskStartupAccountReadsOriginalMuteDuration(t *testing.T) {
+	for _, test := range []struct {
+		name, status, banInfo string
+		want                  liveTaskProfile
+	}{
+		{"1095 days", `0`, `"{\"communication_ban\":94608000}"`, liveTaskProfile{"online", 1095}},
+		{"short nonzero duration", `0`, `"{\"communication_ban\":1}"`, liveTaskProfile{"online", 1.0 / 86400}},
+		{"duration is not rounded", `0`, `"{\"communication_ban\":94608001}"`, liveTaskProfile{"online", 94608001.0 / 86400}},
+		{"duration numeric string", `0`, `"{\"communication_ban\":\"94608000\"}"`, liveTaskProfile{"online", 1095}},
+		{"zero is not muted", `0`, `"{\"communication_ban\":0}"`, liveTaskProfile{"online", 0}},
+		{"non-finite is not muted", `0`, `"{\"communication_ban\":\"Infinity\"}"`, liveTaskProfile{"online", 0}},
+		{"ban info requires a JSON string", `0`, `{"communication_ban":94608000}`, liveTaskProfile{"online", 0}},
+		{"status code 1095 is not a duration", `1095`, `"{\"communication_ban\":94608000}"`, liveTaskProfile{"offline", 0}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := collectionDetailTestClient{get: func(endpoint string, _ ...playwright.APIRequestContextGetOptions) (playwright.APIResponse, error) {
+				body := `{"status_code":10001}`
+				if endpoint == liveHome+"aweme/v1/web/user/profile/self/" {
+					body = `{"status_code":` + test.status + `,"user":{"user_ban_info":` + test.banInfo + `}}`
+				}
+				return collectionDetailTestResponse{status: http.StatusOK, body: body}, nil
+			}}
+			if got := readTaskStartupAccount(context.Background(), request); got != test.want {
+				t.Fatalf("got profile %+v, want %+v", got, test.want)
+			}
+		})
 	}
 }

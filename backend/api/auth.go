@@ -200,6 +200,55 @@ func (s *server) userInfo(w http.ResponseWriter, request *http.Request) {
 	write(w, response{Code: 200, Data: currentUser(request)})
 }
 
+func (s *server) changePassword(w http.ResponseWriter, request *http.Request) {
+	values := body(request)
+	oldPassword, _ := values["oldPassword"].(string)
+	newPassword, _ := values["newPassword"].(string)
+	if len(oldPassword) == 0 || len(oldPassword) > 72 || len(newPassword) < 8 || len(newPassword) > 72 {
+		write(w, response{Code: 400, Message: "旧密码不能为空，新密码须为 8–72 字节"})
+		return
+	}
+	account := currentUser(request)
+	var digest, salt string
+	err := s.db.QueryRow(request.Context(), `select password_hash,salt from users where id=$1`, account.UserID).Scan(&digest, &salt)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !verifyPassword(oldPassword, digest, salt) {
+		write(w, response{Code: 401, Message: "旧密码错误"})
+		return
+	}
+	updated, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	tx, err := s.db.Begin(request.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer tx.Rollback(request.Context())
+	if _, err := tx.Exec(request.Context(), `update users set password_hash=$1,salt='' where id=$2`, string(updated), account.UserID); err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := stopLiveLotteryMembers(request.Context(), tx, "user_id=$1", account.UserID); err != nil {
+		serverError(w, err)
+		return
+	}
+	if _, err := tx.Exec(request.Context(), `delete from local_sessions where user_id=$1`, account.UserID); err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := tx.Commit(request.Context()); err != nil {
+		serverError(w, err)
+		return
+	}
+	write(w, response{Code: 200, Message: "密码修改成功，请使用新密码重新登录"})
+}
+
 func (s *server) logout(w http.ResponseWriter, request *http.Request) {
 	ctx := request.Context()
 	owner := currentUser(request).UserID

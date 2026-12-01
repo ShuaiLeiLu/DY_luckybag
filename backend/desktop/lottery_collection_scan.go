@@ -20,7 +20,7 @@ type collectionWorker struct {
 	lotteryDetails func() playwright.APIRequestContext
 }
 
-func (workspace *Workspace) scanLotterySources(ctx context.Context, token string, sources []*collectionSource, threads int, closePages func(), reconnected <-chan struct{}, progress func(int, int)) (scanErr error) {
+func (workspace *Workspace) scanLotterySources(ctx context.Context, token string, sources []*collectionSource, threads int, closePages func(), reconnected <-chan struct{}, progress func(int, int, int)) (scanErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stopClosing := context.AfterFunc(ctx, closePages)
@@ -45,10 +45,10 @@ func (workspace *Workspace) scanLotterySources(ctx context.Context, token string
 		}
 	}
 	var progressMu sync.Mutex
-	report := func(checked, submitted int) {
+	report := func(checked, lotteries, redBags int) {
 		progressMu.Lock()
 		defer progressMu.Unlock()
-		progress(checked, submitted)
+		progress(checked, lotteries, redBags)
 	}
 	upload := &collectionUploadQueue{ready: make(chan struct{}, 1)}
 	uploadFinished := make(chan error, 1)
@@ -166,25 +166,49 @@ func bindCollectionWorkers(pages []playwright.Page) ([]collectionWorker, func())
 	}
 }
 
-func (workspace *Workspace) collectSourceRoomBatch(ctx context.Context, token string, source *collectionSource, sources []*collectionSource, threads int, pending collectionRoomIDs, submit func(browserActivities) bool, progress func(int, int)) error {
+func (workspace *Workspace) collectSourceRoomBatch(ctx context.Context, token string, source *collectionSource, sources []*collectionSource, threads int, pending collectionRoomIDs, submit func(browserActivities) bool, progress func(int, int, int)) error {
 	work := pending.workItems()
 	workerCount := min(threads, len(work))
 	if workerCount <= 0 {
 		return ctx.Err()
 	}
-	var pages []playwright.Page
-	for range workerCount {
-		if ctx.Err() != nil || source.listing.IsClosed() {
-			break
-		}
-		page, err := source.listing.Context().NewPage()
-		if err != nil {
-			break
-		}
-		pages = append(pages, page)
-	}
-	if len(pages) == 0 {
+	if source == nil || source.listing.IsClosed() {
 		return ctx.Err()
+	}
+	available := make([]*collectionSource, 0, len(sources))
+	for _, candidate := range sources {
+		if !candidate.unavailable.Load() && !candidate.listing.IsClosed() {
+			available = append(available, candidate)
+		}
+	}
+	if len(available) == 0 {
+		return ctx.Err()
+	}
+	type workerPage struct {
+		page    playwright.Page
+		details playwright.APIRequestContext
+	}
+	created := make([]workerPage, 0, workerCount)
+	for index := 0; index < workerCount; index++ {
+		if ctx.Err() != nil {
+			break
+		}
+		candidate := available[index%len(available)]
+		if candidate.listing.IsClosed() {
+			continue
+		}
+		page, err := candidate.listing.Context().NewPage()
+		if err != nil {
+			continue
+		}
+		created = append(created, workerPage{page: page, details: candidate.listing.Context().Request()})
+	}
+	if len(created) == 0 {
+		return ctx.Err()
+	}
+	pages := make([]playwright.Page, 0, len(created))
+	for _, worker := range created {
+		pages = append(pages, worker.page)
 	}
 	closePages := sync.OnceFunc(func() {
 		for _, page := range pages {
@@ -199,17 +223,15 @@ func (workspace *Workspace) collectSourceRoomBatch(ctx context.Context, token st
 	workers, unbindWorkers := bindCollectionWorkers(pages)
 	defer unbindWorkers()
 	for index := range workers {
+		details := created[index].details
 		workers[index].lotteryDetails = func() playwright.APIRequestContext {
-			if picked := pickCollectionSource(sources); picked != nil {
-				return picked.listing.Context().Request()
-			}
-			return nil
+			return details
 		}
 	}
 	return workspace.collectRoomBatch(ctx, token, workers, work, submit, progress)
 }
 
-func (workspace *Workspace) collectRoomBatch(ctx context.Context, token string, workers []collectionWorker, work []collectionRoomWork, submit func(browserActivities) bool, progress func(int, int)) error {
+func (workspace *Workspace) collectRoomBatch(ctx context.Context, token string, workers []collectionWorker, work []collectionRoomWork, submit func(browserActivities) bool, progress func(int, int, int)) error {
 	queue := make(chan collectionRoomWork, len(work))
 	for _, item := range work {
 		queue <- item
@@ -274,7 +296,7 @@ func (workspace *Workspace) collectRoomBatch(ctx context.Context, token string, 
 						firstError = err
 						cancel()
 					} else if !worker.unavailable.Load() || collected > 0 {
-						progress(1, 0)
+						progress(1, 0, 0)
 					}
 				}
 				results.Unlock()

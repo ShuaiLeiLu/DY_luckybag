@@ -94,6 +94,11 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		await loadBoardCollectionSnapshot();
 		resetSettingsView();
 		await ensureDiagnosticsLoaded();
+		const settingsValue = get('diagnostics-value').value;
+		const retryControl = get('retry-on-start-browser-error');
+		const retryDefault = retryControl.checked;
+		retryControl.checked = true;
+		retryControl.dispatchEvent(new Event('change'));
 		return {
 			config: typeof templateFilterDefaults,
 			workspace: typeof renderTaskAccounts,
@@ -102,10 +107,13 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 			browserGroups: typeof loadBrowserGroups,
 			reports: typeof loadHistory,
 			schedules: typeof editTaskSchedule,
-			settingsValue: get('diagnostics-value').value,
-			settingsEnabled: !get('auto-pause-live').disabled,
-			collectionStartDisabled: get('start-lottery-collection').disabled,
-			collectionStopDisabled: get('stop-lottery-collection').disabled,
+			settingsValue,
+			settingsEnabled: !document.querySelector('[data-auto-pause-live]').disabled,
+			retryDefault,
+			retrySaved: JSON.parse(get('diagnostics-value').value).retryOnStartBrowserError,
+			redBagBalanceAction: get('red-bag-insufficient-balance-action').value,
+			collectionDisabled: get('lottery-collection-toggle').disabled,
+			collectionAction: get('lottery-collection-toggle').textContent,
 			browserGroupOptions: get('browser-group-list').options.length,
 			range: templateRedRange({ redBagSubTypes: ['common_diamond'], redBagRange: 'diamond' }),
 			limit: templateRoomAccountLimit({ value: '5' }),
@@ -123,7 +131,9 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 	if result["config"] != "object" || result["workspace"] != "function" || result["collection"] != "function" ||
 		result["settings"] != "function" || result["browserGroups"] != "function" || result["reports"] != "function" || result["schedules"] != "function" ||
 		result["settingsValue"] != "{}" || result["settingsEnabled"] != true ||
-		result["collectionStartDisabled"] != false || result["collectionStopDisabled"] != true || !browserGroupOK ||
+		result["retryDefault"] != false || result["retrySaved"] != true ||
+		result["redBagBalanceAction"] != "stop-close" || result["collectionDisabled"] != false ||
+		result["collectionAction"] != "开始采集" || !browserGroupOK ||
 		result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}

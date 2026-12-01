@@ -112,9 +112,9 @@ func (s *server) restoreLegacyTaskSchedules(ctx context.Context, user localUser,
 			return result, err
 		}
 		if err := tx.QueryRow(ctx, `insert into local_task_schedules
-            (user_id,name,group_ids,template_id,start_minute,end_minute,enabled,revision,template_ref,legacy_id)
-            values($1,$2,$3,0,$4,$5,$6,$7,$8,$9) returning id`, user.UserID, plan.Name, plan.GroupIDs, plan.StartMinute,
-			plan.EndMinute, plan.Enabled, plan.Revision, plan.TemplateRef, id).Scan(&plan.ID); err != nil {
+            (user_id,name,group_ids,template_id,start_minute,end_minute,enabled,revision,template_ref,legacy_id,execution)
+            values($1,$2,$3,0,$4,$5,$6,$7,$8,$9,$10) returning id`, user.UserID, plan.Name, plan.GroupIDs, plan.StartMinute,
+			plan.EndMinute, plan.Enabled, plan.Revision, plan.TemplateRef, id, liveScheduleExecution).Scan(&plan.ID); err != nil {
 			return result, err
 		}
 		known[id] = plan

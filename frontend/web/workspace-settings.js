@@ -2,27 +2,29 @@
 
 (function () {
   const diagnosticsToggles = {
-    'auto-pause-live': 'autoPauseLive',
     'close-browser-after-draw': 'closeBrowserAfterBagOpen',
-    'window-auto-arrange': 'windowAutoArrangeEnabled',
-  };
-  const arrangementNumberFields = {
-    'arrange-start-x': ['startX', 0],
-    'arrange-start-y': ['startY', 0],
-    'arrange-width': ['width', 431],
-    'arrange-height': ['height', 378],
-    'arrange-columns': ['col', 5],
-    'arrange-space-x': ['spaceX', 5],
-    'arrange-space-y': ['spaceY', 5],
+    'retry-on-start-browser-error': 'retryOnStartBrowserError',
   };
   const diagnosticsSeconds = {
     'lottery-find-timeout': 'lotteryFindTimeoutSeconds',
+    'lottery-room-load-timeout': 'lotteryRoomLoadTimeoutSeconds',
     'red-bag-find-timeout': 'redBagFindTimeoutSeconds',
+    'red-bag-room-load-timeout': 'redBagRoomLoadTimeoutSeconds',
   };
   const diagnosticsActions = {
     'live-captcha-action': 'captchaAction',
+    'live-muted-action': 'mutedAccountAction',
     'live-offline-action': 'offlineAction',
+    'live-missing-lottery-action': 'missingLotteryAction',
     'lottery-insufficient-balance-action': 'insufficientBalanceAction',
+    'red-bag-insufficient-balance-action': 'redBagInsufficientBalanceAction',
+  };
+  const diagnosticsTags = {
+    'tag-captcha': 'tagOnCaptcha',
+    'tag-muted': 'tagOnMutedAccount',
+    'tag-offline': 'tagOnOffline',
+    'tag-missing-lottery': 'tagOnMissingLottery',
+    'tag-insufficient-balance': 'tagOnInsufficientBalance',
   };
   const notificationCheckboxes = {
     'play-win-sound': 'playWinSound',
@@ -31,6 +33,8 @@
     'feishu-notify-redbag-win': 'notifyRedBagWin',
     'feishu-notify-captcha': 'notifyOnCaptcha',
     'feishu-notify-offline': 'notifyOnOffline',
+    'feishu-notify-muted': 'notifyOnMuted',
+    'feishu-notify-missing-lottery': 'notifyOnMissingLottery',
     'feishu-notify-insufficient-balance': 'notifyOnInsufficientBalance',
     'feishu-notify-schedule-start': 'notifyOnScheduleStart',
     'feishu-notify-schedule-end': 'notifyOnScheduleEnd',
@@ -40,6 +44,11 @@
 
   let diagnosticsLoaded = false;
   let diagnosticsReadGeneration = 0;
+  const autoPauseControls = [...document.querySelectorAll('[data-auto-pause-live]')];
+
+  function syncAutoPauseControls(checked) {
+    for (const input of autoPauseControls) input.checked = checked;
+  }
 
   function renderDiagnostics(settings) {
     get('diagnostics-value').value = JSON.stringify(settings, null, 2);
@@ -66,28 +75,27 @@
 
   function syncDiagnosticsFields(settings) {
     for (const [id, field] of Object.entries(diagnosticsToggles)) {
-      get(id).checked = id === 'window-auto-arrange' ? Boolean(settings?.[field]) : settings?.[field] === true;
+      get(id).checked = settings?.[field] === true;
     }
-    const bounds = settings?.windowBoundsConfig;
-    for (const [id, [key, fallback]] of Object.entries(arrangementNumberFields)) {
-      const input = get(id);
-      const value = Number(bounds?.[key]);
-      input.value = Number.isFinite(value) ? Math.min(Number(input.max), Math.max(Number(input.min), Math.round(value))) : fallback;
-    }
-    get('arrange-order').value = bounds?.orderBy === 'desc' ? 'desc' : 'asc';
+    syncAutoPauseControls(settings?.autoPauseLive === true);
     for (const [id, field] of Object.entries(diagnosticsSeconds)) {
       const seconds = settings?.[field];
-      get(id).value = Number.isSafeInteger(seconds) && seconds > 0 ? seconds : '';
+      get(id).value = Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 300 ? seconds : '';
     }
     for (const [id, field] of Object.entries(diagnosticsActions)) {
       const select = get(id);
       const action = settings?.[field];
       select.value = [...select.options].some(option => option.value === action) ? action : 'stop-close';
     }
+    for (const [id, field] of Object.entries(diagnosticsTags)) {
+      get(id).checked = settings?.[field] !== false;
+    }
   }
 
   function setDiagnosticsControls(ready) {
     for (const field of get('diagnostics-form').elements) field.disabled = !ready;
+    for (const input of autoPauseControls) input.disabled = !ready;
+    get('clear-exception-tags').disabled = !ready;
   }
 
   async function loadDiagnostics() {
@@ -108,6 +116,8 @@
     renderDiagnostics({});
     get('notification-sounds-form').reset();
     setNotificationSoundControls(false);
+    get('account-password-form').reset();
+    message('account-password-status', '');
     get('store-key').value = '';
     get('store-value').value = 'null';
   }
@@ -129,6 +139,62 @@
     await invoke('testFeishuNotification', {feishuWebhook: get('feishu-notification-webhook').value});
     message('workspace-message', '飞书测试消息已发送。');
   }));
+
+  function openSettingsTab(tab) {
+    for (const button of document.querySelectorAll('[data-settings-tab]')) {
+      button.setAttribute('aria-selected', String(button.dataset.settingsTab === tab));
+    }
+    for (const panel of document.querySelectorAll('[data-settings-panel]')) {
+      panel.hidden = panel.dataset.settingsPanel !== tab;
+    }
+  }
+
+  for (const button of document.querySelectorAll('[data-settings-tab]')) {
+    button.addEventListener('click', () => openSettingsTab(button.dataset.settingsTab));
+  }
+
+  function showDeveloperDiagnostics(checked) {
+    get('developer-diagnostics').hidden = !checked;
+    get('show-account-diagnostics').checked = checked;
+    try {
+      localStorage.setItem('showDiagnostics', String(checked));
+    } catch {
+      // The in-memory switch remains usable when local storage is unavailable.
+    }
+  }
+
+  window.openSettingsTab = openSettingsTab;
+  window.showDeveloperDiagnostics = showDeveloperDiagnostics;
+
+  get('show-account-diagnostics').addEventListener('change', event => {
+    showDeveloperDiagnostics(event.currentTarget.checked);
+  });
+  showDeveloperDiagnostics(localStorage.getItem('showDiagnostics') === 'true');
+
+  get('clear-exception-tags').addEventListener('click', event => {
+    if (!window.confirm('确定删除所有异常标签？')) return;
+    void run(event.currentTarget, 'workspace-message', async () => {
+      await invoke('clearExceptionTags');
+      if (typeof window.refreshTaskAccounts === 'function') await window.refreshTaskAccounts();
+      message('workspace-message', '异常标签已删除。');
+    });
+  });
+
+  get('account-password-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const submit = event.submitter ?? event.currentTarget.querySelector('[type=submit]');
+    void run(submit, 'account-password-status', async () => {
+      if (get('account-new-password').value !== get('account-confirm-password').value) {
+        throw new Error('两次输入的新密码不一致');
+      }
+      await invoke('changePassword', {
+        oldPassword: get('account-old-password').value,
+        newPassword: get('account-new-password').value,
+      });
+      get('account-password-form').reset();
+      showAuth('密码修改成功，请使用新密码重新登录。');
+    });
+  });
 
   get('notification-sounds-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -170,20 +236,17 @@
       }
     });
   }
-  for (const [id, [key]] of Object.entries({ ...arrangementNumberFields, 'arrange-order': ['orderBy'] })) {
-    get(id).addEventListener('change', event => {
-      const input = event.currentTarget;
+  for (const input of autoPauseControls) {
+    input.addEventListener('change', event => {
+      const checked = event.currentTarget.checked;
       try {
         const settings = parseJSON('diagnostics-value');
         if (!templateObject(settings)) throw new Error('诊断设置必须是 JSON 对象。');
-        if (!input.validity.valid) throw new Error('请输入范围内的窗口排列参数。');
-        const bounds = templateObject(settings.windowBoundsConfig) ? { ...settings.windowBoundsConfig } : {};
-        if (input.value === '') delete bounds[key];
-        else bounds[key] = input.type === 'number' ? input.valueAsNumber : input.value;
-        settings.windowBoundsConfig = bounds;
+        settings.autoPauseLive = checked;
         renderDiagnostics(settings);
         message('workspace-message', '');
       } catch (error) {
+        syncAutoPauseControls(!checked);
         message('workspace-message', error.message, true);
       }
     });
@@ -198,7 +261,7 @@
           delete settings[field];
         } else {
           const seconds = input.valueAsNumber;
-          if (!Number.isSafeInteger(seconds) || seconds < 1) throw new Error('查找时间须为正整数秒。');
+          if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 300) throw new Error('时间须为 1–300 的整数秒。');
           settings[field] = seconds;
         }
         renderDiagnostics(settings);
@@ -218,6 +281,21 @@
         renderDiagnostics(settings);
         message('workspace-message', '');
       } catch (error) {
+        message('workspace-message', error.message, true);
+      }
+    });
+  }
+  for (const [id, field] of Object.entries(diagnosticsTags)) {
+    get(id).addEventListener('change', event => {
+      const input = event.currentTarget;
+      try {
+        const settings = parseJSON('diagnostics-value');
+        if (!templateObject(settings)) throw new Error('诊断设置必须是 JSON 对象。');
+        settings[field] = input.checked;
+        renderDiagnostics(settings);
+        message('workspace-message', '');
+      } catch (error) {
+        input.checked = !input.checked;
         message('workspace-message', error.message, true);
       }
     });

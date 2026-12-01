@@ -16,6 +16,7 @@ const liveHome = "https://live.douyin.com/"
 const liveBrowserQuery = "?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&browser_language=zh-CN"
 
 var liveRoomID = regexp.MustCompile(`^[0-9]{1,20}$`)
+var browserPageURLPrefix = regexp.MustCompile(`(?i)^https?://`)
 
 type browserNumericID string
 
@@ -79,6 +80,42 @@ func (workspace *Workspace) OpenLiveRoom(ctx context.Context, input string) apiR
 	}
 	return browserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
 		return workspace.openCollectingRoom(page, destination, token)
+	}))
+}
+
+func browserRoomURL(input string) (string, bool) {
+	input = strings.TrimSpace(input)
+	if input == "" || !browserPageURLPrefix.MatchString(input) {
+		return "", false
+	}
+	return input, true
+}
+
+func (workspace *Workspace) OpenAccountPage(ctx context.Context, windowID int64, input string) apiResponse {
+	directory, token, result := workspace.ownedBrowserDirectory(ctx, windowID)
+	if result.Code != 200 {
+		return result
+	}
+	destination, ok := browserRoomURL(input)
+	if !ok {
+		return apiResponse{Code: 400, Message: "页面地址需要以 http:// 或 https:// 开头"}
+	}
+	return accountBrowserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
+		return openAccountBrowserPage(page, destination)
+	}))
+}
+
+func (workspace *Workspace) OpenAccountRoom(ctx context.Context, windowID int64, input string) apiResponse {
+	directory, token, result := workspace.ownedBrowserDirectory(ctx, windowID)
+	if result.Code != 200 {
+		return result
+	}
+	destination, ok := browserRoomURL(input)
+	if !ok {
+		return apiResponse{Code: 400, Message: "直播间地址需要以 http:// 或 https:// 开头"}
+	}
+	return accountBrowserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
+		return openAccountBrowserPage(page, destination)
 	}))
 }
 

@@ -88,6 +88,7 @@ func (s *server) recordLiveAccountObservation(w http.ResponseWriter, r *http.Req
 	}
 	result.FirstOffline = status == "offline" && at == seen && offlineSince != nil && *offlineSince == at
 	if result.FirstOffline && fresh {
+		s.tagExceptionWindowBestEffort(ctx, user.UserName, task.WindowID, exceptionTagOffline)
 		go s.notifyFeishuAccountAlert(user, task.WindowID, accountOfflineAlert, time.UnixMicro(at))
 	}
 	writeLiveAccountObservation(w, input, result)
@@ -146,6 +147,11 @@ func (s *server) notifyFeishuAccountAlert(user localUser, windowID int64, kind s
 			return
 		}
 		title, status = "账号掉线提醒", "账号登录态可能失效，请检查"
+	case exceptionTagMuted:
+		if !settings.NotifyMuted {
+			return
+		}
+		title, status = "账号禁言提醒", "账号已禁言"
 	case liveLotteryInsufficientBalance:
 		if !settings.NotifyInsufficientBalance {
 			return

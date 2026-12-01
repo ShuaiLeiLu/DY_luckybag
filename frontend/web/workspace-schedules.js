@@ -1,11 +1,11 @@
 'use strict';
-
+let taskSchedulePlans = [];
+let taskScheduleFilter = 'all';
+let taskScheduleLoadError = '';
 function renderTaskScheduleTemplateChoices(selected) {
   const field = get('task-schedule-template');
-  const scheduledTemplates = availableTemplates.filter(template =>
-    ['lottery', 'redBag'].includes(template.payload?.taskType?.value));
-  const options = [['', '请选择模板'], ...scheduledTemplates.map(template => [String(template.id), template.name])];
-  if (selected && !options.some(([id]) => id === selected)) options.push([selected, '模板不可用']);
+  const options = [['', '请选择已保存的模板'], ...availableTemplates.map(template => [String(template.id), template.name])];
+  if (selected && !options.some(([id]) => id === selected)) options.push([selected, '模板已失效']);
   field.replaceChildren(...options.map(([id, title]) => {
     const option = document.createElement('option');
     option.value = id;
@@ -14,18 +14,15 @@ function renderTaskScheduleTemplateChoices(selected) {
   }));
   field.value = selected;
 }
-
 function selectedScheduleBrowserGroupIds() {
   return [...get('task-schedule-browser-groups').querySelectorAll('input:checked')].map(input => input.value);
 }
-
 function syncScheduleGroupInputs() {
   const usesLegacyGroups = !get('task-schedule-legacy-group').hidden && selectedScheduleBrowserGroupIds().length === 0;
   const legacy = get('task-schedule-groups');
   legacy.required = usesLegacyGroups;
   legacy.disabled = !usesLegacyGroups;
 }
-
 function renderScheduleBrowserGroupChoices(selected = selectedScheduleBrowserGroupIds()) {
   const names = new Map(scheduleBrowserGroups.map(group => [String(group.id), group.name]));
   for (const id of selected) if (!names.has(id)) names.set(id, `分组 #${id} 不可用`);
@@ -43,7 +40,6 @@ function renderScheduleBrowserGroupChoices(selected = selectedScheduleBrowserGro
   get('task-schedule-no-groups').hidden = names.size !== 0;
   syncScheduleGroupInputs();
 }
-
 async function refreshScheduleBrowserGroups() {
   try {
     const groups = await invoke('listBrowserGroups');
@@ -55,12 +51,10 @@ async function refreshScheduleBrowserGroups() {
     if (authenticated && !get('task-schedules').hidden) message('workspace-message', error.message, true);
   }
 }
-
 function editTaskSchedule(plan) {
   editingTaskSchedule = plan;
-  get('task-schedule-editor-title').textContent = plan ? '编辑定时任务' : '新建定时任务';
+  get('task-schedule-editor-title').textContent = plan ? '编辑定时任务' : '新增定时任务';
   get('task-schedule-name').value = plan?.name ?? '';
-  get('task-schedule-execution').value = plan ? (plan.execution ?? 'test') : 'live';
   get('task-schedule-groups').value = plan?.groupIds.join(', ') ?? '';
   get('task-schedule-legacy-group').hidden = !plan?.groupIds.length;
   renderScheduleBrowserGroupChoices((plan?.browserGroupIds ?? []).map(String));
@@ -69,33 +63,85 @@ function editTaskSchedule(plan) {
   get('task-schedule-create-enabled').hidden = Boolean(plan);
   get('task-schedule-enabled').checked = plan?.enabled ?? true;
   renderTaskScheduleTemplateChoices(plan?.templateId ? String(plan.templateId) : '');
+  setTaskScheduleFormError('');
 }
-
 const scheduleStateLabels = {
   waiting: '等待开始',
-  disabled: '已停用',
+  starting: '启动中',
   running: '运行中',
   stopping: '停止中',
-  completed: '已完成',
-  skipped: '已跳过',
+  completed: '今日完成',
+  skipped: '本时段已跳过',
   interrupted: '已中断',
-  failed: '失败',
+  error: '异常',
+  failed: '异常',
+  disabled: '未启用',
 };
-
+const scheduleRunningStates = new Set(['starting', 'running', 'stopping']);
+function scheduleHasCurrentRun(plan) {
+  return scheduleRunningStates.has(plan.state);
+}
+function scheduleStateLabel(plan) {
+  if (!plan.enabled && !scheduleHasCurrentRun(plan)) return '未启用';
+  return scheduleStateLabels[plan.state] ?? '等待开始';
+}
+function setTaskScheduleLoadError(text) {
+  taskScheduleLoadError = text || '';
+  const box = get('task-schedules-error');
+  if (!box) return;
+  box.hidden = !taskScheduleLoadError;
+  get('task-schedules-error-text').textContent = taskScheduleLoadError;
+}
+function setTaskScheduleFormError(text) {
+  const box = get('task-schedule-error');
+  if (!box) return;
+  box.hidden = !text;
+  box.textContent = text || '';
+}
+function filteredTaskSchedules() {
+  if (taskScheduleFilter !== 'running') return taskSchedulePlans;
+  return taskSchedulePlans.filter(scheduleHasCurrentRun);
+}
+function updateScheduleFilter() {
+  const runningCount = taskSchedulePlans.filter(scheduleHasCurrentRun).length;
+  for (const button of get('task-schedules-filter').querySelectorAll('[data-schedule-filter]')) {
+    const active = button.dataset.scheduleFilter === taskScheduleFilter;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', String(active));
+    button.textContent = button.dataset.scheduleFilter === 'running'
+      ? `运行中 (${runningCount})`
+      : `全部 (${taskSchedulePlans.length})`;
+  }
+}
 function renderTaskSchedules(plans) {
-  const rows = plans.map(plan => {
+  taskSchedulePlans = Array.isArray(plans) ? plans : [];
+  updateScheduleFilter();
+  const visiblePlans = filteredTaskSchedules();
+  const rows = visiblePlans.map(plan => {
     const row = document.createElement('li');
     row.className = 'row';
+    row.classList.toggle('is-running', scheduleHasCurrentRun(plan));
+    row.classList.toggle('is-disabled', !plan.enabled && !scheduleHasCurrentRun(plan));
     const description = document.createElement('div');
+    description.className = 'schedule-card__body';
     const title = document.createElement('strong');
     const status = document.createElement('small');
     title.textContent = plan.name;
     status.className = 'muted';
     const groups = plan.browserGroupNames ?? plan.groupIds;
-    const execution = plan.execution === 'live' ? '直播执行' : '本机测试';
-    const windows = plan.liveWindowCount > 0 ? `${plan.liveWindowCount} 个账号窗口` : '';
-    status.textContent = [`${plan.startTime}–${plan.endTime}`, plan.templateName || '模板不可用', groups.join('、'), execution, windows, plan.legacyRun ? '原版记录' : '', scheduleStateLabels[plan.state], plan.message].filter(Boolean).join(' · ');
-    description.append(title, status);
+    const windows = plan.liveWindowCount > 0 ? ` · ${plan.liveWindowCount} 个窗口` : '';
+    status.textContent = `${plan.startTime}–${plan.endTime} · 每天 · ${(groups.length ? groups.join('、') : '分组已失效')} · ${plan.templateName || '模板已失效'}`;
+    const state = document.createElement('span');
+    state.className = 'schedule-card__state';
+    state.title = plan.message || '';
+    state.textContent = `${scheduleStateLabel(plan)}${windows}`;
+    description.append(title, status, state);
+    if (plan.message && (['error', 'skipped', 'interrupted'].includes(plan.state) || plan.message.includes('失败'))) {
+      const problem = document.createElement('small');
+      problem.className = 'schedule-card__problem';
+      problem.textContent = plan.message;
+      description.append(problem);
+    }
     const controls = document.createElement('div');
     controls.className = 'actions';
     controls.append(recordButton('编辑', () => {
@@ -104,37 +150,25 @@ function renderTaskSchedules(plans) {
       const settings = await invoke('setTaskScheduleEnabled', { id: plan.id, enabled: !plan.enabled });
       if (editingTaskSchedule?.id === plan.id) editTaskSchedule(settings.find(item => item.id === plan.id));
       renderTaskSchedules(settings);
-      message('workspace-message', plan.enabled ? '计划已停用。' : '计划已启用。');
     })), recordButton('删除', button => {
-      if (!window.confirm(`确定删除计划「${plan.name}」？`)) return;
+      const hasCurrentRun = scheduleHasCurrentRun(plan);
+      if (!window.confirm(hasCurrentRun ? '停止当前执行并删除此定时任务？' : '删除此定时任务？')) return;
       void run(button, 'workspace-message', async () => {
         const settings = await invoke('removeTaskSchedule', { id: plan.id });
         if (editingTaskSchedule?.id === plan.id) editTaskSchedule();
         renderTaskSchedules(settings);
-        message('workspace-message', '计划已删除。');
+        message('workspace-message', '定时任务已删除');
       });
     }, 'danger'));
-    plan.taskIds.forEach((taskId, index) => controls.append(recordButton(`查看 ${plan.taskGroups?.[index] || '任务'}`, button => run(button, 'workspace-message', async () => {
-      const task = await invoke('getTestBagTask', { taskId });
-      openView('task-board');
-      showTestBagTask(task);
-      get('task-board-title').focus();
-    }))));
-    if (plan.liveWindowCount > 0) {
-      controls.append(recordButton('查看直播窗口', () => {
-        if (busy) return;
-        openView('task-board', plan.id);
-        get('task-board-title').focus();
-      }));
-    }
     row.append(description, controls);
     return row;
   });
   get('task-schedules-list').replaceChildren(...rows);
-  get('task-schedules-empty').hidden = rows.length !== 0;
-  renderPanelSchedulesPreview(plans);
+  const empty = get('task-schedules-empty');
+  empty.hidden = Boolean(taskScheduleLoadError) || rows.length !== 0;
+  empty.textContent = taskScheduleFilter === 'running' ? '暂无运行中的任务' : '暂无定时任务';
+  renderPanelSchedulesPreview(taskSchedulePlans);
 }
-
 async function refreshTaskSchedules() {
   clearTimeout(taskSchedulePoll);
   if (!authenticated || get('task-schedules').hidden) return;
@@ -143,15 +177,20 @@ async function refreshTaskSchedules() {
   try {
     if (!busy) {
       const plans = await invoke('listTaskSchedules');
-      if (!busy && current()) renderTaskSchedules(plans);
+      if (!busy && current()) {
+        setTaskScheduleLoadError('');
+        renderTaskSchedules(plans);
+      }
     }
   } catch (error) {
-    if (current()) message('workspace-message', error.message, true);
+    if (current()) {
+      setTaskScheduleLoadError(error.message || '定时任务读取失败');
+      renderTaskSchedules(taskSchedulePlans);
+    }
   } finally {
-    if (current()) taskSchedulePoll = setTimeout(refreshTaskSchedules, 3000);
+    if (current()) taskSchedulePoll = setTimeout(refreshTaskSchedules, 5000);
   }
 }
-
 function renderPanelSchedulesPreview(plans) {
   const container = get('panel-schedules-preview');
   if (!container) return;
@@ -164,15 +203,15 @@ function renderPanelSchedulesPreview(plans) {
   }
   container.replaceChildren(...plans.map(plan => {
     const item = document.createElement('div');
-    const stateClass = plan.state === 'running' ? ' is-running' : !plan.enabled ? ' is-disabled' : ' is-waiting';
+    const stateClass = scheduleHasCurrentRun(plan) ? ' is-running' : !plan.enabled ? ' is-disabled' : ' is-waiting';
     item.className = `schedule-preview-item${stateClass}`;
     const top = document.createElement('div');
     top.className = 'schedule-preview-item__top';
     const title = document.createElement('strong');
     title.textContent = plan.name;
     const badge = document.createElement('span');
-    badge.className = 'status-tag' + (plan.state === 'running' ? ' status-tag--running' : plan.state === 'failed' ? ' status-tag--error' : '');
-    badge.textContent = scheduleStateLabels[plan.state] ?? plan.state;
+    badge.className = 'status-tag' + (scheduleHasCurrentRun(plan) ? ' status-tag--running' : ['error', 'failed'].includes(plan.state) ? ' status-tag--error' : '');
+    badge.textContent = scheduleStateLabel(plan);
     top.append(title, badge);
     const meta = document.createElement('div');
     meta.className = 'schedule-preview-item__meta';
@@ -195,48 +234,67 @@ async function loadPanelSchedulesPreview() {
   }
 }
 
-get('refresh-task-schedules').addEventListener('click', () => {
+get('task-schedules-filter').addEventListener('click', event => {
+  const button = event.target.closest('[data-schedule-filter]');
+  if (!button || button.dataset.scheduleFilter === taskScheduleFilter) return;
+  taskScheduleFilter = button.dataset.scheduleFilter;
+  renderTaskSchedules(taskSchedulePlans);
+});
+get('retry-task-schedules').addEventListener('click', () => {
+  setTaskScheduleLoadError('');
   void refreshTaskSchedules();
   void refreshScheduleBrowserGroups();
 });
 get('task-schedule-browser-groups').addEventListener('change', syncScheduleGroupInputs);
-get('import-legacy-task-schedules').addEventListener('click', event => run(event.currentTarget, 'workspace-message', async () => {
-  const result = unwrap(await window.mygo.call('Workspace.ImportLegacyTaskSchedules'));
-  if (result.cancelled || result.empty) {
-    message('workspace-message', result.empty ? '所选配置没有可迁移的定时计划或记录。' : '已取消迁移。');
-    return;
+get('new-task-schedule').addEventListener('click', () => {
+  if (!busy) {
+    editTaskSchedule();
+    get('task-schedule-name').focus();
   }
-  renderTaskSchedules(await invoke('listTaskSchedules'));
-  const details = [`迁移 ${result.plans} 个计划和 ${result.runs} 条记录`];
-  if (result.duplicatePlans || result.duplicateRuns) details.push(`跳过 ${result.duplicatePlans} 个重复计划和 ${result.duplicateRuns} 条重复记录`);
-  if (result.conflicts) details.push(`${result.conflicts} 个计划时段冲突`);
-  if (result.unresolved) details.push(`${result.unresolved} 个计划等待匹配模板`);
-  if (result.invalidPlans || result.invalidRuns) details.push(`跳过 ${result.invalidPlans} 个无效计划和 ${result.invalidRuns} 条无效记录`);
-  if (result.unmatchedRuns) details.push(`${result.unmatchedRuns} 条记录缺少对应计划`);
-  message('workspace-message', details.join('。') + '。');
-}));
-get('new-task-schedule').addEventListener('click', () => { if (!busy) editTaskSchedule(); });
+});
+get('cancel-task-schedule').addEventListener('click', () => {
+  if (!busy) editTaskSchedule();
+});
 get('task-schedule-form').addEventListener('submit', event => {
   event.preventDefault();
   const submit = event.submitter ?? event.currentTarget.querySelector('[type=submit]');
-  void run(submit, 'workspace-message', async () => {
-    const selectedGroups = selectedScheduleBrowserGroupIds();
-    const legacyGroups = get('task-schedule-groups');
-    const execution = get('task-schedule-execution').value;
-    if (selectedGroups.length === 0 && (legacyGroups.disabled || execution === 'live')) throw new Error('请至少选择一个账号分组。');
-    const plans = await invoke('saveTaskSchedule', {
-      id: editingTaskSchedule?.id,
-      revision: editingTaskSchedule?.revision,
-      name: get('task-schedule-name').value,
-      templateId: get('task-schedule-template').value,
-      execution,
-      ...(selectedGroups.length > 0 ? { browserGroupIds: selectedGroups } : { groupIds: legacyGroups.value.split(/[,，]/) }),
-      startTime: get('task-schedule-start').value,
-      endTime: get('task-schedule-end').value,
-      enabled: editingTaskSchedule ? undefined : get('task-schedule-enabled').checked,
-    });
-    editTaskSchedule();
-    renderTaskSchedules(plans);
-    message('workspace-message', '计划已保存。');
-  });
+  if (busy) return;
+  const selectedGroups = selectedScheduleBrowserGroupIds();
+  const legacyGroups = get('task-schedule-groups');
+  const name = get('task-schedule-name').value.trim();
+  const templateId = get('task-schedule-template').value;
+  const startTime = get('task-schedule-start').value;
+  const endTime = get('task-schedule-end').value;
+  if (!name || (selectedGroups.length === 0 && (legacyGroups.disabled || !legacyGroups.value.trim())) || !templateId || !startTime || !endTime) {
+    setTaskScheduleFormError('请填写名称、分组、模板及起止时间');
+    return;
+  }
+  setTaskScheduleFormError('');
+  busy = true;
+  submit.disabled = true;
+  message('workspace-message', '正在处理…');
+  void (async () => {
+    try {
+      const plans = await invoke('saveTaskSchedule', {
+        id: editingTaskSchedule?.id,
+        revision: editingTaskSchedule?.revision,
+        name,
+        templateId,
+        ...(selectedGroups.length > 0 ? { browserGroupIds: selectedGroups } : { groupIds: legacyGroups.value.split(/[,，]/) }),
+        startTime,
+        endTime,
+        enabled: editingTaskSchedule ? undefined : get('task-schedule-enabled').checked,
+      });
+      editTaskSchedule();
+      renderTaskSchedules(plans);
+      message('workspace-message', '定时任务已保存');
+    } catch (error) {
+      setTaskScheduleFormError(error.message || '定时任务保存失败');
+      message('workspace-message', '');
+    } finally {
+      submit.disabled = false;
+      busy = false;
+      updateTaskAccountControls();
+    }
+  })();
 });

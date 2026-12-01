@@ -57,6 +57,7 @@ func TestMatchResultErrorClassification(t *testing.T) {
 		{"old service unsupported template", `{"requestId":"3","status":"ERROR","message":"本机暂不能判定该模板的首轮筛选条件"}`, false},
 		{"old service incompatible client", `{"requestId":"3","status":"ERROR","message":"粉丝团福袋自动参与需要新版桌面程序"}`, false},
 		{"no candidate", `{"requestId":"3","status":"NO_MATCH"}`, false},
+		{"smart no candidate", `{"requestId":"3","status":"NO_MATCH","message":"暂无严格匹配候选，智能进房人数规则待验证"}`, false},
 	}
 	for _, sample := range cases {
 		t.Run(sample.name, func(t *testing.T) {

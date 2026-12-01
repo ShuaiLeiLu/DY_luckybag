@@ -190,6 +190,19 @@ func templateRoomAccountLimit(config map[string]any) int64 {
 	return int64(max(1, min(20, math.Round(limit))))
 }
 
+func matchTaskRoom(criteria collectedMatchCriteria, rooms []collectedMatchRoom, skippedIDs []string, now int64) collectedMatchResult {
+	if len(skippedIDs) > 0 {
+		skipped := make(map[string]bool, len(skippedIDs))
+		for _, id := range skippedIDs {
+			skipped[id] = true
+		}
+		rooms = slices.DeleteFunc(rooms, func(room collectedMatchRoom) bool {
+			return room.kind == criteria.kind && (skipped[room.LotteryID] || skipped[room.RedBagID])
+		})
+	}
+	return criteria.matchResult(rooms, now)
+}
+
 func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 	values := body(r)
 	windowID, windowOK := readID(values["windowId"])
@@ -305,9 +318,9 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 	criteria, ok := templateMatchCriteria(config, scope)
 	switch {
 	case !ok:
-		result.Message = "本机暂不能判定该模板的首轮筛选条件"
+		result.Status, result.Message = "ERROR", "本机暂不能判定该模板的首轮筛选条件"
 	case liveTask && criteria.fansClubRequired != nil && *criteria.fansClubRequired && values["fansClubLottery"] != true:
-		result.Message = "粉丝团福袋自动参与需要新版桌面程序"
+		result.Status, result.Message = "ERROR", "粉丝团福袋自动参与需要新版桌面程序"
 	}
 	if result.Message != "" {
 		retryable := false
@@ -334,33 +347,11 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(skippedIDs) > 0 {
-		skipped := make(map[string]bool, len(skippedIDs))
-		for _, id := range skippedIDs {
-			skipped[id] = true
-		}
-		rooms = slices.DeleteFunc(rooms, func(room collectedMatchRoom) bool {
-			return room.kind == criteria.kind && (skipped[room.LotteryID] || skipped[room.RedBagID])
-		})
-	}
-	room, reason := criteria.selectRoom(rooms, now)
-	switch {
-	case reason == collectedMatchMissingDetails || reason == collectedMatchAdjustment:
-		result.Status, result.Message = "NO_MATCH", reason
-	case reason == collectedMatchAmbiguous:
-		result.Status, result.Message = "NO_MATCH", "多个候选符合条件，正在等待候选变化"
-	case reason != "":
-		result.Message = reason
-	case room == nil:
-		result.Status = "NO_MATCH"
-	default:
-		result.Status, result.Room = "STRICT_MATCH", room
-	}
+	matched := matchTaskRoom(criteria, rooms, skippedIDs, now)
+	matched.RequestID = result.RequestID
+	result = matched
 	if tx != nil && result.Status == "NO_MATCH" && task.Progress != nil {
 		message := result.Message
-		if message == "" {
-			message = "暂无符合条件的直播间"
-		}
 		if task.Progress.MatchMessage != message {
 			if _, err := tx.Exec(ctx, `update live_lottery_tasks set progress=jsonb_set(progress,'{matchMessage}',to_jsonb($2::text)) where id=$1`, task.ID, message); err != nil {
 				serverError(w, err)
@@ -374,6 +365,7 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	assignment := assignedTaskRoom{collectedMatchResult: result}
 	if result.Room != nil {
+		room := result.Room
 		assignment.BeforeJoinWait = readActivityTimingRange(config, "beforeJoinWait", "beforeJoinWaitMinSeconds", "beforeJoinWaitMaxSeconds")
 		if criteria.kind == "lottery" {
 			assignment.LotteryScope = "all"

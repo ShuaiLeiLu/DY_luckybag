@@ -6,6 +6,27 @@ import (
 	"slices"
 )
 
+type liveTaskAccount struct {
+	WindowID   int64 `json:"windowId"`
+	TemplateID int64 `json:"templateId"`
+}
+
+func liveTaskAccountsForTemplate(windowIDs []int64, templateID int64) []liveTaskAccount {
+	accounts := make([]liveTaskAccount, 0, len(windowIDs))
+	for _, windowID := range windowIDs {
+		accounts = append(accounts, liveTaskAccount{WindowID: windowID, TemplateID: templateID})
+	}
+	return accounts
+}
+
+func liveTaskAccountWindows(accounts []liveTaskAccount) []int64 {
+	windowIDs := make([]int64, 0, len(accounts))
+	for _, account := range accounts {
+		windowIDs = append(windowIDs, account.WindowID)
+	}
+	return windowIDs
+}
+
 func (workspace *Workspace) StartLiveLotteryTask(ctx context.Context, windowID, templateID int64) apiResponse {
 	return workspace.startLiveBrowserTask(ctx, windowID, templateID, "liveLottery")
 }
@@ -14,7 +35,7 @@ func (workspace *Workspace) StartLiveRedBagTask(ctx context.Context, windowIDs [
 	if len(windowIDs) == 1 {
 		return workspace.startLiveBrowserTask(ctx, windowIDs[0], templateID, "liveRedBag")
 	}
-	return workspace.startLiveBrowserBatch(ctx, windowIDs, templateID, "redBag")
+	return workspace.startLiveBrowserBatch(ctx, liveTaskAccountsForTemplate(windowIDs, templateID), "redBag")
 }
 
 func (workspace *Workspace) startLiveBrowserTask(ctx context.Context, windowID, templateID int64, mode string) apiResponse {
@@ -38,30 +59,34 @@ func (workspace *Workspace) startLiveBrowserTask(ctx context.Context, windowID, 
 }
 
 func (workspace *Workspace) StartLiveLotteryBatch(ctx context.Context, windowIDs []int64, templateID int64) apiResponse {
-	return workspace.startLiveBrowserBatch(ctx, windowIDs, templateID, "lottery")
+	return workspace.startLiveBrowserBatch(ctx, liveTaskAccountsForTemplate(windowIDs, templateID), "lottery")
 }
 
-func (workspace *Workspace) StartBoundLiveTasks(ctx context.Context, windowIDs []int64) apiResponse {
-	return workspace.startLiveBrowserBatch(ctx, windowIDs, 0, "")
+func (workspace *Workspace) StartBoundLiveTasks(ctx context.Context, accounts []liveTaskAccount) apiResponse {
+	return workspace.startLiveBrowserBatch(ctx, accounts, "")
 }
 
 func (workspace *Workspace) StartLiveTaskUsingWindowCollection(ctx context.Context, windowID, templateID int64, kind string) apiResponse {
-	return workspace.StartLiveTasksUsingGroupCollection(ctx, []int64{windowID}, templateID, kind)
+	return workspace.StartLiveTasksUsingGroupCollection(ctx, []liveTaskAccount{{WindowID: windowID, TemplateID: templateID}}, kind, nil)
 }
 
-func (workspace *Workspace) startLiveBrowserBatch(ctx context.Context, windowIDs []int64, templateID int64, kind string) apiResponse {
+func (workspace *Workspace) startLiveBrowserBatch(ctx context.Context, accounts []liveTaskAccount, kind string) apiResponse {
 	if !workspace.trustedCaller(ctx) {
 		return apiResponse{Code: 403, Message: "只允许从本地工作台启动直播任务"}
 	}
 	windowTemplates := kind == ""
-	if len(windowIDs) == 0 || (!windowTemplates && len(windowIDs) < 2) {
+	if len(accounts) == 0 || (!windowTemplates && len(accounts) < 2) {
 		return apiResponse{Code: 400, Message: "请选择要启动直播任务的账号窗口"}
 	}
-	directories := make(map[int64]string, len(windowIDs))
+	directories := make(map[int64]string, len(accounts))
 	var token string
-	for _, windowID := range windowIDs {
+	for _, account := range accounts {
+		windowID := account.WindowID
 		if _, duplicate := directories[windowID]; duplicate {
 			return apiResponse{Code: 400, Message: "账号窗口重复"}
+		}
+		if windowID <= 0 || !windowTemplates && account.TemplateID <= 0 {
+			return apiResponse{Code: 400, Message: "请选择有效的账号窗口和任务模板"}
 		}
 		directory, session, result := workspace.ownedBrowserDirectory(ctx, windowID)
 		if result.Code != 200 {
@@ -73,11 +98,11 @@ func (workspace *Workspace) startLiveBrowserBatch(ctx context.Context, windowIDs
 		token = session
 		directories[windowID] = directory
 	}
-	input := map[string]any{"windowIds": windowIDs}
+	input := map[string]any{"accounts": accounts}
 	if windowTemplates {
 		input["windowTemplates"] = true
 	} else {
-		input["templateId"], input["taskType"] = templateID, kind
+		input["taskType"] = kind
 	}
 	result := workspace.liveLotteryRequest(ctx, token, "startLiveLotteryBatch", input)
 	if result.Code != 200 {
@@ -88,20 +113,20 @@ func (workspace *Workspace) startLiveBrowserBatch(ctx context.Context, windowIDs
 		Tasks []liveLotteryRunMember `json:"tasks"`
 	}
 	invalid := apiResponse{Code: 502, Message: "本机服务返回了无效的批量直播任务"}
-	if json.Unmarshal(result.Data, &batch) != nil || (len(windowIDs) > 1 && batch.ID <= 0) ||
-		(len(windowIDs) == 1 && batch.ID != 0) || len(batch.Tasks) != len(directories) {
+	if json.Unmarshal(result.Data, &batch) != nil || (len(accounts) > 1 && batch.ID <= 0) ||
+		(len(accounts) == 1 && batch.ID != 0) || len(batch.Tasks) != len(directories) {
 		return invalid
 	}
 	taskIDs := make(map[int64]bool, len(batch.Tasks))
 	taskWindows := make(map[int64]bool, len(batch.Tasks))
 	for _, task := range batch.Tasks {
 		if task.ID <= 0 || taskIDs[task.ID] || taskWindows[task.WindowID] || directories[task.WindowID] == "" ||
-			(windowTemplates && task.TemplateID <= 0) {
+			task.TemplateID <= 0 {
 			return invalid
 		}
 		taskIDs[task.ID], taskWindows[task.WindowID] = true, true
 	}
-	if !workspace.attachLiveLotteryTasks(token, templateID, batch.ID, batch.Tasks, directories) {
+	if !workspace.attachLiveLotteryTasks(token, 0, batch.ID, batch.Tasks, directories) {
 		return browserOpenResponse(errBrowserSessionChanged)
 	}
 	workspace.startTaskLotteryCollection(token)
@@ -170,6 +195,18 @@ func (workspace *Workspace) StopLiveLotteryBatch(ctx context.Context, batchID in
 	}
 	workspace.mu.Unlock()
 	return workspace.liveLotteryRequest(ctx, token, "stopLiveLotteryBatch", map[string]any{"batchId": batchID})
+}
+
+func (workspace *Workspace) StopAllLiveLotteryTasks(ctx context.Context) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台停止直播任务"}
+	}
+	workspace.mu.Lock()
+	token := workspace.token
+	jobs := workspace.detachLiveLotteryLocked()
+	workspace.mu.Unlock()
+	workspace.stopDetachedLiveLottery(ctx, token, jobs)
+	return apiResponse{Code: 200, Data: json.RawMessage(`{"stopped":true}`)}
 }
 
 func (workspace *Workspace) StopSelectedLiveLotteryTasks(ctx context.Context, batchID int64, windows []int64) apiResponse {
@@ -274,6 +311,12 @@ func (workspace *Workspace) LiveScheduledTaskStatus(ctx context.Context, schedul
 }
 
 func (workspace *Workspace) clearLiveLotteryLocked() []*workspaceLiveLottery {
+	jobs := workspace.detachLiveLotteryLocked()
+	workspace.stopTaskLotteryCollectionLocked()
+	return jobs
+}
+
+func (workspace *Workspace) detachLiveLotteryLocked() []*workspaceLiveLottery {
 	jobs := make([]*workspaceLiveLottery, 0, len(workspace.liveLottery))
 	for _, job := range workspace.liveLottery {
 		job.cancel()
@@ -282,7 +325,6 @@ func (workspace *Workspace) clearLiveLotteryLocked() []*workspaceLiveLottery {
 	}
 	workspace.liveLottery = nil
 	workspace.liveLotteryPending = nil
-	workspace.stopTaskLotteryCollectionLocked()
 	return jobs
 }
 

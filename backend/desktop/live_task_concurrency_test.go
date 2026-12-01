@@ -3,10 +3,151 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/mxschmitt/playwright-go"
 )
+
+func TestBrowserStartupFailureReleasesSlotBeforeRequeue(t *testing.T) {
+	workspace := newWorkspace()
+	workspace.token = "fixture-session"
+	workspace.taskConcurrency = 1
+	workspace.browsers.driver = &playwright.Playwright{}
+	directory := filepath.Join(t.TempDir(), "cannot-be-a-profile")
+	if err := os.WriteFile(directory, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	failures := make(chan int64, 2)
+	workspace.client.Transport = matchResultTransport(func(request *http.Request) (*http.Response, error) {
+		switch request.URL.Path {
+		case "/api/manager/liveLotteryStatus":
+			return matchResultResponse(`{"id":1,"status":"waiting","taskType":"lottery"}`)
+		case "/api/manager/liveLotteryUpdate":
+			var report struct {
+				Status string `json:"status"`
+				Count  int64  `json:"browserStartFailureCount"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&report); err != nil {
+				t.Error(err)
+				return nil, err
+			}
+			if report.Status != "browserStartError" {
+				t.Errorf("startup reported unexpected stage %q", report.Status)
+			}
+			failures <- report.Count
+			if report.Count == 1 {
+				return matchResultResponse(`{"id":1,"status":"waiting","browserRetrySeconds":1}`)
+			}
+			return matchResultResponse(`{"id":1,"status":"failed","closeBrowser":true}`)
+		default:
+			t.Errorf("unexpected request during startup failure: %s", request.URL.Path)
+			return matchResultResponse(`null`)
+		}
+	})
+
+	run, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	otherStarted := make(chan struct{})
+	browserJob := &workspaceLiveLottery{id: 1, cancel: cancel, started: true, running: true}
+	other := &workspaceLiveLottery{id: 2, cancel: func() {}, start: func() { close(otherStarted) }}
+	workspace.liveLottery = map[int64]*workspaceLiveLottery{1: browserJob, 2: other}
+	workspace.liveLotteryPending = []*workspaceLiveLottery{other}
+	workspace.liveLotteryRunning = 1
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		workspace.executeLiveLotteryTask(run, browserJob, directory, workspace.token, 1, 1)
+	}()
+
+	select {
+	case <-otherStarted:
+		workspace.mu.Lock()
+		workspace.finishLiveLotteryLocked(other)
+		workspace.mu.Unlock()
+	case <-run.Done():
+		t.Fatal("browser retry kept an occupied slot")
+	}
+	select {
+	case <-finished:
+	case <-time.After(6 * time.Second):
+		t.Fatal("browser retry did not finish")
+	}
+	if len(failures) != 2 || <-failures != 1 || <-failures != 2 {
+		t.Fatal("browser did not return through the normal queue for its second startup")
+	}
+}
+
+func TestMutedTaskChecksProfileBeforeRoomAssignment(t *testing.T) {
+	for _, test := range []struct {
+		name, kind, outcome string
+		wantAssign          bool
+		wantPageClose       bool
+		wantBrowserClose    bool
+	}{
+		{"lottery stop-close", "lottery", `{"id":1,"status":"failed","closeBrowser":true}`, false, true, true},
+		{"red bag stop", "redBag", `{"id":1,"status":"failed"}`, false, false, false},
+		{"red bag ignore", "redBag", `{"id":1,"status":"waiting"}`, true, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			workspace := newWorkspace()
+			workspace.token = "fixture-session"
+			directory := t.TempDir()
+			browser := newCollectionCookieTestContext(http.StatusOK,
+				`{"status_code":0,"user":{"id_str":"7","user_ban_info":"{\"communication_ban\":94608000}"}}`)
+			workspace.browsers.profiles = map[string]*browserProfile{
+				directory: {browser: &managedBrowser{context: browser}},
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			var observed, reported, assigned bool
+			workspace.client.Transport = matchResultTransport(func(request *http.Request) (*http.Response, error) {
+				switch request.URL.Path {
+				case "/api/manager/liveLotteryStatus":
+					return matchResultResponse(`{"id":1,"status":"waiting","taskType":"` + test.kind + `"}`)
+				case "/api/manager/liveAccountObserved":
+					observed = true
+					return matchResultResponse(`{}`)
+				case "/api/manager/liveLotteryUpdate":
+					var report struct {
+						Status    string  `json:"status"`
+						MutedDays float64 `json:"mutedDays"`
+					}
+					if err := json.NewDecoder(request.Body).Decode(&report); err != nil {
+						t.Error(err)
+						return nil, err
+					}
+					if !observed || reported || report.Status != "accountMuted" || report.MutedDays != 1095 {
+						t.Errorf("unexpected mute report: %+v, account observed: %t", report, observed)
+					}
+					reported = true
+					return matchResultResponse(test.outcome)
+				case "/api/manager/assignRoom":
+					if !reported {
+						t.Error("task requested a room before checking the mute")
+					}
+					assigned = true
+					cancel()
+					return matchResultResponse(`{"requestId":"1","status":"NO_MATCH"}`)
+				default:
+					t.Errorf("unexpected request: %s", request.URL.Path)
+					return matchResultResponse(`null`)
+				}
+			})
+			job := &workspaceLiveLottery{id: 1, cancel: cancel}
+			workspace.liveLottery = map[int64]*workspaceLiveLottery{1: job}
+			workspace.executeLiveLotteryTask(ctx, job, directory, workspace.token, 1, 1)
+			if !reported || assigned != test.wantAssign || browser.page.closed != test.wantPageClose || browser.closed != test.wantBrowserClose {
+				t.Fatalf("reported = %t, assigned = %t, page closed = %t, browser closed = %t", reported, assigned, browser.page.closed, browser.closed)
+			}
+		})
+	}
+}
 
 func TestTaskConcurrencyBounds(t *testing.T) {
 	for value, want := range map[float64]float64{0: 20, -8: 1, 12: 12, 1.5: 1.5, 201: 200} {
@@ -77,6 +218,24 @@ func TestLiveTaskQueueResizesAndCancelsPendingWindows(t *testing.T) {
 	assertQueue(2)
 	if next := readStarted(); next != 5 || workspace.liveLottery[4] != nil || ctx.Err() == nil {
 		t.Fatalf("started window %d or retained cancelled window 4", next)
+	}
+}
+
+func TestDetachAllLiveLotteryTasksCancelsJobsAndQueue(t *testing.T) {
+	workspace := newWorkspace()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	job := &workspaceLiveLottery{id: 1, cancel: cancel, start: func() {}}
+	workspace.liveLottery = map[int64]*workspaceLiveLottery{job.id: job}
+	workspace.liveLotteryPending = []*workspaceLiveLottery{job}
+
+	jobs := workspace.detachLiveLotteryLocked()
+
+	if len(jobs) != 1 || jobs[0] != job || ctx.Err() == nil {
+		t.Fatalf("detached jobs = %#v, cancelled = %v", jobs, ctx.Err() != nil)
+	}
+	if job.start != nil || workspace.liveLottery != nil || workspace.liveLotteryPending != nil {
+		t.Fatal("detaching live tasks left queued or restartable work")
 	}
 }
 

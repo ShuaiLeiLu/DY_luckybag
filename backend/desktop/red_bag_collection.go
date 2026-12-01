@@ -176,11 +176,11 @@ func browserRedBagTabType(raw json.RawMessage) int {
 		return 1
 	}
 	var number float64
-	switch value := unwrapRedBagArrayKey(value).(type) {
+	switch value := unwrapBrowserSingleArray(value).(type) {
 	case float64:
 		number = value
 	case string:
-		number = redBagTabNumber(value)
+		number = browserStringNumber(value)
 	}
 	switch number {
 	case 1, 2, 7, 9:
@@ -190,7 +190,7 @@ func browserRedBagTabType(raw json.RawMessage) int {
 	}
 }
 
-func redBagTabNumber(value string) float64 {
+func browserStringNumber(value string) float64 {
 	value = strings.TrimFunc(value, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' })
 	if strings.ContainsRune(value, '_') {
 		return 0
@@ -206,7 +206,7 @@ func redBagTabNumber(value string) float64 {
 	return number
 }
 
-func unwrapRedBagArrayKey(value any) any {
+func unwrapBrowserSingleArray(value any) any {
 	for items, ok := value.([]any); ok && len(items) == 1; items, ok = value.([]any) {
 		value = items[0]
 	}
@@ -215,7 +215,7 @@ func unwrapRedBagArrayKey(value any) any {
 
 func browserRedBagCopiesTagIndex(value any) int {
 	// The original collector selects the tag by the JavaScript object key for business_type.
-	switch unwrapRedBagArrayKey(value) {
+	switch unwrapBrowserSingleArray(value) {
 	case float64(2), "2":
 		return 2
 	case float64(3), "3":
@@ -231,7 +231,7 @@ func browserRedBagCopies(tag json.RawMessage) (int64, bool) {
 		return 0, false
 	}
 	var label string
-	switch value := unwrapRedBagArrayKey(value).(type) {
+	switch value := unwrapBrowserSingleArray(value).(type) {
 	case string:
 		label = value
 	case float64:

@@ -250,6 +250,18 @@ func runBrowserRedBag(ctx context.Context, page playwright.Page, room taskRoom, 
 		!clickRedBagPanelControl(assignedPanel, claimSelector, deadline(expires), 2500*time.Millisecond) {
 		return unconfirmed("红包领取控件未完成点击")
 	}
+	if participation.spendDiamonds == 1 {
+		if !waitLotteryTick(ctx, min(time.Second, time.Until(deadline(expires)))) ||
+			!inRoom() || !sameActivity() || !samePanel() || !time.Now().Before(deadline(expires)) {
+			return unconfirmed("抢包后未能核对当前红包")
+		}
+		if roomRequiresVerification(page) {
+			return roomVerificationOutcome()
+		}
+		if roomShowsInsufficientBalance(page) {
+			return lotteryBrowserResult{status: lotteryInsufficientBalanceStatus}
+		}
+	}
 	ackUntil := minTime(expires, time.Now().Add(8*time.Second))
 	confirmUntil := minTime(ackUntil, time.Now().Add(2*time.Second))
 	confirmed := false

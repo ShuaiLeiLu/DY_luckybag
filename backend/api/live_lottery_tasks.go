@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -18,37 +20,51 @@ import (
 const liveLotteryMode = "liveLottery"
 const liveRedBagMode = "liveRedBag"
 const liveLotteryInsufficientBalance = "insufficientBalance"
+const liveLotteryAccountMuted = "accountMuted"
+const liveAccountMutedStop = "账号已禁言，已停止任务并保留窗口"
+const liveAccountMutedClose = "账号已禁言，触发停止任务并关闭窗口"
+const liveLotteryBrowserStartError = "browserStartError"
+const liveLotteryBrowserStartFailure = "启动连接浏览器失败："
 
 var errLiveReceiptAlreadyStored = errors.New("live activity receipt already stored")
 
 const liveLotteryColumns = "id,window_id,template_id,status,activity_id,web_rid,room_id,end_time,joined_at,message,progress,batch_id,task_type,schedule_deadline,active_activity_kind,account_offline_stop_action,coalesce(rest_template#>>'{config,taskType,value}','')"
 
 type liveLotteryTask struct {
-	ID               int64                `json:"id"`
-	WindowID         int64                `json:"windowId"`
-	TemplateID       int64                `json:"templateId"`
-	Status           string               `json:"status"`
-	ActivityID       *string              `json:"activityId,omitempty"`
-	WebRID           *string              `json:"webRid,omitempty"`
-	RoomID           *string              `json:"-"`
-	EndTime          *int64               `json:"endTime,omitempty"`
-	JoinedAt         *time.Time           `json:"-"`
-	Joined           bool                 `json:"joined"`
-	Message          string               `json:"message,omitempty"`
-	Progress         *liveLotteryProgress `json:"progress,omitempty"`
-	BatchID          *int64               `json:"batchId,omitempty"`
-	WindowName       string               `json:"windowName,omitempty"`
-	TaskType         string               `json:"taskType"`
-	RestTaskType     string               `json:"restTaskType,omitempty"`
-	ScheduleDeadline *time.Time           `json:"scheduleDeadline,omitempty"`
-	CloseBrowser     bool                 `json:"closeBrowser,omitempty"`
-	OfflineAction    string               `json:"offlineStopAction,omitempty"`
-	ActivityKind     *string              `json:"-"`
-	configSnapshot   json.RawMessage
-	restTemplate     *localBagRestTemplate
-	activeRest       *localBagRestTemplate
-	pendingSync      []liveLotteryTemplateChange
-	matchAssignment  *liveRoomAssignment
+	ID                        int64                `json:"id"`
+	WindowID                  int64                `json:"windowId"`
+	TemplateID                int64                `json:"templateId"`
+	Status                    string               `json:"status"`
+	ActivityID                *string              `json:"activityId,omitempty"`
+	WebRID                    *string              `json:"webRid,omitempty"`
+	RoomID                    *string              `json:"-"`
+	EndTime                   *int64               `json:"endTime,omitempty"`
+	JoinedAt                  *time.Time           `json:"-"`
+	Joined                    bool                 `json:"joined"`
+	Message                   string               `json:"message,omitempty"`
+	Progress                  *liveLotteryProgress `json:"progress,omitempty"`
+	BatchID                   *int64               `json:"batchId,omitempty"`
+	WindowName                string               `json:"windowName,omitempty"`
+	TaskType                  string               `json:"taskType"`
+	RestTaskType              string               `json:"restTaskType,omitempty"`
+	ScheduleDeadline          *time.Time           `json:"scheduleDeadline,omitempty"`
+	CloseBrowser              bool                 `json:"closeBrowser,omitempty"`
+	BrowserRetrySeconds       int64                `json:"browserRetrySeconds,omitempty"`
+	OfflineAction             string               `json:"offlineStopAction,omitempty"`
+	LotteryParticipationCount int64                `json:"lotteryParticipationCount"`
+	WinningCount              int64                `json:"winningCount"`
+	TotalDiamonds             int64                `json:"totalDiamonds"`
+	SpendDiamond              int64                `json:"spendDiamond"`
+	RedBagParticipationCount  int64                `json:"redBagParticipationCount"`
+	RedBagWinningCount        int64                `json:"redBagWinningCount"`
+	RedBagTotalDiamonds       int64                `json:"redBagTotalDiamonds"`
+	RedBagSpendDiamond        int64                `json:"redBagSpendDiamond"`
+	ActivityKind              *string              `json:"-"`
+	configSnapshot            json.RawMessage
+	restTemplate              *localBagRestTemplate
+	activeRest                *localBagRestTemplate
+	pendingSync               []liveLotteryTemplateChange
+	matchAssignment           *liveRoomAssignment
 }
 
 func scanLiveLotteryTask(row pgx.Row, extra ...any) (liveLotteryTask, error) {
@@ -76,6 +92,36 @@ func (task *liveLotteryTask) finishRest(now time.Time) {
 	task.Progress.RestCloseBrowser = false
 }
 
+func (task *liveLotteryTask) handleBrowserStartError(now time.Time, failure string, count int64, retryEnabled bool) {
+	task.matchAssignment = nil
+	if task.ScheduleDeadline != nil {
+		task.BrowserRetrySeconds = min(60, int64(5)<<min(4, max(0, count-1)))
+		task.Message = fmt.Sprintf("启动连接浏览器失败，%d秒后重试", task.BrowserRetrySeconds)
+		return
+	}
+	if retryEnabled {
+		task.BrowserRetrySeconds = 3
+		task.Message = "开窗失败，重新排队：" + failure
+		return
+	}
+	task.Status = "failed"
+	task.CloseBrowser = true
+	task.Message = liveLotteryBrowserStartFailure + failure
+	task.activeRest, task.pendingSync = nil, nil
+	task.finishRest(now)
+}
+
+func (task *liveLotteryTask) stopForMutedAccount(now time.Time, keepWindow bool) {
+	task.Status = "failed"
+	task.CloseBrowser = !keepWindow
+	task.Message = liveAccountMutedClose
+	if keepWindow {
+		task.Message = liveAccountMutedStop
+	}
+	task.activeRest, task.pendingSync = nil, nil
+	task.finishRest(now)
+}
+
 func liveLotteryAfterDrawWait(config map[string]any) time.Duration {
 	field, _ := config["afterDrawWaitDuration"].(map[string]any)
 	if !bagJSONTruthy(field["enabled"]) {
@@ -97,41 +143,52 @@ func liveLotteryAfterDrawWait(config map[string]any) time.Duration {
 
 func applyLiveLotteryInsufficientBalance(ctx context.Context, tx pgx.Tx, username string, task *liveLotteryTask, input map[string]any, now time.Time) error {
 	end, validEnd := readID(input["endTime"])
-	if task.Status != "prepared" || task.Progress == nil || task.currentActivityKind() != "lottery" ||
+	kind := task.currentActivityKind()
+	if task.Status != "prepared" || task.Progress == nil || (kind != "lottery" && kind != "redBag") ||
 		!task.matchesPhase(input) || !task.matchesTemplateRevision(input) ||
 		task.ActivityID == nil || input["activityId"] != *task.ActivityID ||
 		task.RoomID == nil || input["roomId"] != *task.RoomID || task.WebRID == nil || input["webRid"] != *task.WebRID ||
 		!validEnd || task.EndTime == nil || end != *task.EndTime {
 		return pgx.ErrNoRows
 	}
-	mode, err := readLiveExceptionAction(ctx, tx, username, "insufficientBalanceAction")
+	actionField := "insufficientBalanceAction"
+	reason := "参与付费福袋时钻石余额不足"
+	if kind == "redBag" {
+		actionField, reason = "redBagInsufficientBalanceAction", "参与付费红包余额不足"
+	}
+	mode, err := readLiveExceptionAction(ctx, tx, username, actionField)
 	if err != nil {
 		return err
 	}
 	result, err := tx.Exec(ctx, `update live_lottery_attempts set status='unconfirmed',updated_at=$3
-		where task_id=$1 and activity_id=$2 and task_type='lottery' and status='prepared'
-		and authorized_diamond_cost=1 and confirmed_diamond_cost=0`, task.ID, *task.ActivityID, now)
+		where task_id=$1 and activity_id=$2 and task_type=$4 and status='prepared'
+		and authorized_diamond_cost=1 and confirmed_diamond_cost=0`, task.ID, *task.ActivityID, now, kind)
 	if err != nil {
 		return err
 	}
 	if result.RowsAffected() != 1 {
 		return pgx.ErrNoRows
 	}
-	total, round := task.Progress.spendBudget("lottery", task.isFilling())
+	total, round := task.Progress.spendBudget(kind, task.isFilling())
 	*total, *round = max(0, *total-1), max(0, *round-1)
-	task.Progress.settle("lottery", "unconfirmed")
+	task.Progress.settle(kind, "unconfirmed")
+	task.matchAssignment = nil
 	task.releaseActivity()
 	switch mode {
 	case "ignore":
-		task.Message = "钻石余额不足，更换直播间"
+		task.Message = reason + "，已按「不处理」继续任务"
+		if kind == "redBag" {
+			task.Message = "钻石余额不足，更换红包直播间"
+		}
 	case "stop":
-		task.Message = "参与付费福袋余额不足，已停止任务并保留窗口"
-	default:
-		task.Message = "参与付费福袋余额不足，触发停止任务并关闭窗口"
-		task.CloseBrowser = true
-	}
-	if mode != "ignore" {
+		task.Message = reason + "，已停止任务并保留窗口"
 		task.Status = "failed"
+		task.activeRest, task.pendingSync = nil, nil
+		task.finishRest(now)
+	default:
+		task.Message = reason + "，触发停止任务并关闭窗口"
+		task.Status = "failed"
+		task.CloseBrowser = true
 		task.activeRest, task.pendingSync = nil, nil
 		task.finishRest(now)
 	}
@@ -179,7 +236,7 @@ func applyLiveVerification(ctx context.Context, tx pgx.Tx, username string, task
 
 func (task *liveLotteryTask) abandonLiveAttempt(ctx context.Context, tx pgx.Tx, now time.Time) error {
 	task.Status = "unconfirmed"
-	if err := updateLiveLotteryAttempt(ctx, tx, task, now, nil, nil); err != nil {
+	if err := updateLiveLotteryAttempt(ctx, tx, task, now, nil, nil, nil, ""); err != nil {
 		return err
 	}
 	if task.Progress != nil {
@@ -604,7 +661,41 @@ func saveLiveLotteryTask(ctx context.Context, tx pgx.Tx, owner int64, task liveL
 	return err
 }
 
-func updateLiveLotteryAttempt(ctx context.Context, tx pgx.Tx, task *liveLotteryTask, now time.Time, prize *liveLotteryPrize, receiptHash []byte) error {
+func liveReceiptSource(input map[string]any, status string) (string, bool) {
+	if status != "joined" && status != "won" && status != "lost" && status != "unconfirmed" {
+		return "", true
+	}
+	value, exists := input["receiptSource"]
+	if !exists {
+		return "dom", true
+	}
+	source, ok := value.(string)
+	if !ok || (source != "dom" && source != "platform") {
+		return "", false
+	}
+	return source, true
+}
+
+func livePlatformReceiptHash(input map[string]any, status, source string) ([]byte, bool) {
+	if status != "joined" && status != "won" && status != "lost" && status != "unconfirmed" {
+		return nil, true
+	}
+	value, exists := input["platformReceiptHash"]
+	if !exists {
+		return nil, source != "platform"
+	}
+	text, ok := value.(string)
+	if !ok || len(text) != sha256.Size*2 {
+		return nil, false
+	}
+	digest, err := hex.DecodeString(text)
+	if err != nil || len(digest) != sha256.Size || source != "platform" {
+		return nil, false
+	}
+	return digest, true
+}
+
+func updateLiveLotteryAttempt(ctx context.Context, tx pgx.Tx, task *liveLotteryTask, now time.Time, prize *liveLotteryPrize, receiptHash, platformReceiptHash []byte, receiptSource string) error {
 	if task.ActivityID == nil {
 		return nil
 	}
@@ -613,12 +704,15 @@ func updateLiveLotteryAttempt(ctx context.Context, tx pgx.Tx, task *liveLotteryT
 		kind, quantity, giftUnit = prize.Kind, prize.Quantity, prize.GiftUnit
 	}
 	result, err := tx.Exec(ctx, `update live_lottery_attempts set status=$3, joined_at=$4, updated_at=$5,
-		confirmed_diamond_cost=case when $3='joined' then authorized_diamond_cost else confirmed_diamond_cost end,
 		prize_kind=coalesce($6,prize_kind),prize_quantity=coalesce($7,prize_quantity),gift_unit_diamond=coalesce($8,gift_unit_diamond),
 		joined_receipt_hash=case when $3='joined' then $10 else joined_receipt_hash end,
-		settled_receipt_hash=case when $3 in ('won','lost','unconfirmed') then $10 else settled_receipt_hash end
+		settled_receipt_hash=case when $3 in ('won','lost','unconfirmed') then $10 else settled_receipt_hash end,
+		joined_receipt_source=case when $3='joined' then $11 else joined_receipt_source end,
+		settled_receipt_source=case when $3 in ('won','lost','unconfirmed') then $11 else settled_receipt_source end,
+		joined_platform_receipt_hash=case when $3='joined' then $12 else joined_platform_receipt_hash end,
+		settled_platform_receipt_hash=case when $3 in ('won','lost','unconfirmed') then $12 else settled_platform_receipt_hash end
 		where task_id=$1 and activity_id=$2 and task_type=$9`,
-		task.ID, *task.ActivityID, task.Status, task.JoinedAt, now, kind, quantity, giftUnit, task.currentActivityKind(), receiptHash)
+		task.ID, *task.ActivityID, task.Status, task.JoinedAt, now, kind, quantity, giftUnit, task.currentActivityKind(), receiptHash, receiptSource, platformReceiptHash)
 	if err == nil && result.RowsAffected() != 1 {
 		err = errors.New("live lottery task is missing its registered activity")
 	}

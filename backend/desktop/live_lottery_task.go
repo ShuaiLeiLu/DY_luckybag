@@ -44,15 +44,16 @@ type liveLotteryRunMember struct {
 }
 
 type liveLotteryTaskState struct {
-	ID               int64      `json:"id"`
-	TemplateID       int64      `json:"templateId"`
-	Status           string     `json:"status"`
-	TaskType         string     `json:"taskType"`
-	RestTaskType     string     `json:"restTaskType"`
-	ScheduleDeadline *time.Time `json:"scheduleDeadline"`
-	CloseBrowser     bool       `json:"closeBrowser,omitempty"`
-	OfflineAction    string     `json:"offlineStopAction,omitempty"`
-	Progress         *struct {
+	ID                  int64      `json:"id"`
+	TemplateID          int64      `json:"templateId"`
+	Status              string     `json:"status"`
+	TaskType            string     `json:"taskType"`
+	RestTaskType        string     `json:"restTaskType"`
+	ScheduleDeadline    *time.Time `json:"scheduleDeadline"`
+	CloseBrowser        bool       `json:"closeBrowser,omitempty"`
+	BrowserRetrySeconds int64      `json:"browserRetrySeconds,omitempty"`
+	OfflineAction       string     `json:"offlineStopAction,omitempty"`
+	Progress            *struct {
 		TemplateRevision int64      `json:"templateRevision"`
 		ResumeAt         *time.Time `json:"resumeAt"`
 		RestCloseBrowser bool       `json:"restCloseBrowser"`
@@ -168,13 +169,19 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 	var templateRevision int64
 	var fillRoundRevision int64
 	var assignmentKey string
+	const browserStartError = "browserStartError"
+	var browserStartFailures int64
 	update := func(stage, message string, room *taskRoom, prize *lotteryBrowserPrize, preparation ...browserTaskPreparation) apiResponse {
 		values := map[string]any{"id": job.id, "status": stage, "message": message}
 		if phase != "" {
 			values["phase"], values["taskType"] = phase, actualKind
 		}
-		if (stage == "assigned" || stage == "prepared" || stage == "failed" || stage == roomVerificationStatus || stage == lotteryInsufficientBalanceStatus) && templateRevision > 0 {
+		if (stage == "assigned" || stage == "prepared" || stage == "failed" || stage == roomVerificationStatus ||
+			stage == lotteryInsufficientBalanceStatus || stage == browserStartError) && templateRevision > 0 {
 			values["templateRevision"] = templateRevision
+		}
+		if stage == browserStartError {
+			values["browserStartFailureCount"] = browserStartFailures
 		}
 		if (stage == "assigned" || stage == "prepared" || stage == "next" && message != "") && assignmentKey != "" {
 			values["assignmentKey"] = assignmentKey
@@ -194,6 +201,16 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 		}
 		if prize != nil {
 			values["prize"] = prize
+		}
+		if stage == "joined" || stage == "won" || stage == "lost" || stage == "unconfirmed" {
+			source := "dom"
+			if len(preparation) > 0 && preparation[0].receiptSource != "" {
+				source = preparation[0].receiptSource
+			}
+			values["receiptSource"] = source
+			if len(preparation) > 0 && preparation[0].platformReceiptHash != "" {
+				values["platformReceiptHash"] = preparation[0].platformReceiptHash
+			}
 		}
 		if len(preparation) > 0 {
 			prepared := preparation[0]
@@ -416,17 +433,41 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 		phase, actualKind = nextPhase, nextKind
 		fillRoundRevision = nextFillRoundRevision
 		if !browserStarted {
-			if err := openTaskPage(); err != nil {
+			if err := openTaskBrowserWithRetry(check, openTaskPage, func(delay time.Duration) bool {
+				return waitLotteryTick(ctx, delay)
+			}); err != nil {
 				if check() != nil {
 					return
 				}
-				failure := update("failed", browserOpenResponse(err).Message, nil, nil)
-				if failure.Retryable {
-					waitLotteryTick(ctx, initialMatchRetryDelay)
+				browserStartFailures++
+				message := browserOpenResponse(err).Message
+				failure := update(browserStartError, message, nil, nil)
+				for failure.Retryable && waitLotteryTick(ctx, initialMatchRetryDelay) {
+					failure = update(browserStartError, message, nil, nil)
+				}
+				if check() != nil {
+					return
+				}
+				if failure.Code == 409 {
 					continue
 				}
-				if failure.Code == 409 || phase == "rest" {
+				var outcome liveLotteryTaskState
+				if failure.Code != 200 || json.Unmarshal(failure.Data, &outcome) != nil || outcome.ID != job.id {
+					return
+				}
+				if outcome.Status == "waiting" && outcome.BrowserRetrySeconds > 0 {
+					if managed {
+						yieldedSlot = workspace.yieldLiveLotterySlot(job)
+					}
+					if !waitLotteryTick(ctx, time.Duration(outcome.BrowserRetrySeconds)*time.Second) {
+						return
+					}
 					continue
+				}
+				if outcome.CloseBrowser {
+					if err := workspace.browsers.closeTaskBrowser(directory, page, check); err != nil && ctx.Err() == nil {
+						log.Printf("close browser after activity startup failure: %v", err)
+					}
 				}
 				return
 			}
@@ -435,15 +476,39 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 				return
 			}
 			observedAt := time.Now().UnixMicro()
-			status := readTaskStartupAccount(ctx, page.Context().Request())
-			if previous, accepted := taskSession.recordObservation(status, observedAt); accepted && previous != status {
-				if status == "offline" {
+			profile := readTaskStartupAccount(ctx, page.Context().Request())
+			previous, accepted := taskSession.recordObservation(profile.status, observedAt)
+			if accepted && previous != profile.status {
+				if profile.status == "offline" {
 					offlineObserved.Store(true)
 				}
-				reportAccount(taskSession, status, observedAt)
+				reportAccount(taskSession, profile.status, observedAt)
 			}
 			if check() != nil {
 				return
+			}
+			if accepted && profile.mutedDays != 0 {
+				report := map[string]any{"id": job.id, "status": "accountMuted", "mutedDays": profile.mutedDays}
+				reply := workspace.liveLotteryRequest(ctx, token, "liveLotteryUpdate", report)
+				for reply.Retryable && waitLotteryTick(ctx, initialMatchRetryDelay) {
+					reply = workspace.liveLotteryRequest(ctx, token, "liveLotteryUpdate", report)
+				}
+				var outcome liveLotteryTaskState
+				if check() != nil || reply.Code != 200 || json.Unmarshal(reply.Data, &outcome) != nil || outcome.ID != job.id {
+					return
+				}
+				if outcome.Status == "failed" {
+					if outcome.CloseBrowser {
+						if err := workspace.browsers.closeTaskBrowser(directory, page, check); err != nil && ctx.Err() == nil {
+							log.Printf("close muted activity browser: %v", err)
+						}
+					} else {
+						keepTaskPage = true
+					}
+				}
+				if outcome.Status != "waiting" {
+					return
+				}
 			}
 		}
 		var skipIDs []string
@@ -572,7 +637,9 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 		}
 		if outcome.status != "skip" {
 			exception := outcome.status == roomVerificationStatus || outcome.status == lotteryInsufficientBalanceStatus
-			saved := update(outcome.status, outcome.message, room, outcome.prize)
+			saved := update(outcome.status, outcome.message, room, outcome.prize, browserTaskPreparation{
+				receiptSource: outcome.receiptSource, platformReceiptHash: outcome.platformReceiptHash,
+			})
 			if exception && saved.Code == 409 {
 				continue
 			}

@@ -80,27 +80,28 @@ func groupCollectionWindowIDs(data json.RawMessage, selected []int64) ([]int64, 
 	return candidates, len(candidates) > 0
 }
 
-func (workspace *Workspace) StartLiveTasksUsingGroupCollection(ctx context.Context, windowIDs []int64, templateID int64, kind string) apiResponse {
+func (workspace *Workspace) StartLiveTasksUsingGroupCollection(ctx context.Context, accounts []liveTaskAccount, kind string, cookies []string) apiResponse {
 	if !workspace.trustedCaller(ctx) {
 		return apiResponse{Code: 403, Message: "只允许从本地工作台准备采集。"}
 	}
+	windowIDs := liveTaskAccountWindows(accounts)
 	var start func() apiResponse
 	switch kind {
 	case "lottery":
 		start = func() apiResponse {
-			if len(windowIDs) == 1 {
-				return workspace.StartLiveLotteryTask(ctx, windowIDs[0], templateID)
+			if len(accounts) == 1 {
+				return workspace.StartLiveLotteryTask(ctx, accounts[0].WindowID, accounts[0].TemplateID)
 			}
-			return workspace.StartLiveLotteryBatch(ctx, windowIDs, templateID)
+			return workspace.StartLiveLotteryBatch(ctx, windowIDs, accounts[0].TemplateID)
 		}
 	case "redBag":
-		start = func() apiResponse { return workspace.StartLiveRedBagTask(ctx, windowIDs, templateID) }
+		start = func() apiResponse { return workspace.StartLiveRedBagTask(ctx, windowIDs, accounts[0].TemplateID) }
 	case "bound":
-		start = func() apiResponse { return workspace.StartBoundLiveTasks(ctx, windowIDs) }
+		start = func() apiResponse { return workspace.StartBoundLiveTasks(ctx, accounts) }
 	default:
 		return apiResponse{Code: 400, Message: "无法识别直播任务类型。"}
 	}
-	if len(windowIDs) == 0 {
+	if len(accounts) == 0 {
 		return apiResponse{Code: 400, Message: "请选择要启动直播任务的账号窗口。"}
 	}
 	workspace.mu.Lock()
@@ -130,7 +131,7 @@ func (workspace *Workspace) StartLiveTasksUsingGroupCollection(ctx context.Conte
 	if len(directories) == 0 {
 		return apiResponse{Code: 424, Message: "所选分组没有可用的采集窗口。"}
 	}
-	payload, _ := json.Marshal(map[string]any{"windowIds": windowIDs, "taskType": kind, "templateId": templateID})
+	payload, _ := json.Marshal(map[string]any{"accounts": accounts, "taskType": kind})
 	reply = workspace.requestWithToken(ctx, "POST", "/api/manager/liveCollectionScope", "application/json", bytes.NewReader(payload), 5*time.Second, token)
 	if reply.Code != http.StatusOK {
 		return reply
@@ -141,15 +142,31 @@ func (workspace *Workspace) StartLiveTasksUsingGroupCollection(ctx context.Conte
 	if json.Unmarshal(reply.Data, &initial) != nil || initial.Scope != "all" && initial.Scope != "lottery" && initial.Scope != "redBag" {
 		return apiResponse{Code: 502, Message: "本机服务返回了无效的采集范围。"}
 	}
+	cookies = normalizeCollectionCookies(cookies)
+	if len(cookies) != 0 {
+		return workspace.startTaskAfterCollection(ctx, token, 45*time.Second, func(startup chan error) apiResponse {
+			return workspace.beginCookieCollectionLocked(cookies, initial.Scope, startup)
+		}, start)
+	}
 	return workspace.startTaskAfterCollection(ctx, token, time.Duration(len(directories))*35*time.Second, func(startup chan error) apiResponse {
-		return workspace.beginGroupCollectionLocked(directories, "", initial.Scope, startup)
+		return workspace.beginGroupCollectionLocked(directories, initial.Scope, startup)
 	}, start)
 }
 
-func (workspace *Workspace) beginGroupCollectionLocked(directories []string, fallback, scope string, startup chan error) apiResponse {
+func (workspace *Workspace) beginCookieCollectionLocked(cookies []string, scope string, startup chan error) apiResponse {
+	state := lotteryCollectionState{
+		Status: "running", Automatic: true, ThreadCount: workspace.collectionThreadCountLocked(), Scope: scope,
+		AvailableCK: len(cookies), TotalCK: len(cookies),
+	}
+	return workspace.beginCollectionJobLocked(state, startup, func(ctx context.Context, job *lotteryCollectionJob, token string) {
+		workspace.runCookieLotteryCollection(ctx, job, token, cookies, startup)
+	})
+}
+
+func (workspace *Workspace) beginGroupCollectionLocked(directories []string, scope string, startup chan error) apiResponse {
 	state := lotteryCollectionState{Status: "running", Automatic: true, ThreadCount: workspace.collectionThreadCountLocked(), Scope: scope}
 	return workspace.beginCollectionJobLocked(state, startup, func(ctx context.Context, job *lotteryCollectionJob, token string) {
-		workspace.runGroupLotteryCollection(ctx, job, token, directories, fallback)
+		workspace.runGroupLotteryCollection(ctx, job, token, directories)
 	})
 }
 
@@ -176,11 +193,10 @@ func (workspace *Workspace) startScheduledCollectionLocked(directories []string)
 			return
 		}
 	}
-	fallback, _ := manualLiveRoomDirectory(workspace.userID)
-	workspace.beginGroupCollectionLocked(directories, fallback, "", nil)
+	workspace.beginGroupCollectionLocked(directories, "", nil)
 }
 
-func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string, directories []string, fallback string) {
+func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string, directories []string) {
 	defer job.cancel()
 	var sources []*collectionSource
 	var rateLimit error
@@ -224,11 +240,6 @@ func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *
 		err = rateLimit
 	}
 	if err == nil && pickCollectionSource(sources) == nil {
-		if fallback != "" {
-			closePages()
-			workspace.runLotteryCollection(ctx, job, fallback, token)
-			return
-		}
 		err = errors.New("所选分组没有已登录抖音的采集窗口。")
 	}
 	if err == nil {
@@ -240,10 +251,12 @@ func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *
 		job.startup <- err
 	}
 	if err == nil {
-		err = workspace.scanLotterySources(ctx, token, sources, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, submitted int) {
+		err = workspace.scanLotterySources(ctx, token, sources, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, lotteries, redBags int) {
 			workspace.mu.Lock()
 			job.state.Checked += checked
-			job.state.Submitted += submitted
+			job.state.LotteryLiveRoomCount += lotteries
+			job.state.RedBagLiveRoomCount += redBags
+			job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
 			workspace.mu.Unlock()
 		})
 	}

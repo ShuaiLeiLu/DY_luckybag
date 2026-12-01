@@ -3,11 +3,88 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/mxschmitt/playwright-go"
 )
+
+func TestRoomInsufficientBalanceRequiresRechargeText(t *testing.T) {
+	chromium := launchIsolatedChromium(t)
+	page, err := chromium.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = page.Close() })
+	for _, test := range []struct {
+		name string
+		html string
+		want bool
+	}{
+		{"insufficient", `<div id="recharge-web">钻石余额不足</div>`, true},
+		{"recharge prompt", `<div id="recharge-web">余额不足，请先充值</div>`, true},
+		{"other recharge", `<div id="recharge-web">充值钻石</div>`, false},
+		{"outside recharge", `<div>钻石余额不足</div>`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := page.SetContent(test.html); err != nil {
+				t.Fatal(err)
+			}
+			if got := roomShowsInsufficientBalance(page); got != test.want {
+				t.Fatalf("insufficient balance = %t, want %t", got, test.want)
+			}
+		})
+	}
+}
+
+func TestPaidRedBagStopsAtRechargeBeforeRecordingParticipation(t *testing.T) {
+	chromium := launchIsolatedChromium(t)
+	page, err := chromium.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = page.Close() })
+	const webRID, roomID, redBagID = "12345", "23456", "34567"
+	room := taskRoom{WebRID: webRID, RoomID: roomID, RedBagID: redBagID, RedBagSubType: "heart_diamond", EndTime: time.Now().Unix() + 30}
+	roomHTML := fmt.Sprintf(`<!doctype html><div id="short_touch_land_redpacket_land"><iframe src="/fixture"></iframe></div>
+		<div id="recharge-web"></div><script>fetch(%q)</script>`, redBagDetailsPath+"?room_id="+roomID)
+	const panelHTML = `<!doctype html><div class="scale_container">
+		<raw-text>红包100共2份送小心心花费1钻石</raw-text>
+		<x-view class="snatch_button_container" accessibility-label="抢" user-interaction-enabled="true"
+			onclick="parent.document.querySelector('#recharge-web').textContent = '钻石余额不足'">抢</x-view>
+		</div>`
+	detail := fmt.Sprintf(`{"status_code":0,"data":[{"box_id_str":%q,"title":"钻石红包","send_time":%d,"delay_time":30,"diamond_count":100,"biz_extra":"{\"box_tab_type\":9}"}]}`,
+		redBagID, (room.EndTime-30)*1000)
+	if err := page.Route("**/*", func(route playwright.Route) {
+		switch route.Request().URL() {
+		case liveHome + webRID:
+			_ = route.Fulfill(playwright.RouteFulfillOptions{ContentType: playwright.String("text/html; charset=utf-8"), Body: roomHTML})
+		case liveHome + "fixture":
+			_ = route.Fulfill(playwright.RouteFulfillOptions{ContentType: playwright.String("text/html; charset=utf-8"), Body: panelHTML})
+		case liveHome + redBagDetailsPath[1:] + "?room_id=" + roomID:
+			_ = route.Fulfill(playwright.RouteFulfillOptions{ContentType: playwright.String("application/json"), Body: detail})
+		default:
+			_ = route.Abort()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	var stages []string
+	result := runBrowserRedBag(ctx, page, room, 3, func(stage string, input browserTaskPreparation) apiResponse {
+		stages = append(stages, stage)
+		if stage == "prepared" && input.spendDiamonds != 1 {
+			t.Errorf("prepared spend = %d, want one diamond", input.spendDiamonds)
+		}
+		return apiResponse{Code: 200}
+	})
+	if result.status != lotteryInsufficientBalanceStatus || !slices.Equal(stages, []string{"prepared"}) {
+		t.Fatalf("browser result = %+v, stages = %v", result, stages)
+	}
+}
 
 type redBagOpenFixture struct {
 	playwright.Page

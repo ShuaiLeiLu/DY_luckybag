@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,52 @@ const workspacePlaywrightVersion = "1.61.1"
 var errPlaywrightNotReady = errors.New("Playwright Chromium is not ready")
 var errPlaywrightPage = errors.New("Playwright page navigation failed")
 var errBrowserSessionChanged = errors.New("local browser session changed")
+var errBrowserFocus = errors.New("browser focus failed")
+
+var retryableTaskBrowserStart = regexp.MustCompile(`(?i)timeout|timed out|econnrefused|econnreset|socket hang up|websocket|err_timed_out`)
+
+func openTaskBrowserWithRetry(check func() error, open func() error, wait func(time.Duration) bool) error {
+	for attempt := 1; ; attempt++ {
+		if err := check(); err != nil {
+			return err
+		}
+		err := open()
+		if err == nil || attempt == 3 || errors.Is(err, errPlaywrightNotReady) ||
+			!retryableTaskBrowserStart.MatchString(err.Error()) {
+			return err
+		}
+		if !wait(time.Duration(attempt) * 10 * time.Second) {
+			return context.Canceled
+		}
+	}
+}
+
+type browserFocusError struct{ cause error }
+
+func (failure *browserFocusError) Error() string { return failure.cause.Error() }
+func (failure *browserFocusError) Unwrap() error { return failure.cause }
+func (failure *browserFocusError) Is(target error) bool {
+	return target == errBrowserFocus
+}
+
+func browserFocusFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &browserFocusError{cause: err}
+}
+
+type browserFocusPage interface {
+	BringToFront() error
+}
+
+func focusBrowserPage(page browserFocusPage, required bool) error {
+	err := page.BringToFront()
+	if required {
+		return browserFocusFailure(err)
+	}
+	return nil
+}
 
 type managedBrowser struct {
 	context        playwright.BrowserContext
@@ -135,7 +182,7 @@ func (browsers *workspaceBrowsers) openPage(directory string, newTab bool, check
 		}
 		pages := browser.context.Pages()
 		if len(pages) != 0 && reused && !newTab {
-			return pages[0].BringToFront()
+			return focusBrowserPage(pages[0], true)
 		}
 		var page playwright.Page
 		if len(pages) != 0 && !reused {
@@ -156,6 +203,17 @@ func openBrowserPage(page playwright.Page, destination string) error {
 		Timeout:   playwright.Float(8_000),
 	})
 }
+
+func openAccountBrowserPage(page playwright.Page, destination string) error {
+	if err := loadPlaywrightPage(page, destination, playwright.PageGotoOptions{
+		WaitUntil: playwright.WaitUntilStateCommit,
+		Timeout:   playwright.Float(8_000),
+	}); err != nil {
+		return err
+	}
+	return focusBrowserPage(page, true)
+}
+
 func (browsers *workspaceBrowsers) browserForProfile(directory string, profile *browserProfile, check func() error) (*managedBrowser, bool, error) {
 	if browser := profile.browser; browser != nil && !browser.closed.Load() {
 		return browser, true, nil
@@ -321,7 +379,7 @@ func navigatePlaywrightPage(page playwright.Page, destination string, options pl
 	if err := loadPlaywrightPage(page, destination, options); err != nil {
 		return err
 	}
-	return page.BringToFront()
+	return focusBrowserPage(page, false)
 }
 
 func loadPlaywrightPage(page playwright.Page, destination string, options playwright.PageGotoOptions) error {
@@ -353,12 +411,12 @@ func (browsers *workspaceBrowsers) close(directory string, check func() error) e
 func (browsers *workspaceBrowsers) closeTaskBrowser(directory string, page playwright.Page, check func() error) error {
 	return browsers.useProfile(directory, false, check, func(profile *browserProfile) error {
 		browser := profile.browser
-		if browser == nil || browser.context != page.Context() {
+		if browser == nil || (page != nil && browser.context != page.Context()) {
 			return nil
 		}
 		if browser.collectionPage != nil && !browser.collectionPage.IsClosed() {
 			// The collector still needs the account context when the task releases its tab.
-			if page.IsClosed() || page == browser.collectionPage {
+			if page == nil || page.IsClosed() || page == browser.collectionPage {
 				return nil
 			}
 			return page.Close()
