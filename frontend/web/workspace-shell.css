@@ -1,0 +1,133 @@
+/* ==================== ORIGINAL 4-TAB SHELL ==================== */
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  border: 0;
+  border-radius: 0;
+  background: #09121d99;
+  box-shadow: none;
+}
+.settings-drawer {
+  position: fixed;
+  z-index: 80;
+  inset: 0 0 0 auto;
+  width: min(760px, 100vw);
+  height: 100vh;
+  padding: 12px;
+  gap: 8px;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
+  box-shadow: -18px 0 48px #07111f38;
+}
+.settings-drawer .settings-grid {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.settings-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.settings-tab {
+  flex: 1;
+  height: 30px;
+  min-height: 30px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+.settings-tab[aria-selected="true"] { color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.settings-tab-panel { min-height: 0; overflow-y: auto; }
+.settings-tab-panel[hidden] { display: none !important; }
+.settings-tab-panel > .config-section { margin: 0; }
+.account-settings-identity {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+}
+.account-settings-identity div { display: flex; flex-direction: column; gap: 3px; }
+.account-settings-card {
+  padding: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+}
+.account-settings-card > summary { cursor: pointer; color: var(--text); font-weight: 700; }
+.account-settings-card[open] > summary { margin-bottom: 10px; }
+.account-settings-card .inline-form-grid { padding: 0; }
+.account-settings-card .muted { margin: 0; }
+.browser-cookie-modal {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: #09121da8;
+}
+.browser-cookie-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(920px, 100%);
+  max-height: min(760px, 92vh);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+.browser-cookie-dialog--manual { width: min(560px, 100%); }
+.browser-cookie-dialog__header,
+.browser-cookie-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.browser-cookie-dialog__footer { border-top: 1px solid var(--line-soft); border-bottom: 0; }
+.browser-cookie-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.browser-cookie-summary {
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.browser-cookie-table {
+  min-height: 0;
+  overflow: auto;
+}
+.browser-cookie-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.browser-cookie-table th,
+.browser-cookie-table td { padding: 7px 9px; border-bottom: 1px solid var(--line-soft); text-align: left; }
+.browser-cookie-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--text-2); }
+.browser-cookie-table td code { display: block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-cookie-table__actions { display: flex; gap: 4px; }
+.collect-toolbar__actions input {
+  width: 48px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 5px;
+  text-align: center;
+}
+.task-concurrency-inline { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-size: 12px; }
+.task-concurrency-inline input { width: 56px; height: 24px; min-height: 24px; padding: 0 5px; }

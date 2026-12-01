@@ -1,0 +1,132 @@
+.backpack-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+.backpack-page .settings-header-bar { flex-wrap: wrap; }
+.backpack-query-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 11px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.backpack-query-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.backpack-query-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.backpack-query-row input,
+.backpack-query-row select {
+  width: 130px;
+  height: 28px;
+  min-height: 28px;
+}
+.backpack-group-picker select { width: 190px; }
+.backpack-room-field { flex: 1 1 260px; }
+.backpack-room-field input { flex: 1; width: auto; min-width: 190px; }
+.backpack-query-row .section-label { min-width: 58px; font-weight: 700; color: var(--text); }
+.backpack-workspace {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+.backpack-account-panel {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.backpack-account-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.backpack-account-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.backpack-account-badge.is-error { background: var(--danger-soft, #fdeaea); color: var(--danger, #b42318); }
+.backpack-account-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.backpack-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding-left: 20px;
+}
+.backpack-account-actions button {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+.backpack-content { min-width: 0; min-height: 0; overflow-y: auto; }
+.backpack-account-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 7px;
+}
+.backpack-account-tab {
+  height: 27px;
+  min-height: 27px;
+  border: 0;
+  background: var(--surface-2);
+  box-shadow: none;
+  color: var(--text-2);
+}
+.backpack-account-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.backpack-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  margin-bottom: 8px;
+  background: var(--line-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.backpack-summary-grid div { display: flex; flex-direction: column; gap: 2px; padding: 9px; background: var(--surface); }
+.backpack-summary-grid span { color: var(--text-3); font-size: 11px; }
+.backpack-summary-grid strong { color: var(--text); font-size: 14px; }
+.account-list { display: flex; flex-direction: column; gap: 3px; }
+.account-list h4 { margin: 8px 0 2px; font-size: 12px; color: var(--text-2); }
+
+@media (max-width: 900px) {
+  .backpack-workspace { grid-template-columns: 210px minmax(0, 1fr); }
+  .backpack-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 680px) {
+  .backpack-workspace { grid-template-columns: minmax(0, 1fr); }
+  .backpack-account-panel { max-height: 240px; }
+}

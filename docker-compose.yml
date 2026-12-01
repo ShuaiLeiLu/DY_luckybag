@@ -14,9 +14,9 @@ services:
       timeout: 3s
       retries: 20
   api:
-    image: qihang-replica-api:0.1.266
+    image: qihang-replica-api:0.1.291
     build:
-      context: ./server
+      context: ./backend/api
       dockerfile: Dockerfile
     container_name: qihang-api
     environment:

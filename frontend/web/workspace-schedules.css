@@ -1,0 +1,103 @@
+.schedule-modal {
+  position: fixed;
+  z-index: 80;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.schedule-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #09121da8;
+  box-shadow: none;
+}
+.schedule-modal__dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, 96vw);
+  height: min(760px, 92vh);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+.schedule-modal__titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.schedule-modal__titlebar h3 { margin: 0; font-size: 14px; }
+.schedule-modal__workspace {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+}
+.schedule-filter {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.schedule-filter .is-active {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.schedule-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  color: var(--danger);
+  border: 1px solid var(--danger-line);
+  border-radius: 8px;
+  background: var(--danger-soft);
+  font-size: 12px;
+}
+.schedule-card__body {
+  flex: 1;
+  min-width: 0;
+}
+.schedule-card__state {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.schedule-card__problem {
+  color: var(--danger) !important;
+}
+.schedule-cards li.is-running {
+  border-left-color: var(--success-bright);
+  background: var(--success-soft);
+}
+.schedule-cards li.is-disabled {
+  opacity: .72;
+}
+.schedule-form__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .schedule-modal { padding: 8px; }
+  .schedule-modal__dialog { width: 100%; height: 96vh; }
+  .schedule-modal__workspace { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+}
