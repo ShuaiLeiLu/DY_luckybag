@@ -245,11 +245,15 @@ func (task *liveLotteryTask) abandonLiveAttempt(ctx context.Context, tx pgx.Tx, 
 	return nil
 }
 
-func verifyLiveParticipationTime(ctx context.Context, tx pgx.Tx, task *liveLotteryTask, input map[string]any, observed, now time.Time) error {
+func (task liveLotteryTask) matchesReceiptActivity(input map[string]any) bool {
 	end, validEnd := readID(input["endTime"])
-	if task.Status != "prepared" || task.ActivityID == nil || input["activityId"] != *task.ActivityID ||
-		task.RoomID == nil || input["roomId"] != *task.RoomID || task.WebRID == nil || input["webRid"] != *task.WebRID ||
-		!validEnd || task.EndTime == nil || end != *task.EndTime || observed.After(now) || observed.Unix() >= end {
+	return task.ActivityID != nil && input["activityId"] == *task.ActivityID &&
+		task.RoomID != nil && input["roomId"] == *task.RoomID && task.WebRID != nil && input["webRid"] == *task.WebRID &&
+		validEnd && task.EndTime != nil && end == *task.EndTime
+}
+
+func verifyLiveParticipationTime(ctx context.Context, tx pgx.Tx, task *liveLotteryTask, input map[string]any, observed, now time.Time) error {
+	if task.Status != "prepared" || !task.matchesReceiptActivity(input) || observed.After(now) || observed.Unix() >= *task.EndTime {
 		return pgx.ErrNoRows
 	}
 	var preparedAt time.Time
