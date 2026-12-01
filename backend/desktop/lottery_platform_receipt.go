@@ -16,8 +16,9 @@ const lotteryJoinReceiptPath = "/webcast/lottery/melon/update_user_condition/"
 const lotteryDrawReceiptPath = "/webcast/lottery/melon/check_user_right/"
 
 type lotteryPlatformReceipt struct {
-	hash string
-	at   time.Time
+	hash      string
+	at        time.Time
+	startedAt time.Time
 }
 
 type lotteryPlatformReceipts struct {
@@ -55,6 +56,10 @@ func (receipts *lotteryPlatformReceipts) observe(request playwright.Request, dra
 }
 
 func (receipts *lotteryPlatformReceipts) observeJoin(request playwright.Request) {
+	started := request.Timing().StartTime
+	if started <= 0 {
+		return
+	}
 	body, ok := readPlatformReceiptResponse(request)
 	if !ok {
 		return
@@ -67,9 +72,9 @@ func (receipts *lotteryPlatformReceipts) observeJoin(request playwright.Request)
 	if !ok {
 		return
 	}
-	receipt := lotteryPlatformReceipt{hash: hash, at: time.Now()}
+	receipt := lotteryPlatformReceipt{hash: hash, at: time.Now(), startedAt: time.UnixMicro(int64(started * 1000))}
 	receipts.mu.Lock()
-	if receipts.joined == nil || receipt.at.After(receipts.joined.at) {
+	if receipts.joined == nil || !receipt.startedAt.Before(receipts.joined.startedAt) {
 		receipts.joined = &receipt
 	}
 	receipts.mu.Unlock()
@@ -128,6 +133,8 @@ func parseLotteryDrawPlatformReceipt(requestURL, method string, body []byte, roo
 		Data struct {
 			LotteryInfo struct {
 				LotteryID  json.Number `json:"lottery_id"`
+				RoomID     json.Number `json:"room_id"`
+				RoomIDText string      `json:"room_id_str"`
 				DrawTime   int64       `json:"draw_time"`
 				RealDrawAt int64       `json:"real_draw_time"`
 			} `json:"lottery_info"`
@@ -136,10 +143,14 @@ func parseLotteryDrawPlatformReceipt(requestURL, method string, body []byte, roo
 	if json.Unmarshal(body, &reply) != nil || reply.StatusCode == nil || *reply.StatusCode != 0 ||
 		reply.Data.LotteryInfo.LotteryID.String() != lotteryID ||
 		reply.Data.LotteryInfo.RealDrawAt <= 0 ||
-		reply.Extra.Now < reply.Data.LotteryInfo.RealDrawAt*1000 {
+		reply.Extra.Now/1000 < reply.Data.LotteryInfo.RealDrawAt {
 		return "", false
 	}
-	if drawTime > 0 && reply.Data.LotteryInfo.DrawTime != 0 && reply.Data.LotteryInfo.DrawTime != drawTime {
+	info := reply.Data.LotteryInfo
+	if roomID != "" && ((info.RoomID != "" && info.RoomID.String() != roomID) || (info.RoomIDText != "" && info.RoomIDText != roomID)) {
+		return "", false
+	}
+	if drawTime > 0 && info.DrawTime != 0 && info.DrawTime != drawTime {
 		return "", false
 	}
 	return platformReceiptHash(body), true
@@ -162,7 +173,7 @@ func platformReceiptHash(body []byte) string {
 func (receipts *lotteryPlatformReceipts) joinedSince(after time.Time) (string, time.Time, bool) {
 	receipts.mu.Lock()
 	defer receipts.mu.Unlock()
-	if receipts.joined == nil || receipts.joined.at.Before(after) {
+	if receipts.joined == nil || receipts.joined.startedAt.Before(after) {
 		return "", time.Time{}, false
 	}
 	return receipts.joined.hash, receipts.joined.at, true
