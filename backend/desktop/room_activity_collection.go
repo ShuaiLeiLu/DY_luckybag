@@ -183,14 +183,6 @@ func observeBrowserCollection(page playwright.Page, destination string) *browser
 	return observed
 }
 
-func (workspace *Workspace) saveBrowserActivities(ctx context.Context, token string, activities browserActivities) apiResponse {
-	payload, err := json.Marshal(activities)
-	if err != nil {
-		return apiResponse{Code: 500, Message: "无法保存采集的直播活动"}
-	}
-	return workspace.saveBrowserActivityPayload(ctx, token, payload)
-}
-
 func (workspace *Workspace) saveBrowserActivityPayload(ctx context.Context, token string, payload []byte) apiResponse {
 	return workspace.requestWithToken(ctx, "POST", "/api/v2/addLiveRoom", "application/json", bytes.NewReader(payload), 5*time.Second, token)
 }

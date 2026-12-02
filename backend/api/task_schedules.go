@@ -99,23 +99,6 @@ func finishTaskScheduleRun(ctx context.Context, tx pgx.Tx, id int64, state, mess
 	if err := stopLiveLotteryMembers(ctx, tx, "schedule_run_id=$1", id); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `select id,progress from test_bag_tasks where schedule_run_id=$1 and status='running' order by id for update`, id)
-	if err != nil {
-		return err
-	}
-	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (localBagTask, error) {
-		var task localBagTask
-		err := row.Scan(&task.ID, &task.Progress)
-		return task, err
-	})
-	if err != nil {
-		return err
-	}
-	for _, task := range tasks {
-		if err := persistLocalBagStop(ctx, tx, &task, "scheduleEnded", now); err != nil {
-			return err
-		}
-	}
 	result, err := tx.Exec(ctx, "update local_task_schedule_runs set state=$2,message=$3 where id=$1 and state='running'", id, state, message)
 	if err != nil || result.RowsAffected() == 0 {
 		return err
@@ -225,10 +208,9 @@ func finishDueTaskSchedules(ctx context.Context, tx pgx.Tx, boot bool, now time.
 	rows, err := tx.Query(ctx, `select r.id,r.deadline_at,r.live_dispatch_until,r.live_seen_at
 		from local_task_schedule_runs r where r.state='running' and
 		($2 or r.deadline_at<=$1 or
-		 (r.live_dispatch_until is null and not exists (select 1 from test_bag_tasks b where b.schedule_run_id=r.id and b.status='running')) or
-		 (r.live_dispatch_until is not null and (
-		  (r.live_seen_at is null and r.live_dispatch_until<=$1) or r.live_seen_at<=$3 or
-		  not exists (select 1 from live_lottery_tasks l where l.schedule_run_id=r.id and l.status in ('waiting','prepared','joined')))))`, now, boot, stale)
+		 r.live_dispatch_until is null or
+		 (r.live_seen_at is null and r.live_dispatch_until<=$1) or r.live_seen_at<=$3 or
+		 not exists (select 1 from live_lottery_tasks l where l.schedule_run_id=r.id and l.status in ('waiting','prepared','joined')))`, now, boot, stale)
 	if err != nil {
 		return err
 	}
@@ -303,7 +285,6 @@ func prepareTaskScheduleGroups(ctx context.Context, tx pgx.Tx, plan taskSchedule
 }
 
 func startTaskScheduleRun(ctx context.Context, tx pgx.Tx, plan taskSchedule, now time.Time) error {
-	day := taskScheduleDay(now)
 	_, deadline := scheduleWindowBounds(now, plan.StartMinute, plan.EndMinute)
 	user := localUser{UserID: plan.UserID}
 	if err := tx.QueryRow(ctx, "select username from users where id=$1", plan.UserID).Scan(&user.UserName); err != nil {
@@ -311,44 +292,15 @@ func startTaskScheduleRun(ctx context.Context, tx pgx.Tx, plan taskSchedule, now
 	}
 	template, err := readScheduledTemplate(ctx, tx, user.UserName, plan)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if plan.Execution == liveScheduleExecution {
-			return skipLiveScheduleRun(ctx, tx, plan, scheduleNoticePlan(plan, ""), now, deadline, "任务模板不存在")
-		}
-		_, err = writeTaskScheduleRun(ctx, tx, plan.ID, day, deadline, "skipped", "任务模板不存在")
-		return err
+		return skipLiveScheduleRun(ctx, tx, plan, scheduleNoticePlan(plan, ""), now, deadline, "任务模板不存在")
 	}
 	if err != nil {
 		return err
 	}
 	if !supportsScheduledTemplate(template) {
-		if plan.Execution == liveScheduleExecution {
-			return skipLiveScheduleRun(ctx, tx, plan, scheduleNoticePlan(plan, template.Name), now, deadline, "定时任务只支持福袋或红包模板")
-		}
-		_, err = writeTaskScheduleRun(ctx, tx, plan.ID, day, deadline, "skipped", "定时任务只支持福袋或红包模板")
-		return err
+		return skipLiveScheduleRun(ctx, tx, plan, scheduleNoticePlan(plan, template.Name), now, deadline, "定时任务只支持福袋或红包模板")
 	}
-	if plan.Execution == liveScheduleExecution {
-		return startLiveTaskScheduleRun(ctx, tx, plan, user, template, now, deadline)
-	}
-	groups, err := prepareTaskScheduleGroups(ctx, tx, plan)
-	var problem taskScheduleError
-	if errors.As(err, &problem) {
-		_, err = writeTaskScheduleRun(ctx, tx, plan.ID, day, deadline, "skipped", problem.text)
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	id, err := writeTaskScheduleRun(ctx, tx, plan.ID, day, deadline, "running", "")
-	if err != nil {
-		return err
-	}
-	for _, group := range groups {
-		if _, err := createLocalBagTask(ctx, tx, user, template, now, &id, &group, &deadline); err != nil {
-			return err
-		}
-	}
-	return nil
+	return startLiveTaskScheduleRun(ctx, tx, plan, user, template, now, deadline)
 }
 
 func applyTaskScheduleChange(ctx context.Context, tx pgx.Tx, original, plan taskSchedule, now time.Time) (int64, error) {
@@ -377,10 +329,7 @@ func applyTaskScheduleChange(ctx context.Context, tx pgx.Tx, original, plan task
 			if _, err := tx.Exec(ctx, "update local_task_schedule_runs set deadline_at=$2 where id=$1", run.ID, deadline); err != nil {
 				return 0, err
 			}
-			_, err := tx.Exec(ctx, `update test_bag_tasks set schedule_deadline=$2,next_at=least(next_at,$2) where schedule_run_id=$1 and status='running'`, run.ID, deadline)
-			if err == nil {
-				_, err = tx.Exec(ctx, `update live_lottery_tasks set schedule_deadline=$2 where schedule_run_id=$1 and status in ('waiting','prepared','joined')`, run.ID, deadline)
-			}
+			_, err := tx.Exec(ctx, `update live_lottery_tasks set schedule_deadline=$2 where schedule_run_id=$1 and status in ('waiting','prepared','joined')`, run.ID, deadline)
 			if err == nil && !now.Before(deadline) {
 				return run.ID, finishTaskScheduleRun(ctx, tx, run.ID, "completed", "已到定时结束时间", now)
 			}

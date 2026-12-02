@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"slices"
+	"time"
 )
 
 const (
@@ -20,40 +21,6 @@ func lotteryTemplateRemaining(config map[string]any) (float64, float64) {
 	minimum, _ := config["smallRemainMinTimeSeconds"].(map[string]any)
 	maximum, _ := config["smallRemainMaxTimeSeconds"].(map[string]any)
 	return lotteryMatchNumber(minimum), lotteryMatchNumber(maximum)
-}
-
-func testLotterySkipReason(config map[string]any, metrics *localLotteryMetrics) string {
-	if metrics == nil {
-		return ""
-	}
-	minTime, maxTime := lotteryTemplateRemaining(config)
-	seconds := float64(metrics.RemainingSeconds)
-	if seconds < minTime || seconds > maxTime {
-		return "remainingTimeRange"
-	}
-	for _, limit := range []struct {
-		field  string
-		metric float64
-		lower  bool
-		reason string
-	}{
-		{"smallLimitOnlineTotal", float64(metrics.OnlineTotal), false, "onlineTotal"},
-		{"smallMiniMumPackageSize", float64(metrics.LuckyCount), true, "luckyCount"},
-		{"hitRate", metrics.HitRate, true, "hitRate"},
-	} {
-		field, _ := config[limit.field].(map[string]any)
-		if !bagJSONTruthy(field["enabled"]) {
-			continue
-		}
-		bound := lotteryMatchNumber(field)
-		if limit.field == "smallMiniMumPackageSize" {
-			bound = minimumPackageSizeNumber(field, false)
-		}
-		if (limit.lower && limit.metric < bound) || (!limit.lower && limit.metric > bound) {
-			return limit.reason
-		}
-	}
-	return ""
 }
 
 func minimumPackageSizeNumber(field map[string]any, paid bool) float64 {
@@ -84,18 +51,25 @@ func lotteryMatchNumber(field map[string]any) float64 {
 	return number
 }
 
-func (run *localBagRunProgress) accountStopReason(config map[string]any, elapsed int64, related localBagAccountUsage) string {
-	var peerStart localBagPeerStart
-	if run.PeerStart != nil {
-		peerStart = *run.PeerStart
+func localBagRestDuration(config map[string]any, reason string) time.Duration {
+	value, _ := localBagRestSetting(config, reason)
+	return value
+}
+
+func localBagRestSetting(config map[string]any, reason string) (time.Duration, bool) {
+	field := map[string]string{
+		"duration": "cycleSingleAccountDurationRest", "participation": "cycleParticipationCountRest",
+		"winCount": "cycleWinStopRest", "noWinCount": "cycleNoWinCountRest",
+	}[reason]
+	rest, configured := config[field].(map[string]any)
+	minutes, valid := optionalBagRangeNumber(rest["value"])
+	if !bagJSONTruthy(rest["enabled"]) || !valid || minutes <= 0 {
+		return 0, configured
 	}
-	joined := run.Joined - run.AccountJoinedStart + related.joined - peerStart.Joined
-	runTime := run.AccountRunTime - run.AccountRunTimeStart + elapsed + related.runTime - peerStart.RunTime
-	var wins int
-	if limit, _ := config["winStop"].(map[string]any); bagJSONTruthy(limit["enabled"]) {
-		wins = localBagWinCount(run.Activities[run.AccountActivityStart:]) + localBagWinCount(related.activities) - peerStart.Wins
-	}
-	return bagAccountStopReason(config, joined, runTime, int64(wins))
+	// Use whole milliseconds, the unit used by the original deadline.
+	const maxMillis = (1<<63 - 1) / int64(time.Millisecond)
+	millis := min(float64(maxMillis), minutes*float64(time.Minute/time.Millisecond))
+	return time.Duration(millis) * time.Millisecond, true
 }
 
 func bagAccountStopReason(config map[string]any, joined, runTime, wins int64) string {
@@ -117,30 +91,6 @@ func bagAccountStopReason(config map[string]any, joined, runTime, wins int64) st
 		return "accountWins"
 	}
 	return ""
-}
-
-func localBagWinCount(activities []localBagActivity) int {
-	wins := 0
-	for _, activity := range activities {
-		if activity.Stage == "won" {
-			wins++
-		}
-	}
-	return wins
-}
-
-func testBagOutcomeStopReason(config map[string]any, activities []localBagActivity) string {
-	var wins, withoutWin int64
-	for _, activity := range activities {
-		switch activity.Stage {
-		case "won":
-			wins++
-			withoutWin = 0
-		case "lost":
-			withoutWin++
-		}
-	}
-	return bagOutcomeStopReason(config, wins, withoutWin)
 }
 
 func bagOutcomeStopReason(config map[string]any, wins, withoutWin int64) string {
@@ -209,34 +159,4 @@ func redBagTemplateRemaining(config map[string]any) (float64, float64) {
 	minimum, _ := config["redBagRemainMinTimeSeconds"].(map[string]any)
 	maximum, _ := config["redBagRemainMaxTimeSeconds"].(map[string]any)
 	return lotteryMatchNumber(minimum), lotteryMatchNumber(maximum)
-}
-
-var localRedBagFixtures = [...]struct {
-	average          float64
-	copies           int
-	remainingSeconds int
-}{
-	{2, 10, 30}, {5, 16, 40}, {10, 12, 180}, {20, 20, 200}, {50, 10, 90}, {100, 20, 120},
-}
-
-func testRedBagSkipReason(activity *localBagActivity, config map[string]any) string {
-	if activity.AverageDiamond != nil && isOutsideRedBagRange(*activity.AverageDiamond, config["redBagSingleAverageFilter"]) {
-		return "averageDiamondRange"
-	}
-	metrics := activity.RedBagMetrics
-	if metrics == nil {
-		return ""
-	}
-	if outsideRedBagLimit(float64(metrics.Copies), config["redBagCopiesCount"], true) {
-		return "copiesCount"
-	}
-	if isOutsideRedBagRange(metrics.TotalDiamonds, config["redBagTotalDiamonds"]) {
-		return "totalDiamondsRange"
-	}
-	seconds := float64(metrics.RemainingSeconds)
-	minimum, maximum := redBagTemplateRemaining(config)
-	if seconds < minimum || seconds > maximum {
-		return "remainingTimeRange"
-	}
-	return ""
 }

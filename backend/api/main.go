@@ -69,7 +69,6 @@ func main() {
 	go s.runTaskSchedules(ctx, activatedAt)
 	go s.runScheduleFeishuNotices(ctx)
 	go s.runFeishuDailyReports(ctx)
-	go s.runLocalBagTasks(ctx)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.health)
 	mux.HandleFunc("/api/", s.api)

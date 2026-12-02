@@ -75,30 +75,6 @@ func TestBagOutcomeStopReason(t *testing.T) {
 	}
 }
 
-func TestTestLotterySkipReason(t *testing.T) {
-	if got := testLotterySkipReason(map[string]any{}, nil); got != "" {
-		t.Fatalf("nil metrics = %q, want empty", got)
-	}
-	if got := testLotterySkipReason(map[string]any{}, &localLotteryMetrics{RemainingSeconds: 30}); got != "remainingTimeRange" {
-		t.Fatalf("remaining time = %q", got)
-	}
-	if got := testLotterySkipReason(map[string]any{
-		"smallLimitOnlineTotal": map[string]any{"enabled": true, "value": float64(100)},
-	}, &localLotteryMetrics{RemainingSeconds: 90, OnlineTotal: 200}); got != "onlineTotal" {
-		t.Fatalf("online total = %q", got)
-	}
-	if got := testLotterySkipReason(map[string]any{
-		"smallMiniMumPackageSize": map[string]any{"enabled": true, "value": float64(2)},
-	}, &localLotteryMetrics{RemainingSeconds: 90, LuckyCount: 1}); got != "luckyCount" {
-		t.Fatalf("lucky count = %q", got)
-	}
-	if got := testLotterySkipReason(map[string]any{
-		"hitRate": map[string]any{"enabled": true, "value": float64(0.1)},
-	}, &localLotteryMetrics{RemainingSeconds: 90, HitRate: 0.05}); got != "hitRate" {
-		t.Fatalf("hit rate = %q", got)
-	}
-}
-
 func TestRedBagTemplateRemaining(t *testing.T) {
 	if minimum, maximum := redBagTemplateRemaining(map[string]any{}); minimum != 40 || maximum != 300 {
 		t.Fatalf("default range = %v-%v", minimum, maximum)
@@ -128,35 +104,5 @@ func TestRedBagTemplateSubtypes(t *testing.T) {
 	}
 	if got := redBagTemplateSubtypes(map[string]any{}); !reflect.DeepEqual(got, redBagSubtypesByRange["diamond"]) {
 		t.Fatalf("default subtypes = %v", got)
-	}
-}
-
-func TestTestRedBagSkipReason(t *testing.T) {
-	average := 100.0
-	if got := testRedBagSkipReason(&localBagActivity{AverageDiamond: &average}, map[string]any{
-		"redBagSingleAverageFilter": map[string]any{"enabled": true, "value": float64(50), "max": float64(80)},
-	}); got != "averageDiamondRange" {
-		t.Fatalf("average = %q", got)
-	}
-	activity := &localBagActivity{RedBagMetrics: &localRedBagMetrics{Copies: 5, TotalDiamonds: 100, RemainingSeconds: 90}}
-	if got := testRedBagSkipReason(activity, map[string]any{
-		"redBagCopiesCount": map[string]any{"enabled": true, "value": float64(10)},
-	}); got != "copiesCount" {
-		t.Fatalf("copies = %q", got)
-	}
-	if got := testRedBagSkipReason(activity, map[string]any{
-		"redBagTotalDiamonds": map[string]any{"enabled": true, "value": float64(40), "max": float64(60)},
-	}); got != "totalDiamondsRange" {
-		t.Fatalf("total = %q", got)
-	}
-	if got := testRedBagSkipReason(&localBagActivity{RedBagMetrics: &localRedBagMetrics{RemainingSeconds: 30}}, map[string]any{
-		"redBagRemainTimeSeconds":    map[string]any{"enabled": true},
-		"redBagRemainMinTimeSeconds": map[string]any{"value": float64(40)},
-		"redBagRemainMaxTimeSeconds": map[string]any{"value": float64(300)},
-	}); got != "remainingTimeRange" {
-		t.Fatalf("remaining = %q", got)
-	}
-	if got := testRedBagSkipReason(&localBagActivity{}, map[string]any{}); got != "" {
-		t.Fatalf("empty activity = %q, want empty", got)
 	}
 }

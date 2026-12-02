@@ -11,7 +11,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (s *server) startLiveLotteryTask(w http.ResponseWriter, r *http.Request, input map[string]any) {
+func (s *server) startLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
+	input := body(r)
+	if input["mode"] != liveLotteryMode && input["mode"] != liveRedBagMode {
+		write(w, response{Code: http.StatusBadRequest, Message: "请指定有效的直播任务模式"})
+		return
+	}
 	windowID, windowOK := readID(input["windowId"])
 	templateID, templateOK := readID(input["templateId"])
 	if !windowOK || !templateOK {
@@ -63,7 +68,12 @@ func (s *server) liveLotteryTaskStatus(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *server) stopLiveLotteryTask(w http.ResponseWriter, r *http.Request, input map[string]any) {
+func (s *server) stopLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
+	input := body(r)
+	if input["mode"] != liveLotteryMode && input["mode"] != liveRedBagMode {
+		write(w, response{Code: http.StatusBadRequest, Message: "请指定有效的直播任务模式"})
+		return
+	}
 	id, ok := readID(input["id"])
 	if !ok {
 		write(w, response{Code: 400, Message: "直播任务编号无效"})

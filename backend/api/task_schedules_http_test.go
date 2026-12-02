@@ -49,8 +49,8 @@ func TestReadTaskScheduleFields(t *testing.T) {
 	explicitTest := map[string]any{
 		"name": "旧测试计划", "groupIds": []any{"A"}, "startTime": "08:00", "endTime": "10:00", "execution": "test",
 	}
-	if plan, err := readTaskScheduleFields(explicitTest, nil); err != nil || plan.Execution != "test" {
-		t.Fatalf("explicit test execution = %#v, %v", plan, err)
+	if _, err := readTaskScheduleFields(explicitTest, nil); err == nil {
+		t.Fatal("deprecated test execution should be rejected")
 	}
 
 	crossMidnight := map[string]any{

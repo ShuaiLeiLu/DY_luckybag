@@ -115,26 +115,3 @@ func outsideRedBagLimit(value float64, config any, lowerBound bool) bool {
 	}
 	return value > bound
 }
-
-func resolveBagSpendGuard(plan bagPlan, config, state map[string]any) *string {
-	totalLimit, cycleLimit := "spendDiamondLimit", "cycleLargeSpendDiamondLimit"
-	totalUsage, cycleUsage := "spendDiamond", "cycleSpendDiamond"
-	if taskTypeValue(config) == "redBag" {
-		if !redBagCostOnly(config) {
-			return nil
-		}
-		totalLimit, cycleLimit = "redBagSpendDiamondLimit", "cycleRedBagSpendDiamondLimit"
-		totalUsage, cycleUsage = "redBagSpendDiamond", "cycleRedBagSpendDiamond"
-	} else if plan.Scope != "fansClubOnly" {
-		return nil
-	}
-	if bagSpendLimitReached(config[totalLimit], state[totalUsage]) {
-		reason := "total"
-		return &reason
-	}
-	if bagSpendLimitReached(config[cycleLimit], state[cycleUsage]) {
-		reason := "cycle"
-		return &reason
-	}
-	return nil
-}

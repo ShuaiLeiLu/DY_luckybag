@@ -64,10 +64,9 @@ func readTaskScheduleFields(values map[string]any, browserGroupIDs []int64) (tas
 	plan := taskSchedule{BrowserGroupIDs: browserGroupIDs, GroupIDs: []string{}, Execution: liveScheduleExecution}
 	if raw := values["execution"]; raw != nil {
 		execution, ok := raw.(string)
-		if !ok || (execution != liveScheduleExecution && execution != "test") {
+		if !ok || execution != liveScheduleExecution {
 			return plan, taskScheduleError{400, "请选择有效的执行方式"}
 		}
-		plan.Execution = execution
 	}
 	name, _ := values["name"].(string)
 	plan.Name = strings.TrimSpace(name)
@@ -102,7 +101,7 @@ func (s *server) listTaskSchedules(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(r.Context(), `select s.id,s.user_id,s.name,s.group_ids,coalesce(t.id,s.template_id),s.start_minute,s.end_minute,s.enabled,s.revision,s.template_ref,s.browser_group_ids,s.execution,
         coalesce(t.name,''),case when run.live_cleanup_until>now() then 'stopping'
             else coalesce(run.state,case when s.enabled then 'waiting' else 'disabled' end) end,coalesce(run.message,''),
-	    coalesce(tasks.ids,'{}'),coalesce(tasks.groups,'{}'),run.legacy_id is not null,
+	    run.legacy_id is not null,
 	    array(select coalesce(g.name,'分组 #' || selected.id || ' 不可用')
 	        from unnest(s.browser_group_ids) with ordinality as selected(id,position)
 	        left join browser_groups g on g.user_id=s.user_id and g.id=selected.id order by selected.position),
@@ -111,8 +110,6 @@ func (s *server) listTaskSchedules(w http.ResponseWriter, r *http.Request) {
             and `+taskScheduleTemplateMatch+` order by t.id limit 1) t on true
         left join lateral (select id,state,message,legacy_id,live_cleanup_until from local_task_schedule_runs where schedule_id=s.id
 	        and run_day=$3::date and not superseded `+taskScheduleRunOrder+` limit 1) run on true
-	    left join lateral (select array_agg(b.id order by b.id) ids,
-	        array_agg(coalesce(b.schedule_group,'') order by b.id) groups from test_bag_tasks b where b.schedule_run_id=run.id) tasks on true
         where s.user_id=$1 order by s.id`, currentUser(r).UserID, who(r), taskScheduleDay(time.Now()))
 	if err != nil {
 		serverError(w, err)
@@ -122,18 +119,16 @@ func (s *server) listTaskSchedules(w http.ResponseWriter, r *http.Request) {
 	plans := make([]taskSchedule, 0)
 	for rows.Next() {
 		var name, state, message string
-		var taskIDs []int64
-		var taskGroups []string
 		var browserNames []string
 		var legacyRun bool
 		var liveWindowCount int64
-		plan, err := scanTaskSchedule(rows, &name, &state, &message, &taskIDs, &taskGroups, &legacyRun, &browserNames, &liveWindowCount)
+		plan, err := scanTaskSchedule(rows, &name, &state, &message, &legacyRun, &browserNames, &liveWindowCount)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
 		plan.TemplateName, plan.State, plan.Message = name, state, message
-		plan.TaskIDs, plan.TaskGroups, plan.LegacyRun = taskIDs, taskGroups, legacyRun
+		plan.TaskIDs, plan.TaskGroups, plan.LegacyRun = []int64{}, []string{}, legacyRun
 		plan.BrowserGroupNames = browserNames
 		plan.LiveWindowCount = liveWindowCount
 		plans = append(plans, plan)

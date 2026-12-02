@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,16 +23,6 @@ const resolveTemplateReferenceSQL = `from task_templates t where t.username=$1 a
             select 1 from task_template_aliases a where a.username=t.username and a.template_id=t.id and a.reference=$2
         )) order by (t.id=$3), t.id limit 1`
 
-func resolveTemplateReferenceID(ctx context.Context, db templateReferenceReader, username, reference string) (int64, error) {
-	id, _ := readID(reference)
-	var found int64
-	err := db.QueryRow(ctx, "select t.id "+resolveTemplateReferenceSQL, username, reference, id).Scan(&found)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
-	}
-	return found, err
-}
-
 func restTemplateReference(config map[string]any) string {
 	field, _ := config["cycleRestTaskTemplateId"].(map[string]any)
 	switch value := field["value"].(type) {
@@ -42,6 +33,51 @@ func restTemplateReference(config map[string]any) string {
 	default:
 		return ""
 	}
+}
+
+type localBagRestTemplate struct {
+	ID     int64           `json:"id,omitempty"`
+	Name   string          `json:"name"`
+	Config json.RawMessage `json:"config"`
+}
+
+func decodeLocalBagConfig(raw json.RawMessage) (map[string]any, error) {
+	var config map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&config); err != nil {
+		return nil, err
+	}
+	if config == nil {
+		return nil, errors.New("missing task configuration")
+	}
+	return config, nil
+}
+
+func loadLocalRestTemplate(ctx context.Context, db templateReferenceReader, username string, config map[string]any) (*localBagRestTemplate, error) {
+	mode, _ := config["cycleRestType"].(map[string]any)
+	reference := restTemplateReference(config)
+	if bagJSONNumber(mode["value"]) != 3 || reference == "" {
+		return nil, nil
+	}
+	id, _ := readID(reference)
+	var template localBagRestTemplate
+	err := db.QueryRow(ctx, "select t.id,t.name,t.payload "+resolveTemplateReferenceSQL, username, reference, id).
+		Scan(&template.ID, &template.Name, &template.Config)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	template.Config, err = normalizeLegacyTaskTemplate(template.Config, template.Name == "原有配置")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := decodeLocalBagConfig(template.Config); err != nil {
+		return nil, nil
+	}
+	return &template, nil
 }
 
 type taskTemplate struct {
