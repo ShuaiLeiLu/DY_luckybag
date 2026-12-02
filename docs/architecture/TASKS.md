@@ -2,67 +2,48 @@
 
 ## 1. 优先级定义
 
-- P0：契约漂移或跨层耦合，可能导致功能错误。
-- P1：高复杂度热点，影响变更定位和并行开发。
-- P2：可维护性和一致性改进，风险较低。
-- P3：长期演进，需产品决策或较大迁移。
+- P0：契约漂移、正确性缺陷、数据丢失风险或跨层耦合。
+- P1：高复杂度热点、重复实现、样式/模块边界治理。
+- P2：可维护性、死代码清理和一致性改进。
+- P3：需产品决策、兼容性确认或高风险大迁移。
 
-## 2. 任务池
+## 2. 任务池（2026-12-02 治理收敛）
 
 | ID | 优先级 | 任务 | 证据 | 状态 |
 | --- | --- | --- | --- | --- |
-| ARCH-001 | P0 | 建立架构地图、状态所有权、ADR、进度和任务池 | 本目录 | 完成 |
-| ARCH-002 | P0 | 增加 action → workspaceRoutes → API 路径双向契约测试，并显式声明桌面内部路由 | `architecture_test.go` | 完成 |
-| ARCH-003 | P0 | 增加前端嵌入资源覆盖检查 | `architecture_test.go` | 完成 |
-| ARCH-004 | P1 | 拆分 `backend/api/main.go`：启动、schema、router、模板、通用存储 | 已拆为 `main.go`、`schema.go`、`router.go`、`json_store.go`、`task_templates.go`、`http.go` | 完成 |
-| ARCH-005 | P1 | 提取 API schema 为单一权威 SQL 文件/常量 | 已独立到 `schema.go` | 完成 |
-| ARCH-006 | P1 | 将 API 路由分派改为可测试的路由表，保留鉴权和 body 规则 | `backend/api/router.go`、`router_test.go` | 完成 |
-| ARCH-007 | P1 | 拆分 `backend/desktop/lottery_collection_job.go` | 425 行 + `lottery_collection_rooms.go`、`lottery_collection_discovery.go`、`lottery_collection_scan.go` | 完成 |
-| ARCH-008 | P1 | 拆分 `backend/desktop/live_lottery_task.go` | 637 行 + `live_lottery_commands.go` | 完成 |
-| ARCH-009 | P1 | 拆分 `backend/api/live_lottery_tasks.go` 和 `bag_task.go` | 626/591 行 + `live_lottery_http.go`、`bag_task_http.go`、`bag_task_rules.go` | 完成 |
-| ARCH-010 | P2 | 统一 API 响应 envelope 和错误码辅助函数 | 已评估：保持进程内显式 envelope，见 ADR-0003；`write`/`serverError` 已是现有辅助 | 不合并 |
-| ARCH-011 | P2 | 为重复的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 建立字段契约测试 | `architecture_test.go` 的 `TestBoundaryDTOContract` | 完成 |
-| ARCH-012 | P2 | 前端 `workspace.js` 提取常量、纯函数和 API action 清单 | 模板默认值与纯函数已到 `workspace-template-config.js` | 部分完成 |
-| ARCH-013 | P2 | 用静态检查清理未使用代码 | `staticcheck -checks U1000` 通过；移除未使用的 `assignedLottery` | 完成 |
-| ARCH-014 | P3 | 为模板/任务 JSON 建立显式 schema 和边界校验 | 目前多处 map/struct 解析 | 待确认 |
-| ARCH-015 | P2 | 按视图拆分 `workspace.js` 的 DOM 逻辑 | 直播采集、诊断/通知/本地数据、账号浏览器分组、历史/统计和定时计划视图已独立；核心仍 2132 行 | 部分完成 |
-| ARCH-016 | P3 | 评估 Playwright `ElementHandle` 到 `Locator` 的迁移 | 已评估：面板身份和开奖归属依赖固定 DOM 节点，见 ADR-0004 | 不迁移 |
-| ARCH-017 | P2 | 增加前端加载冒烟测试，捕获脚本顺序、顶层运行错误和视图 DOM 状态 | `backend/desktop/frontend_smoke_test.go` | 完成 |
-| ARCH-018 | P2 | 拆分 `task_schedules.go` 的 HTTP 解析/校验与调度运行时 | 416/332 行 + `task_schedules_http.go` | 完成 |
-| ARCH-019 | P2 | 提取设计令牌为单一权威样式文件 | `frontend/web/workspace-tokens.css` | 完成 |
-| ARCH-020 | P2 | 增加前端 `Workspace.*` 调用与桌面方法绑定契约测试 | `architecture_test.go` 的 `TestWorkspaceBindingContract` | 完成 |
-| ARCH-021 | P2 | 将迁移 SQL 提为具名常量并加指纹测试 | `schema.go` 的 `schemaSQL`、`schema_test.go` | 完成 |
-| ARCH-022 | P2 | 锁定 API 端口和数据库 DSN 在桌面、Compose、Dockerfile、构建脚本中的一致性 | `configuration_test.go` 的 `TestServiceConfigurationContract` | 完成 |
-| ARCH-023 | P2 | 给前端脚本和样式设置文件行数预算，新增文件默认 800 行 | `architecture_test.go` 的 `TestFrontendFileBudget` | 完成 |
-| ARCH-024 | P2 | 将单一 main 分支、单一 worktree 和逆向资料独立目录变成可执行检查 | `scripts/check-workspace-layout.ps1` | 完成 |
-| ARCH-025 | P3 | 评估 `workspace.css` 按视图拆分 | 已评估：全局级联、无构建链，拆分只增加加载顺序耦合；见 ADR-0005 | 不拆分 |
-| ARCH-026 | P2 | 为旧 SHA-256 密码兼容路径和 bcrypt 登录路径增加测试 | `backend/api/auth_test.go` 的 `TestVerifyPasswordSupportsBcryptAndLegacySHA256` | 完成 |
+| ARCH-001 ~ ARCH-026 | P0–P3 | 首轮架构治理基线（B0–B33） | 见 `PROGRESS.md` | 完成 |
+| ARCH-027 | P0 | 全目录前端桥接契约守卫、消除动态 RPC 拼接、`workspace-ck.js` 经由 `invoke()`、修复解绑 409 错误处理崩溃与 `routes.go`/`workspace.go` 死分支 | `architecture_test.go`、`routes.go`、`workspace.go`、`workspace-settings.js`、`workspace-ck.js`、`workspace-collection.js` | 完成（B34） |
+| ARCH-028 | P0 | `backend/api/router.go` 消除硬编码路径特例，完全由 `apiRoutes` 策略表驱动并修正未知路径 404 顺序 | `backend/api/router.go`、`router_test.go` | 完成（B35） |
+| ARCH-029 | P1 | 统一 `beijingZone`（消除误放于 `sqlite_import.go` 的 `legacyZone`）与 `helpers.go` 权威数值解析，修复 `bagJSONTruthy` 漏判 `float64(0)` | `backend/api/helpers.go`、`helpers_test.go`、`bag_spend.go` | 完成（B35） |
+| ARCH-030 | P0 | 统一日报数值 SQL 正则（修复小数钻石统计静默丢失）、消除 `local_daily_history` 第三次全表扫描、删除死函数 `enrichHistoryWindowMeta` | `backend/api/daily_account_stats.go`、`statistics.go`、`history.go`、`daily_account_stats_test.go` | 完成（B36） |
+| ARCH-031 | P1 | 消除 `templateMatchCriteria` 经 `json.Number` 字符串化的回环解析，统一模板与采集匹配校验及默认剩余时间常量，复用 `roomActivityID` | `backend/api/room_assignment.go`、`collected_bag_match.go`、`bag_task_rules.go`、`collected_red_bag.go` | 完成（B37） |
+| ARCH-032 | P0 | 跨进程边界 DTO 契约由 3 组扩展至 12 组（支持嵌入式结构体展平），修复 `scheduledBrowserTask.TemplateID` 遮蔽并命名化 `syncBrowserCatalog*` | `backend/desktop/dto_contract_test.go`、`bitbrowser_api.go`、`live_schedule_dispatch.go` | 完成（B38） |
+| ARCH-033 | P0 | 消除 `diagnostics` 双份写覆盖风险（`workspace-settings.js` 唯一持有）、修复登出背包状态泄漏、移除隐藏按钮 IPC 技巧、归还视图状态所有权、去重 CK/时间/鉴权工具并清死代码 | `workspace-settings.js`、`workspace-window-arrangement.js`、`workspace-backpack.js`、`workspace-schedules.js`、`workspace-reports.js`、`workspace.js` | 完成（B39） |
+| ARCH-034 | P1 | 清理 `workspace.css` 约 550 行死样式与 8 处重复覆写、全量令牌化 24 处硬编码色值、锁定 7 层样式顺序与零原始 hex 守卫、记录 ADR-0006 替代 ADR-0005 | `workspace-tokens.css`、`workspace.css`、`workspace-shell.css`、`workspace-schedules.css`、`architecture_test.go`、`ADR-0006` | 完成（B40） |
+| ARCH-035 | P1 | 去重桌面采集 Feed/详情解码与 4 处进度累加、合并 `OpenAccountPage`/`OpenAccountRoom`、删除死文件 `backpack_room_probe.go` 与未调用导出 RPC | `live_room.go`、`lottery_collection_*.go`、`collection_http_worker.go`、`live_lottery_commands.go` | 完成（B41） |
+| ARCH-036 | P1 | 拆分 273 行 `updateLiveLotteryTask` 为 `parse` / `control` / `attempt` / `alerts` 四阶段并补单元测试 | `backend/api/live_lottery_http.go`、`live_lottery_http_test.go` | 完成（B42） |
+| ARCH-037 | P1 | 拆分 581 行 `executeLiveLotteryTask` 为内聚 `liveTaskRunner` 阶段方法与主状态机循环 | `backend/desktop/live_lottery_task.go`、`live_lottery_runner.go` | 完成（B43） |
+| ARCH-038 | P3 | 评估移除遗留 API 夹具/迁移接口（14 条 `desktopOnly` 保留路由）与桌面旧版数据迁移文件（`legacy_history.go`、`legacy_schedules.go`、`legacy_templates.go`、`report.go`、`templates.go` 及 `goleveldb` 依赖） | 见下节「待确认」 | 待确认 |
+| ARCH-039 | P3 | 评估拆分 `runBrowserLottery`（428 行）与 `runBrowserRedBag`（399 行）及移除仍被 `collection_cookie_test.go` 测试覆盖的旧版 Chromium Cookie 采集器 | 涉及强耦合 DOM/ElementHandle 时序与历史回归用例 | 待确认 |
 
-## 3. 重复实现清单
+## 3. 重复实现收敛记录
 
-| 语义 | 现有位置 | 权威实现 | 处理 |
+| 语义 | 原多套位置 | 权威实现 | 当前状态 |
 | --- | --- | --- | --- |
-| action → API 路径 | `workspaceRoutes`、`server.api` | 桌面表 + API 分派，契约测试 | 保持双端显式，自动校验 |
-| API 响应 envelope | `apiResponse`（桌面）、`response`（API） | 各进程边界各自定义 | 不强行共享，统一字段语义 |
-| 房间/活动时间范围 | 桌面 `activityTimingRange`、API `activityTimingRange` | API 持久化规则，桌面执行读取 | 评估提取契约包或保持显式 DTO |
-| 账号观察结果 | 桌面/API `liveAccountObservationResult` | API 持久化 | 评估共享 JSON 契约 |
-| 模板结构 | 前端表单、API JSONB、桌面代理 | API 持久化 + 前端编辑 | 禁止桌面再定义持久字段 |
-| 任务状态字符串 | 前端、桌面、API | API 状态机 | 逐步提取常量并加测试 |
+| 前端调用后端 API | `invoke()` 与 `workspace-ck.js` 直调 `Workspace.Request` | `workspace.js` 的 `invoke(action, payload)` | 已归一 + 自动化禁止回流 |
+| `diagnostics` 前端缓存 | `workspace-settings.js` 与 `workspace-window-arrangement.js` 各自缓存整包写回 | `workspace-settings.js`（`loadDiagnosticsSettings` / `patchDiagnosticsSettings`） | 已归一 |
+| `cookieList` 读取 | `workspace.js`、`workspace-ck.js`、`workspace-collection.js` 三份拷贝 | `workspace.js` 的 `collectionCookieList()` / `availableCollectionCookies()` | 已归一 |
+| 北京时间格式化（前端） | `workspace.js` 与 `workspace-reports.js` 两份 `Intl.DateTimeFormat` | `workspace.js` 的 `formatDateTimeBeijing()` | 已归一 |
+| 北京时间时区（API） | `sqlite_import.go` 的 `legacyZone` 被 8 个核心文件借用 | `backend/api/helpers.go` 的 `beijingZone` | 已归一 |
+| 数值 JSON 解析（API） | `helpers.go`、`collected_bag_rooms.go`、`live_online.go` 多套重复解析 | `backend/api/helpers.go`（`readID`/`readNonnegativeCount`/`readNonnegativeFloat`/`readNonnegativeInt`） | 已归一 |
+| 日报数值 SQL 判定 | `daily_account_stats.go`（小数）与 `statistics.go`（仅整数） | `dailyNumericObserved()` + `dailyStatisticsSelectExprs()` | 已归一 |
+| 模板匹配条件与默认剩余时间 | `room_assignment.go`、`collected_bag_match.go`、`bag_task_rules.go` | `defaultCollectedMatchCriteria`、`criteria.valid()`、`lotteryTemplateRemaining`/`redBagTemplateRemaining` | 已归一 |
+| 采集 Feed/详情解码与进度累加 | `collection_http_worker.go` 与 Playwright 采集管线多份拷贝 | `decodeVerifiedCollectionFeed`、`decodeCollectionDetailActivities`、`recordCollectionProgress` | 已归一 |
+| 设计色值与阴影 | 24 处分散硬编码 `#hex` | `frontend/web/workspace-tokens.css`（自动化零 hex 校验） | 已归一 |
 
-## 4. 规范偏离清单
+## 4. 待确认（需产品或兼容性拍板）
 
-- Go 源文件已全部拆分到 800 行以内，架构测试强制该预算。
-- 前端视图逻辑仍集中在 `workspace.js`；模板配置和纯函数、直播采集、诊断/通知/本地数据、账号浏览器分组、历史/统计、定时计划已独立，视图拆分边界见 ADR-0002。
-- 已具备跨模块导入、资源嵌入、action/path 双向契约、脚本顺序、DTO 字段和文件规模检查；仍缺前端运行时行为自动化测试。
-- 迁移 SQL 已独立到 `schema.go`，但仍是单一大 SQL 常量；后续按领域拆分时需要保持执行顺序。
-- API 路由表与桌面路由表分别维护路径字符串，已由 `architecture_test.go` 和 `router_test.go` 双重校验。
-- API 端口和默认数据库 DSN 仍分别写在桌面、Compose、Dockerfile 和本地构建脚本中，已由 `configuration_test.go` 锁定一致性；修改时必须同步更新并运行该测试。
-- 前端文件已设置行数预算；`workspace.js` 和 `workspace.css` 是仅有的两个临时例外，拆分后必须同步下调预算。
-- `workspace.css` 仍有 2291 行；设计令牌已独立，已评估保持单文件并把预算冻结在 2350 行，见 ADR-0005。
-
-## 5. 待确认
-
-- 是否引入前端构建链或 ES modules；当前保持零构建依赖。
-- 是否建立跨模块 `contracts` Go 包；需评估双模块依赖和版本管理成本。
-- 是否把部分桌面执行状态持久化；当前设计以 API 为业务真相。
-
+1. **旧版迁移与 API 夹具保留策略（ARCH-038）**：`legacy_history.go`、`legacy_schedules.go`、`legacy_templates.go`、`report.go`、`templates.go`（含 `goleveldb` 依赖）及 `architecture_test.go` 中 14 条保留给后端夹具/历史回归的 API 路由在当前 2.0.10 界面已无前端入口。在确认外部回归脚本与存量用户不再需要后，可单批整套删除。
+2. **`localStorage` 键名统一**：当前存在 `zhisuan-*`、`cookieList`、`home_group_panel_height`、`fuqi-backpack-query-groups` 四种历史键名；直接改名会影响存量用户本机已保存 CK/分组选择，需决定是否做一次性读写迁移后再统一前缀。
+3. **浏览器自动化深层重构（ARCH-039）**：`runBrowserLottery`、`runBrowserRedBag` 与 `collection_cookie_test.go` 的旧版 Chromium 采集测试强依赖真实 Playwright DOM 时序，建议在具备隔离 Chromium 实跑验证条件时单批处理。
+4. **模板/任务 JSON 显式 Schema（ARCH-014）**：需产品确认旧版 57 字段兼容边界后再定型严格 Schema。

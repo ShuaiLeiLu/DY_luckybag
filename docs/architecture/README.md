@@ -6,44 +6,40 @@
 | --- | --- |
 | `ARCHITECTURE.md` | 系统上下文、模块职责、依赖方向、技术栈和复杂度热点 |
 | `STATE.md` | 状态与数据的所有权、持久化位置和生命周期 |
-| `TASKS.md` | 重复实现清单、规范偏离清单和优化任务池 |
-| `PROGRESS.md` | 每批治理的提交、验证和后续动作 |
-| `decisions/` | 架构决策记录（ADR） |
+| `TASKS.md` | 重复实现清单、规范偏离清单、待确认决策和优化任务池 |
+| `PROGRESS.md` | 每批治理的提交、验证和基线快照 |
+| `decisions/` | 架构决策记录（ADR-0001 至 ADR-0006） |
 
 ## 自动化检查
 
-桌面模块的架构、配置和前端契约测试随 `go test ./...` 运行，当前约束：
+桌面模块的架构、DTO 契约、配置和前端契约测试随 `go test ./...` 运行，当前机器可执行约束：
 
-- 前端、桌面后端和 API 后端的固定目录存在，旧的根目录 `public/`、`server/` 不再出现。
+- 固定目录布局：`frontend/web/`、`frontend/embed.go`、`backend/desktop/`、`backend/api/`、`mygo.json`、`docker-compose.yml`；禁止回流旧根目录 `public/`、`server/`。
 - `mygo.json` 的 `main` 指向 `./backend/desktop`，Compose 的 API 构建上下文指向 `./backend/api`。
-- 桌面端和 API 端不互相导入对方的 Go 模块。
-- 前端 `invoke(action)` 使用的 action 必须存在于桌面 `workspaceRoutes`。
-- 桌面 `workspaceRoutes` 的 API 路径必须能在 `backend/api` 的 `apiRoutes` 表中找到。
-- 未被前端 `workspaceRoutes` 暴露的 API 路由必须在 `architecture_test.go` 的桌面内部 allowlist 中声明。
-- 前端 `window.mygo.call('Workspace.*')` 调用的每个方法都必须存在于桌面 `Workspace` 类型。
-- API 路由表必须为每个路径提供 handler；只有注册和登录公开；只有两个导入接口使用原始请求体。
-- 桌面与 API 的 `activityTimingRange`、`liveAccountObservationResult` 和响应 envelope 必须保持 JSON 字段契约。
-- `workspace-template-config.js` 必须先于 `workspace.js` 加载，且保持 DOM-free；`workspace-collection.js`、`workspace-settings.js`、`workspace-browser-groups.js`、`workspace-reports.js` 和 `workspace-schedules.js` 必须在 `workspace.js` 之后加载。
-- `workspace-tokens.css` 必须先于 `workspace.css` 加载；设计令牌只能在该文件维护。
-- `frontend/web/` 中的每个静态文件都必须被 `frontend/embed.go` 嵌入。
-- 单个 Go 源文件不超过 800 行，防止新的单体文件继续增长。
-- 前端脚本和样式有行数预算；新增文件默认不超过 800 行，`workspace.js` 和 `workspace.css` 是仅有的临时例外。
-- API 端口、Compose 映射、Dockerfile EXPOSE 和默认数据库 DSN 必须一致。
-- 旧 SHA-256 密码兼容路径和 bcrypt 登录路径必须同时可验证。
-- 在本机整理后的工作区中，`verify.ps1` 还会检查单一 `main` 分支、单一 worktree 和顶层无兼容链接。
+- 桌面模块与 API 模块禁止互相导入。
+- **双向前端桥接契约（覆盖全部 `frontend/web/*.js`）**：
+  - 任意前端脚本调用的 `invoke(action)` 必须存在于 `backend/desktop/routes.go` 的 `workspaceRoutes`，且每条 `workspaceRoutes` 记录必须至少被一个前端脚本调用（零死路由）。
+  - 禁止在 `workspace.js` 之外直接调用 `Workspace.Request`（强制单一 `invoke()` 入口）。
+  - 禁止动态 `Workspace.${...}` RPC 拼接；所有 `window.mygo.call('Workspace.*')` 必须对应真实桌面 `Workspace` 方法。
+  - `workspaceRoutes` 映射的 API 路径必须存在于 `backend/api/router.go` 的 `apiRoutes`；其余 API 路径必须显式登记在 `desktopOnly` allowlist 中。
+- **API 路由策略单一真相（`backend/api/router_test.go`）**：`apiRoutes` 统一声明 `handler`、`public`、`body`（`apiBodyNone`/`apiBodyJSON`/`apiBodyRaw`）和 `unlimitedBody`，运行时完全由路由表驱动，不再硬编码路径特例。
+- **跨进程边界 DTO 契约（`backend/desktop/dto_contract_test.go`）**：支持嵌套结构体展平，自动校验 12 组跨进程 DTO（`activityTimingRange`、`liveAccountObservationResult`、`apiResponse`/`response`、`liveTaskAccount`、`taskRoomAssignment`/`assignedTaskRoom`、`taskRoom`/`collectedMatchRoom`、`scheduledBrowserTask`/`liveScheduleDispatchTask`、`collectionRoomIDs`/`collectedBagRoomIDs`、`syncBrowserCatalogWindow`、`syncBrowserCatalogGroup`、`liveLotteryTaskState`/`liveLotteryTask`、`lotteryBrowserPrize`/`liveLotteryPrize`）。
+- **前端 DOM 静态契约（`TestFrontendDOMContract`）**：全部 `frontend/web/*.js` 中的静态 `get('id')` 必须存在于 `index.html`。
+- **脚本加载顺序与纯模块边界（`TestFrontendScriptOrder` / `TestFrontendConfigBoundary`）**：校验全部 11 个 JS 文件的加载顺序与 1:1 文件覆盖；`workspace-template-config.js` 必须保持 DOM-free。
+- **7 层样式顺序与设计令牌单一真相（`TestFrontendStyleOrder`，见 ADR-0006）**：锁定全部 7 个 CSS 文件的精确加载顺序与 1:1 覆盖；禁止在 `workspace-tokens.css` 之外定义 `:root` 或编写原始 `#hex` 颜色字面量。
+- **嵌入资源与文件预算**：`frontend/web/` 全部文件必须被 `frontend/embed.go` 嵌入；Go 单文件上限 800 行；全部 18 个前端 JS/CSS 文件均有显式行数预算。
+- **服务配置与认证兼容**：API 端口、Compose 映射、Dockerfile EXPOSE 和默认数据库 DSN 一致性（`configuration_test.go`）；旧 SHA-256 与 bcrypt 密码兼容测试（`auth_test.go`）；迁移 SQL SHA-256 指纹测试（`schema_test.go`）。
 
-运行：
+运行统一验证：
 
 ```powershell
-go test ./...
-Set-Location backend\api
-go test ./...
+.\scripts\verify.ps1
+.\scripts\verify.ps1 -BuildApi
 ```
 
-前端加载冒烟测试需要 Windows 上的 Playwright 运行时：
+前端 Chromium 加载冒烟测试（需要 Windows Playwright 运行时）：
 
 ```powershell
 $env:ZHISUAN_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\ZhisuanLocal\PlaywrightRuntime\1.61.1"
 go test ./backend/desktop -run TestFrontendLoadsWithoutErrors
 ```
-
