@@ -3,10 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -54,15 +52,6 @@ func collectedRoomID(value any) (string, bool) {
 		}
 	}
 	return id, strings.TrimSpace(id) != "" && historyText(id, 120)
-}
-
-func collectedNonnegativeNumber(value any) (float64, bool) {
-	number, ok := value.(json.Number)
-	if !ok {
-		return 0, false
-	}
-	result, err := number.Float64()
-	return result, err == nil && result >= 0 && !math.IsInf(result, 0)
 }
 
 func readCollectedBagRooms(input map[string]any, minimumEnd int64) ([]collectedBagRoom, error) {
@@ -114,7 +103,7 @@ func (room *collectedBagRoom) readDetails(fields map[string]any) error {
 		room.RoomID = &id
 	}
 	if value := fields["onlineTotal"]; value != nil {
-		count, ok := collectedNonnegativeCount(value)
+		count, ok := readNonnegativeCount(value)
 		if !ok {
 			return errors.New("onlineTotal 必须是非负整数")
 		}
@@ -126,7 +115,7 @@ func (room *collectedBagRoom) readDetails(fields map[string]any) error {
 		return err
 	}
 	if value := fields["luckyCount"]; value != nil {
-		count, ok := collectedNonnegativeCount(value)
+		count, ok := readNonnegativeCount(value)
 		if !ok {
 			return errors.New("luckyCount 必须是非负整数")
 		}
@@ -140,7 +129,7 @@ func (room *collectedBagRoom) readDetails(fields map[string]any) error {
 		room.LotteryType = &kind
 	}
 	if value := fields["hitRate"]; value != nil {
-		rate, ok := collectedNonnegativeNumber(value)
+		rate, ok := readNonnegativeFloat(value)
 		if !ok {
 			return errors.New("hitRate 必须是非负数")
 		}
@@ -165,7 +154,7 @@ func (room *collectedBagRoom) readDetails(fields map[string]any) error {
 		{"lotteryType", &details.PrizeType}, {"startTime", &details.StartTime},
 	} {
 		if value := fields[field.name]; value != nil {
-			count, ok := collectedNonnegativeCount(value)
+			count, ok := readNonnegativeCount(value)
 			if !ok {
 				return errors.New(field.name + " 必须是非负整数")
 			}
@@ -176,11 +165,6 @@ func (room *collectedBagRoom) readDetails(fields map[string]any) error {
 		room.Lottery = &details
 	}
 	return nil
-}
-
-func collectedNonnegativeCount(value any) (int64, bool) {
-	count, err := strconv.ParseInt(fmt.Sprint(value), 10, 64)
-	return count, err == nil && count >= 0
 }
 
 func (s *server) addCollectedBagRooms(w http.ResponseWriter, r *http.Request) {

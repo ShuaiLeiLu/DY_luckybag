@@ -64,7 +64,7 @@ func scanTaskSchedule(row pgx.Row, extra ...any) (taskSchedule, error) {
 	return plan, err
 }
 
-func taskScheduleDay(at time.Time) string { return at.In(legacyZone).Format("2006-01-02") }
+func taskScheduleDay(at time.Time) string { return at.In(beijingZone).Format("2006-01-02") }
 
 func lockTaskSchedules(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, "select pg_advisory_xact_lock(2026012901)")
@@ -161,7 +161,7 @@ func scheduleWindowBounds(now time.Time, startMinute, endMinute int) (time.Time,
 	if endMinute > startMinute {
 		return start, reportSlot(now, endMinute)
 	}
-	local := now.In(legacyZone)
+	local := now.In(beijingZone)
 	todayEnd := reportSlot(now, endMinute)
 	if local.Hour()*60+local.Minute() < endMinute {
 		return reportSlot(local.AddDate(0, 0, -1), startMinute), todayEnd
@@ -182,7 +182,7 @@ func (s *server) tickTaskSchedules(ctx context.Context, last, now time.Time) err
 		return err
 	}
 	day := taskScheduleDay(now)
-	local := now.In(legacyZone)
+	local := now.In(beijingZone)
 	rows, err := tx.Query(ctx, `select `+taskScheduleColumns+` from local_task_schedules s
         where s.enabled and s.start_minute<=$1 and not exists (select 1 from local_task_schedule_runs r
 	        where r.schedule_id=s.id and r.run_day=$2::date and not r.superseded) order by id`, local.Hour()*60+local.Minute(), day)

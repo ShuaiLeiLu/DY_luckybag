@@ -146,12 +146,10 @@ func readSQLiteBackup(ctx context.Context, name string) ([]historyRecord, error)
 	return records, nil
 }
 
-var legacyZone = time.FixedZone("UTC+08", 8*60*60)
-
 func legacyTime(value any) time.Time {
 	text := fmt.Sprint(value)
 	for _, format := range []string{"20060102", "2006-01-02", "2006-01-02 15:04:05"} {
-		if parsed, err := time.ParseInLocation(format, text, legacyZone); err == nil && parsed.Year() >= 1970 {
+		if parsed, err := time.ParseInLocation(format, text, beijingZone); err == nil && parsed.Year() >= 1970 {
 			return parsed.UTC()
 		}
 	}

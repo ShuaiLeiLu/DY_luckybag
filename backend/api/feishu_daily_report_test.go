@@ -16,8 +16,8 @@ func TestFeishuDailyBoundsAcrossMonthInBeijing(t *testing.T) {
 	} {
 		t.Run(test.selection, func(t *testing.T) {
 			start, end, _ := feishuDailyBounds(now, test.selection)
-			wantStart, _ := time.ParseInLocation(time.DateOnly, test.from, legacyZone)
-			wantEnd, _ := time.ParseInLocation(time.DateOnly, test.until, legacyZone)
+			wantStart, _ := time.ParseInLocation(time.DateOnly, test.from, beijingZone)
+			wantEnd, _ := time.ParseInLocation(time.DateOnly, test.until, beijingZone)
 			if !start.Equal(wantStart) || !end.Equal(wantEnd) {
 				t.Fatalf("got [%s, %s), want [%s, %s)", start, end, wantStart, wantEnd)
 			}

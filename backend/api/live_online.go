@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -88,27 +87,7 @@ func (s *server) reportOnlineTotal(w http.ResponseWriter, r *http.Request) {
 }
 
 func readOnlineCount(value any) (int64, bool) {
-	var text string
-	switch typed := value.(type) {
-	case json.Number:
-		text = typed.String()
-	case float64:
-		if math.Trunc(typed) != typed || math.IsNaN(typed) || math.IsInf(typed, 0) {
-			return 0, false
-		}
-		text = strconv.FormatFloat(typed, 'f', -1, 64)
-	case int64:
-		text = strconv.FormatInt(typed, 10)
-	case int:
-		text = strconv.Itoa(typed)
-	default:
-		return 0, false
-	}
-	count, err := strconv.ParseInt(text, 10, 64)
-	if err != nil || count < 0 {
-		return 0, false
-	}
-	return count, true
+	return readNonnegativeInt(value)
 }
 
 func (s *server) clientConfig(w http.ResponseWriter, r *http.Request) {
@@ -140,24 +119,8 @@ func (s *server) clientConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func onlineRefreshConcurrency(value any) (int, bool) {
-	var number float64
-	switch typed := value.(type) {
-	case json.Number:
-		parsed, err := typed.Float64()
-		if err != nil {
-			return 0, false
-		}
-		number = parsed
-	case float64:
-		number = typed
-	case int:
-		number = float64(typed)
-	case int64:
-		number = float64(typed)
-	default:
-		return 0, false
-	}
-	if math.IsNaN(number) || math.IsInf(number, 0) || number <= 0 {
+	number, ok := readNonnegativeFloat(value)
+	if !ok || number <= 0 {
 		return 0, false
 	}
 	return min(20, max(1, int(math.Floor(number)))), true

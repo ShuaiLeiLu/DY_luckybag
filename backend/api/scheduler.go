@@ -35,8 +35,8 @@ type dailyReportRun struct {
 }
 
 func reportSlot(reference time.Time, minute int) time.Time {
-	local := reference.In(legacyZone)
-	return time.Date(local.Year(), local.Month(), local.Day(), minute/60, minute%60, 0, 0, legacyZone)
+	local := reference.In(beijingZone)
+	return time.Date(local.Year(), local.Month(), local.Day(), minute/60, minute%60, 0, 0, beijingZone)
 }
 
 func nextReportSlot(reference time.Time, minute int) time.Time {

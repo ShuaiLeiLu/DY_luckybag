@@ -54,8 +54,8 @@ func readActivityTimingRange(config map[string]any, key, minimum, maximum string
 	}
 	minField, _ := config[minimum].(map[string]any)
 	maxField, _ := config[maximum].(map[string]any)
-	first, minOK := collectedNonnegativeCount(minField["value"])
-	last, maxOK := collectedNonnegativeCount(maxField["value"])
+	first, minOK := readNonnegativeCount(minField["value"])
+	last, maxOK := readNonnegativeCount(maxField["value"])
 	const maxDurationSeconds = int64((1<<63 - 1) / time.Second)
 	if !minOK || !maxOK || first > maxDurationSeconds || last > maxDurationSeconds {
 		return &activityTimingRange{Minimum: -1, Maximum: -1}

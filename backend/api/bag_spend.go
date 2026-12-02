@@ -16,6 +16,12 @@ func bagJSONTruthy(value any) bool {
 	case json.Number:
 		amount, _ := value.Float64()
 		return amount != 0
+	case float64:
+		return value != 0 && !math.IsNaN(value)
+	case int:
+		return value != 0
+	case int64:
+		return value != 0
 	default:
 		return true
 	}

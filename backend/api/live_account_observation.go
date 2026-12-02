@@ -184,7 +184,7 @@ func (s *server) notifyFeishuAccountAlert(user localUser, windowID int64, kind s
 		windowLabel = fmt.Sprintf("%s（%s）", feishuTextLiteral.Replace(window), windowLabel)
 	}
 	message := fmt.Sprintf("%s\n发生时间：%s\n窗口：%s\n分组：%s\n状态：%s",
-		title, at.In(legacyZone).Format("2006/1/2 15:04:05"), windowLabel, feishuTextLiteral.Replace(group), status)
+		title, at.In(beijingZone).Format("2006/1/2 15:04:05"), windowLabel, feishuTextLiteral.Replace(group), status)
 	if !postFeishuText(ctx, feishuHTTPClient, address, message) {
 		log.Printf("Feishu account alert failed for window %d (%s)", windowID, kind)
 	}

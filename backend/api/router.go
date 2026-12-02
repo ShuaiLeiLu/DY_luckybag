@@ -18,16 +18,17 @@ const (
 )
 
 type apiRoute struct {
-	handler func(*server, http.ResponseWriter, *http.Request)
-	public  bool
-	body    apiBodyPolicy
+	handler       func(*server, http.ResponseWriter, *http.Request)
+	public        bool
+	body          apiBodyPolicy
+	unlimitedBody bool
 }
 
 var apiRoutes = map[string]apiRoute{
 	"user/register":            {handler: (*server).register, public: true, body: apiBodyNone},
 	"user/login":               {handler: (*server).login, public: true, body: apiBodyNone},
 	"user/unbindByCredentials": {handler: (*server).unbindByCredentials, public: true, body: apiBodyNone},
-	"history/importSQLite":     {handler: (*server).importSQLite, body: apiBodyRaw},
+	"history/importSQLite":     {handler: (*server).importSQLite, body: apiBodyRaw, unlimitedBody: true},
 	"templates/import":         {handler: (*server).importTemplates, body: apiBodyRaw},
 	"user/logout":              {handler: (*server).logout, body: apiBodyNone},
 	"user/getUserInfo":         {handler: (*server).userInfo, body: apiBodyNone},
@@ -124,10 +125,10 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
-	if path != "history/importSQLite" {
+	route, registered := apiRoutes[path]
+	if !registered || !route.unlimitedBody {
 		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 	}
-	route, registered := apiRoutes[path]
 	if registered && route.public {
 		route.handler(s, w, r)
 		return
@@ -141,22 +142,18 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	r = r.WithContext(context.WithValue(r.Context(), identityKey{}, identity))
-	if registered && route.body == apiBodyRaw {
-		route.handler(s, w, r)
+	if !registered {
+		write(w, response{Code: 404, Message: "本地服务未实现接口: " + path})
 		return
 	}
-	if path != "user/logout" && path != "user/getUserInfo" {
+	r = r.WithContext(context.WithValue(r.Context(), identityKey{}, identity))
+	if route.body == apiBodyJSON {
 		var values map[string]any
 		if err := decode(r, &values); err != nil || values == nil {
 			write(w, response{Code: 400, Message: "请求正文必须是 JSON 对象"})
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), bodyKey{}, values))
-	}
-	if !registered {
-		write(w, response{Code: 404, Message: "本地服务未实现接口: " + path})
-		return
 	}
 	route.handler(s, w, r)
 }

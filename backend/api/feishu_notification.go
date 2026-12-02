@@ -77,7 +77,7 @@ func notificationFeishuTest(w http.ResponseWriter, r *http.Request) {
 		write(w, response{Code: 400, Message: "请先填写飞书机器人 Webhook 地址"})
 		return
 	}
-	text := "通知测试成功\n发送时间：" + time.Now().In(legacyZone).Format("2006/1/2 15:04:05")
+	text := "通知测试成功\n发送时间：" + time.Now().In(beijingZone).Format("2006/1/2 15:04:05")
 	if !postFeishuText(r.Context(), feishuHTTPClient, address, text) {
 		write(w, response{Code: 502, Message: "测试消息发送失败，请检查 Webhook 地址和机器人配置"})
 		return

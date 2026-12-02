@@ -173,7 +173,7 @@ func (s *server) restoreLegacyTaskSchedules(ctx context.Context, user localUser,
 
 func writeLegacyScheduleRun(ctx context.Context, tx pgx.Tx, plan taskSchedule, id string, fields map[string]any) (int64, bool, error) {
 	day, _ := fields["day"].(string)
-	date, dayErr := time.ParseInLocation("2006-01-02", day, legacyZone)
+	date, dayErr := time.ParseInLocation("2006-01-02", day, beijingZone)
 	created, _ := fields["createdAt"].(string)
 	recordedAt, dateErr := time.Parse(time.RFC3339Nano, created)
 	state, _ := fields["status"].(string)

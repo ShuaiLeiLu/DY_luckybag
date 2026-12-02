@@ -144,7 +144,7 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 			if kind == "redBag" && name != "minRemainSeconds" && name != "maxRemainSeconds" {
 				return criteria, false
 			}
-			limit, ok := collectedNonnegativeNumber(value)
+			limit, ok := readNonnegativeFloat(value)
 			if !ok {
 				return criteria, false
 			}
@@ -167,7 +167,7 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 				}
 				continue
 			}
-			limit, ok := collectedNonnegativeNumber(value)
+			limit, ok := readNonnegativeFloat(value)
 			if !ok {
 				return criteria, false
 			}

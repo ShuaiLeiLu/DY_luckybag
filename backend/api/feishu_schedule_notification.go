@@ -44,7 +44,7 @@ func (plan liveScheduleNoticePlan) header(title string, started time.Time) strin
 	return fmt.Sprintf("%s\n任务：%s\n模板：%s\n分组：%s\n计划时段：%02d:%02d-%02d:%02d\n启动时间：%s",
 		title, feishuTextLiteral.Replace(plan.Name), feishuTextLiteral.Replace(plan.Template), feishuTextLiteral.Replace(groups),
 		plan.StartMinute/60, plan.StartMinute%60, plan.EndMinute/60, plan.EndMinute%60,
-		started.In(legacyZone).Format("2006/1/2 15:04:05"))
+		started.In(beijingZone).Format("2006/1/2 15:04:05"))
 }
 
 func (plan liveScheduleNoticePlan) startMessage(at time.Time, reason string) string {
@@ -94,7 +94,7 @@ func queueLiveScheduleFinish(ctx context.Context, tx pgx.Tx, runID int64, state,
 	}
 	message := fmt.Sprintf("%s\n结束状态：%s\n结束原因：%s\n结束时间：%s\n运行时长：%d 分钟",
 		plan.header("定时任务结束通知", *started), status, feishuTextLiteral.Replace(reason),
-		finished.In(legacyZone).Format("2006/1/2 15:04:05"), int64(max(0, finished.Sub(*started).Minutes())))
+		finished.In(beijingZone).Format("2006/1/2 15:04:05"), int64(max(0, finished.Sub(*started).Minutes())))
 	statistics, err := liveScheduleFeishuStatistics(ctx, tx, runID)
 	if err != nil {
 		return err

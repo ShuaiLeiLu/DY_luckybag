@@ -31,7 +31,7 @@ func historyDateRange(query map[string]any) (*time.Time, *time.Time, error) {
 		if !ok || len(value) != 10 {
 			return nil, errors.New("日期须使用 YYYY-MM-DD 格式")
 		}
-		date, err := time.ParseInLocation(time.DateOnly, value, legacyZone)
+		date, err := time.ParseInLocation(time.DateOnly, value, beijingZone)
 		if err != nil || date.Year() < 1970 || date.Year() >= 9999 {
 			return nil, errors.New("无效的历史筛选日期")
 		}

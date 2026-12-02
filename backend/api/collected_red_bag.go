@@ -14,7 +14,7 @@ func redBagPanelMatchesTemplate(config map[string]any, subtype string, rawPanel 
 		if panel[key] == nil {
 			return 0, true
 		}
-		value, exact := collectedNonnegativeCount(panel[key])
+		value, exact := readNonnegativeCount(panel[key])
 		return float64(value), exact
 	}
 	total, known := count("prizeCount")
@@ -91,7 +91,7 @@ func readCollectedRedBagDetails(fields map[string]any) (*collectedRedBagDetails,
 		{"prizeCount", fields["prizeCount"], &details.PrizeCount},
 	} {
 		if item.value != nil {
-			count, ok := collectedNonnegativeCount(item.value)
+			count, ok := readNonnegativeCount(item.value)
 			if !ok {
 				return nil, errors.New(item.name + " 必须是非负整数")
 			}
@@ -99,7 +99,7 @@ func readCollectedRedBagDetails(fields map[string]any) (*collectedRedBagDetails,
 		}
 	}
 	if value := redBagMetricValue(fields, "averageDiamond", "average"); value != nil {
-		average, ok := collectedNonnegativeNumber(value)
+		average, ok := readNonnegativeFloat(value)
 		if !ok {
 			return nil, errors.New("averageDiamond 必须是非负数")
 		}
@@ -139,7 +139,7 @@ func (criteria *collectedRedBagCriteria) readFilter(name string, value any) bool
 			criteria.subtypes = append(criteria.subtypes, subtype)
 		}
 	case "minPrizeCount", "maxPrizeCount", "minCopiesCount", "minAverageDiamond", "maxAverageDiamond":
-		number, ok := collectedNonnegativeNumber(value)
+		number, ok := readNonnegativeFloat(value)
 		if !ok {
 			return false
 		}
