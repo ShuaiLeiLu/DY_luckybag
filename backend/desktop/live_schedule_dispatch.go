@@ -12,7 +12,6 @@ import (
 
 type scheduledBrowserTask struct {
 	liveLotteryRunMember
-	TemplateID            int64    `json:"templateId"`
 	BatchID               int64    `json:"batchId"`
 	ProfileID             string   `json:"profileId"`
 	ExternalID            string   `json:"externalId,omitempty"`

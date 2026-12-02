@@ -12,10 +12,10 @@ import (
 )
 
 type liveLotteryPrize struct {
-	Kind     string
-	Name     string
-	Quantity int64
-	GiftUnit *int64
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
+	Quantity int64  `json:"quantity"`
+	GiftUnit *int64 `json:"-"`
 }
 
 func readLiveLotteryPrize(value any) (*liveLotteryPrize, bool) {

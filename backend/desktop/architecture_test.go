@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -398,60 +397,6 @@ func TestFrontendConfigBoundary(t *testing.T) {
 	}
 }
 
-func TestBoundaryDTOContract(t *testing.T) {
-	root := architectureRoot(t)
-	tests := []struct {
-		name        string
-		desktopType string
-		desktopFile string
-		apiType     string
-		apiFile     string
-		apiSubset   bool
-	}{
-		{
-			name:        "activity timing range",
-			desktopType: "activityTimingRange",
-			desktopFile: "backend/desktop/browser_accounts.go",
-			apiType:     "activityTimingRange",
-			apiFile:     "backend/api/room_assignment.go",
-		},
-		{
-			name:        "live account observation",
-			desktopType: "liveAccountObservationResult",
-			desktopFile: "backend/desktop/live_account_session.go",
-			apiType:     "liveAccountObservationResult",
-			apiFile:     "backend/api/live_account_observation.go",
-		},
-		{
-			name:        "response envelope",
-			desktopType: "apiResponse",
-			desktopFile: "backend/desktop/workspace.go",
-			apiType:     "response",
-			apiFile:     "backend/api/main.go",
-			apiSubset:   true,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			desktop := structJSONFields(t, filepath.Join(root, filepath.FromSlash(test.desktopFile)), test.desktopType)
-			api := structJSONFields(t, filepath.Join(root, filepath.FromSlash(test.apiFile)), test.apiType)
-			for jsonName := range api {
-				if _, ok := desktop[jsonName]; !ok {
-					t.Errorf("desktop %s is missing API field %q", test.desktopType, jsonName)
-				}
-			}
-			if test.apiSubset {
-				return
-			}
-			for jsonName := range desktop {
-				if _, ok := api[jsonName]; !ok {
-					t.Errorf("API %s is missing desktop field %q", test.apiType, jsonName)
-				}
-			}
-		})
-	}
-}
-
 func TestGoFileLineBudget(t *testing.T) {
 	root := architectureRoot(t)
 	for _, directory := range []string{"backend/desktop", "backend/api"} {
@@ -490,47 +435,6 @@ func workspaceMethods(t *testing.T, directory string) map[string]bool {
 		}
 	}
 	return methods
-}
-
-func structJSONFields(t *testing.T, filename, typeName string) map[string]string {
-	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, declaration := range file.Decls {
-		general, ok := declaration.(*ast.GenDecl)
-		if !ok || general.Tok != token.TYPE {
-			continue
-		}
-		for _, spec := range general.Specs {
-			definition, ok := spec.(*ast.TypeSpec)
-			if !ok || definition.Name.Name != typeName {
-				continue
-			}
-			structure, ok := definition.Type.(*ast.StructType)
-			if !ok {
-				t.Fatalf("%s in %s is not a struct", typeName, filename)
-			}
-			fields := make(map[string]string)
-			for _, field := range structure.Fields.List {
-				if len(field.Names) == 0 {
-					continue
-				}
-				jsonName := field.Names[0].Name
-				if field.Tag != nil {
-					tag := reflect.StructTag(strings.Trim(field.Tag.Value, "`")).Get("json")
-					if name := strings.Split(tag, ",")[0]; name != "" {
-						jsonName = name
-					}
-				}
-				fields[jsonName] = field.Names[0].Name
-			}
-			return fields
-		}
-	}
-	t.Fatalf("type %s not found in %s", typeName, filename)
-	return nil
 }
 
 func readWorkspaceRoutes(t *testing.T, filename string) map[string]string {

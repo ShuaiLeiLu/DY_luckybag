@@ -577,6 +577,18 @@ func (workspace *Workspace) CheckBrowserApiStatus(ctx context.Context, draft bit
 	return apiResponse{Code: 200, Data: data}
 }
 
+type syncBrowserCatalogWindow struct {
+	ExternalID string `json:"externalId"`
+	Seq        int    `json:"seq"`
+	Name       string `json:"name"`
+}
+
+type syncBrowserCatalogGroup struct {
+	ExternalID string                     `json:"externalId"`
+	Name       string                     `json:"name"`
+	Windows    []syncBrowserCatalogWindow `json:"windows"`
+}
+
 func (workspace *Workspace) SyncBrowserCatalog(ctx context.Context) apiResponse {
 	if !workspace.trustedCaller(ctx) {
 		return apiResponse{Code: 403, Message: "只允许从本地工作台同步浏览器窗口"}
@@ -608,31 +620,21 @@ func (workspace *Workspace) SyncBrowserCatalog(ctx context.Context) apiResponse 
 	if err != nil {
 		return apiResponse{Code: 502, Message: "获取比特浏览器分组列表失败：" + err.Error()}
 	}
-	type syncWindow struct {
-		ExternalID string `json:"externalId"`
-		Seq        int    `json:"seq"`
-		Name       string `json:"name"`
-	}
-	type syncGroup struct {
-		ExternalID string       `json:"externalId"`
-		Name       string       `json:"name"`
-		Windows    []syncWindow `json:"windows"`
-	}
-	groupsPayload := make([]syncGroup, 0, len(bitGroups))
+	groupsPayload := make([]syncBrowserCatalogGroup, 0, len(bitGroups))
 	for _, group := range bitGroups {
 		bitWindows, err := manager.listGroupWindows(ctx, group.ID)
 		if err != nil {
 			return apiResponse{Code: 502, Message: fmt.Sprintf("获取分组「%s」窗口列表失败：%v", group.GroupName, err)}
 		}
-		windows := make([]syncWindow, 0, len(bitWindows))
+		windows := make([]syncBrowserCatalogWindow, 0, len(bitWindows))
 		for _, win := range bitWindows {
-			windows = append(windows, syncWindow{
+			windows = append(windows, syncBrowserCatalogWindow{
 				ExternalID: win.ID,
 				Seq:        win.Seq,
 				Name:       win.Name,
 			})
 		}
-		groupsPayload = append(groupsPayload, syncGroup{
+		groupsPayload = append(groupsPayload, syncBrowserCatalogGroup{
 			ExternalID: group.ID,
 			Name:       group.GroupName,
 			Windows:    windows,

@@ -61,8 +61,8 @@ func (transport *scheduleEditTransport) RoundTrip(r *http.Request) (*http.Respon
 			active = transport.updated
 		}
 		tasks := []scheduledBrowserTask{
-			{liveLotteryRunMember: liveLotteryRunMember{ID: 1, WindowID: 1, ScheduleDeadline: &active}, TemplateID: 1, ProfileID: "00000000-0000-0000-0000-000000000001", Status: "joined"},
-			{liveLotteryRunMember: liveLotteryRunMember{ID: 2, WindowID: 2, ScheduleDeadline: &transport.initial}, TemplateID: 2, ProfileID: "00000000-0000-0000-0000-000000000002", Status: "joined"},
+			{liveLotteryRunMember: liveLotteryRunMember{ID: 1, WindowID: 1, TemplateID: 1, ScheduleDeadline: &active}, ProfileID: "00000000-0000-0000-0000-000000000001", Status: "joined"},
+			{liveLotteryRunMember: liveLotteryRunMember{ID: 2, WindowID: 2, TemplateID: 2, ScheduleDeadline: &transport.initial}, ProfileID: "00000000-0000-0000-0000-000000000002", Status: "joined"},
 		}
 		data, err := json.Marshal(tasks)
 		if err != nil {
