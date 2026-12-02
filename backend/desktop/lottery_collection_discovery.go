@@ -180,14 +180,10 @@ func collectionRoomsFromFeed(request playwright.Request) (collectionRoomIDs, boo
 	return reply.rooms()
 }
 
-func readCollectionFeed(request playwright.APIRequestContext, endpoint string) collectionRoomIDs {
-	body, err := readAccountInventoryResponse(request, endpoint, 2<<20)
-	if err != nil {
-		return collectionRoomIDs{rateLimited: errors.Is(err, errBrowserRequestRateLimited)}
-	}
+func decodeVerifiedCollectionFeed(body []byte) (collectionRoomIDs, int, bool) {
 	var reply collectionFeedResponse
 	if json.Unmarshal(body, &reply) != nil || reply.StatusCode == nil {
-		return collectionRoomIDs{}
+		return collectionRoomIDs{}, 0, false
 	}
 	rooms, _ := reply.rooms()
 	unverified := func(id string) bool {
@@ -196,6 +192,18 @@ func readCollectionFeed(request playwright.APIRequestContext, endpoint string) c
 	}
 	rooms.Lottery = slices.DeleteFunc(rooms.Lottery, unverified)
 	rooms.RedBag = slices.DeleteFunc(rooms.RedBag, unverified)
+	return rooms, len(reply.Data), true
+}
+
+func readCollectionFeed(request playwright.APIRequestContext, endpoint string) collectionRoomIDs {
+	body, err := readAccountInventoryResponse(request, endpoint, 2<<20)
+	if err != nil {
+		return collectionRoomIDs{rateLimited: errors.Is(err, errBrowserRequestRateLimited)}
+	}
+	rooms, _, ok := decodeVerifiedCollectionFeed(body)
+	if !ok {
+		return collectionRoomIDs{}
+	}
 	return rooms
 }
 

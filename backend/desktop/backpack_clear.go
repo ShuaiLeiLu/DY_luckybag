@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mxschmitt/playwright-go"
 )
+
+var backpackAnchorTitle = regexp.MustCompile(`^(.+?)(正在直播|的直播间|直播间| - 抖音|－抖音)`)
+var errBackpackWindowBusy = errors.New("account window has an active live task")
 
 type backpackClearGift struct {
 	Name          string  `json:"name"`

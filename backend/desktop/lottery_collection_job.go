@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/mxschmitt/playwright-go"
@@ -73,58 +72,30 @@ func (workspace *Workspace) StartLotteryCollection(ctx context.Context, cookies 
 }
 
 func (workspace *Workspace) startLotteryCollectionLocked(automatic bool, cookies []string) apiResponse {
-	return workspace.startLotteryCollectionInBrowserLocked(automatic, "", 0, cookies)
-}
-
-func (workspace *Workspace) StartWindowLotteryCollection(ctx context.Context, windowID int64) apiResponse {
-	directory, token, result := workspace.ownedBrowserDirectory(ctx, windowID)
-	if result.Code != http.StatusOK {
-		return result
-	}
-	workspace.mu.Lock()
-	defer workspace.mu.Unlock()
-	if workspace.token != token || ctx.Err() != nil {
-		return apiResponse{Code: 409, Message: "本地会话已变更，请重试。"}
-	}
-	return workspace.startLotteryCollectionInBrowserLocked(false, directory, windowID, nil)
-}
-
-func (workspace *Workspace) startLotteryCollectionInBrowserLocked(automatic bool, directory string, windowID int64, cookies []string) apiResponse {
 	if workspace.token == "" || workspace.userID <= 0 {
 		return apiResponse{Code: 401, Message: "请先登录本地工作台。"}
 	}
 	if job := workspace.collection; job != nil && (job.state.Status == "running" || job.state.Status == "stopping") {
-		if windowID != 0 && job.state.SourceWindowID != windowID {
-			return apiResponse{Code: 409, Message: "请先停止当前采集，再切换采集会话。"}
-		}
 		if automatic && job.state.Status == "stopping" {
 			job.restartForTasks = true
 		}
 		return collectionResponse(workspace.lotteryCollectionStateLocked())
 	}
 	cookies = normalizeCollectionCookies(cookies)
-	if len(cookies) != 0 && directory == "" {
+	if len(cookies) != 0 {
 		state := lotteryCollectionState{
 			Status: "running", Automatic: automatic, ThreadCount: workspace.collectionThreadCountLocked(),
-			AvailableCK: len(cookies), TotalCK: len(cookies), SourceWindowID: windowID,
+			AvailableCK: len(cookies), TotalCK: len(cookies),
 		}
 		return workspace.beginCollectionJobLocked(state, nil, func(ctx context.Context, job *lotteryCollectionJob, token string) {
 			workspace.runCookieLotteryCollection(ctx, job, token, cookies, nil)
 		})
 	}
-	if directory == "" {
-		state := lotteryCollectionState{
-			Status: "running", Automatic: automatic, ThreadCount: workspace.collectionThreadCountLocked(), SourceWindowID: windowID,
-		}
-		return workspace.beginCollectionJobLocked(state, nil, func(ctx context.Context, job *lotteryCollectionJob, token string) {
-			workspace.runRunningAccountLotteryCollection(ctx, job, token)
-		})
-	}
 	state := lotteryCollectionState{
-		Status: "running", Automatic: automatic, ThreadCount: workspace.collectionThreadCountLocked(), SourceWindowID: windowID,
+		Status: "running", Automatic: automatic, ThreadCount: workspace.collectionThreadCountLocked(),
 	}
 	return workspace.beginCollectionJobLocked(state, nil, func(ctx context.Context, job *lotteryCollectionJob, token string) {
-		workspace.runLotteryCollection(ctx, job, directory, token)
+		workspace.runRunningAccountLotteryCollection(ctx, job, token)
 	})
 }
 
@@ -351,39 +322,13 @@ func collectionResponse(state lotteryCollectionState) apiResponse {
 	return apiResponse{Code: 200, Data: data}
 }
 
-func (workspace *Workspace) runLotteryCollection(ctx context.Context, job *lotteryCollectionJob, directory, token string) {
-	defer job.cancel()
-	source := &collectionSource{}
-	check := workspace.browserSessionCheck(ctx, token)
-	err := workspace.browsers.openPage(directory, true, check, func(browser *managedBrowser, page playwright.Page) error {
-		source.listing = page
-		browser.collectionPage = page
-		return nil
-	})
-	closePages := sync.OnceFunc(func() {
-		if source.listing != nil && !source.listing.IsClosed() {
-			_ = source.listing.Close()
-		}
-	})
-	reconnected := make(chan struct{}, 1)
-	if err == nil {
-		session := observeLiveAccountSession(source.listing, reconnected, nil)
-		workspace.mu.Lock()
-		job.accountSession = session
-		workspace.mu.Unlock()
-	}
-	if err == nil {
-		err = workspace.scanLotterySources(ctx, token, []*collectionSource{source}, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, lotteries, redBags int) {
-			workspace.mu.Lock()
-			job.state.Checked += checked
-			job.state.LotteryLiveRoomCount += lotteries
-			job.state.RedBagLiveRoomCount += redBags
-			job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
-			workspace.mu.Unlock()
-		})
-	}
-	closePages()
-	workspace.finishLotteryCollection(ctx, job, token, err)
+func (workspace *Workspace) recordCollectionProgress(job *lotteryCollectionJob, checked, lotteries, redBags int) {
+	workspace.mu.Lock()
+	job.state.Checked += checked
+	job.state.LotteryLiveRoomCount += lotteries
+	job.state.RedBagLiveRoomCount += redBags
+	job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
+	workspace.mu.Unlock()
 }
 
 func (workspace *Workspace) finishLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string, err error) {

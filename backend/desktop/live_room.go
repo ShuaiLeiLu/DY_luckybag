@@ -92,31 +92,21 @@ func browserRoomURL(input string) (string, bool) {
 }
 
 func (workspace *Workspace) OpenAccountPage(ctx context.Context, windowID int64, input string) apiResponse {
-	directory, token, result := workspace.ownedBrowserDirectory(ctx, windowID)
-	if result.Code != 200 {
-		return result
-	}
-	destination, ok := browserRoomURL(input)
-	if !ok {
-		return apiResponse{Code: 400, Message: "页面地址需要以 http:// 或 https:// 开头"}
-	}
-	if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
-		_, err := workspace.ensureBitBrowserManager().openBrowser(ctx, bitID, destination)
-		return accountBrowserOpenResponse(err)
-	}
-	return accountBrowserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
-		return openAccountBrowserPage(page, destination)
-	}))
+	return workspace.openAccountURL(ctx, windowID, input, "页面地址需要以 http:// 或 https:// 开头")
 }
 
 func (workspace *Workspace) OpenAccountRoom(ctx context.Context, windowID int64, input string) apiResponse {
+	return workspace.openAccountURL(ctx, windowID, input, "直播间地址需要以 http:// 或 https:// 开头")
+}
+
+func (workspace *Workspace) openAccountURL(ctx context.Context, windowID int64, input, invalidMsg string) apiResponse {
 	directory, token, result := workspace.ownedBrowserDirectory(ctx, windowID)
 	if result.Code != 200 {
 		return result
 	}
 	destination, ok := browserRoomURL(input)
 	if !ok {
-		return apiResponse{Code: 400, Message: "直播间地址需要以 http:// 或 https:// 开头"}
+		return apiResponse{Code: 400, Message: invalidMsg}
 	}
 	if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
 		_, err := workspace.ensureBitBrowserManager().openBrowser(ctx, bitID, destination)

@@ -114,18 +114,10 @@ func readCollectionFeedHTTP(ctx context.Context, endpoint, cookieHeader string) 
 	if status != http.StatusOK {
 		return collectionRoomIDs{}, 0, status, nil
 	}
-	var reply collectionFeedResponse
-	if json.Unmarshal(body, &reply) != nil || reply.StatusCode == nil {
+	rooms, scanned, ok := decodeVerifiedCollectionFeed(body)
+	if !ok {
 		return collectionRoomIDs{}, 0, 0, errors.New("invalid feed JSON")
 	}
-	scanned := len(reply.Data)
-	rooms, _ := reply.rooms()
-	unverified := func(id string) bool {
-		_, ok := rooms.entries[id]
-		return !ok
-	}
-	rooms.Lottery = slices.DeleteFunc(rooms.Lottery, unverified)
-	rooms.RedBag = slices.DeleteFunc(rooms.RedBag, unverified)
 	return rooms, scanned, http.StatusOK, nil
 }
 
@@ -185,22 +177,7 @@ func readCollectionRoomDetailsHTTP(ctx context.Context, baseOrigin, cookieHeader
 		if len(reply.Data) == 0 || ctx.Err() != nil {
 			continue
 		}
-		switch detail.kind {
-		case collectLottery:
-			var lotteryReply struct {
-				Lottery json.RawMessage `json:"lottery_info"`
-			}
-			if json.Unmarshal(reply.Data, &lotteryReply) == nil {
-				if record := browserLotteryRecord(webRID, &entry, nil, decodeBrowserLottery(lotteryReply.Lottery)); record != nil {
-					activities.Lotteries = append(activities.Lotteries, *record)
-				}
-			}
-		case collectRedBag:
-			var rows []json.RawMessage
-			if json.Unmarshal(reply.Data, &rows) == nil {
-				activities.RedBags = collectBrowserRedBagRows(rows, webRID, entry.RoomID, time.Now().Unix()+60, entry.viewerCount(nil))
-			}
-		}
+		decodeCollectionDetailActivities(detail.kind, webRID, entry, reply.Data, &activities)
 	}
 	return activities, 0
 }
@@ -240,16 +217,8 @@ func (workspace *Workspace) scanHTTPCollectionLoop(ctx context.Context, job *lot
 		threads = defaultCollectionThreads
 	}
 
-	var progressMu sync.Mutex
 	report := func(checked, lotteries, redBags int) {
-		progressMu.Lock()
-		defer progressMu.Unlock()
-		workspace.mu.Lock()
-		job.state.Checked += checked
-		job.state.LotteryLiveRoomCount += lotteries
-		job.state.RedBagLiveRoomCount += redBags
-		job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
-		workspace.mu.Unlock()
+		workspace.recordCollectionProgress(job, checked, lotteries, redBags)
 	}
 
 	upload := &collectionUploadQueue{ready: make(chan struct{}, 1)}

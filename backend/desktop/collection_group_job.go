@@ -90,12 +90,12 @@ func (workspace *Workspace) StartLiveTasksUsingGroupCollection(ctx context.Conte
 	case "lottery":
 		start = func() apiResponse {
 			if len(accounts) == 1 {
-				return workspace.StartLiveLotteryTask(ctx, accounts[0].WindowID, accounts[0].TemplateID)
+				return workspace.startLiveLotteryTask(ctx, accounts[0].WindowID, accounts[0].TemplateID)
 			}
-			return workspace.StartLiveLotteryBatch(ctx, windowIDs, accounts[0].TemplateID)
+			return workspace.startLiveLotteryBatch(ctx, windowIDs, accounts[0].TemplateID)
 		}
 	case "redBag":
-		start = func() apiResponse { return workspace.StartLiveRedBagTask(ctx, windowIDs, accounts[0].TemplateID) }
+		start = func() apiResponse { return workspace.startLiveRedBagTask(ctx, windowIDs, accounts[0].TemplateID) }
 	case "bound":
 		start = func() apiResponse { return workspace.StartBoundLiveTasks(ctx, accounts) }
 	default:
@@ -289,12 +289,7 @@ func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *
 	}
 	if err == nil {
 		err = workspace.scanLotterySources(ctx, token, sources, int(math.Ceil(job.state.ThreadCount)), closePages, reconnected, func(checked, lotteries, redBags int) {
-			workspace.mu.Lock()
-			job.state.Checked += checked
-			job.state.LotteryLiveRoomCount += lotteries
-			job.state.RedBagLiveRoomCount += redBags
-			job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
-			workspace.mu.Unlock()
+			workspace.recordCollectionProgress(job, checked, lotteries, redBags)
 		})
 	}
 	closePages()

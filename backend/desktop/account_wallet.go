@@ -284,10 +284,6 @@ func backpackNumber(raw json.RawMessage) float64 {
 	return 0
 }
 
-func (workspace *Workspace) ReadAccountWallet(ctx context.Context, windowID int64) apiResponse {
-	return workspace.readAccountInventory(ctx, windowID, false)
-}
-
 func (workspace *Workspace) ReadAccountBackpack(ctx context.Context, windowID int64) apiResponse {
 	return workspace.readAccountInventory(ctx, windowID, true)
 }

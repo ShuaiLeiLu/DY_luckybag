@@ -256,24 +256,28 @@ func readCollectionRoomDetails(ctx context.Context, request playwright.APIReques
 		if len(data) == 0 || ctx.Err() != nil {
 			continue
 		}
-		switch detail.kind {
-		case collectLottery:
-			var reply struct {
-				Lottery json.RawMessage `json:"lottery_info"`
-			}
-			if json.Unmarshal(data, &reply) == nil {
-				if record := browserLotteryRecord(webRID, &entry, nil, decodeBrowserLottery(reply.Lottery)); record != nil {
-					activities.Lotteries = append(activities.Lotteries, *record)
-				}
-			}
-		case collectRedBag:
-			var rows []json.RawMessage
-			if json.Unmarshal(data, &rows) == nil {
-				activities.RedBags = collectBrowserRedBagRows(rows, webRID, entry.RoomID, time.Now().Unix()+60, entry.viewerCount(nil))
-			}
-		}
+		decodeCollectionDetailActivities(detail.kind, webRID, entry, data, &activities)
 	}
 	return activities, rejected, 0
+}
+
+func decodeCollectionDetailActivities(kind collectionKinds, webRID string, entry browserRoomEntry, data json.RawMessage, activities *browserActivities) {
+	switch kind {
+	case collectLottery:
+		var reply struct {
+			Lottery json.RawMessage `json:"lottery_info"`
+		}
+		if json.Unmarshal(data, &reply) == nil {
+			if record := browserLotteryRecord(webRID, &entry, nil, decodeBrowserLottery(reply.Lottery)); record != nil {
+				activities.Lotteries = append(activities.Lotteries, *record)
+			}
+		}
+	case collectRedBag:
+		var rows []json.RawMessage
+		if json.Unmarshal(data, &rows) == nil {
+			activities.RedBags = collectBrowserRedBagRows(rows, webRID, entry.RoomID, time.Now().Unix()+60, entry.viewerCount(nil))
+		}
+	}
 }
 
 func readCollectionDetail(request playwright.APIRequestContext, endpoint string) (json.RawMessage, int) {

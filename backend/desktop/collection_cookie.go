@@ -99,10 +99,6 @@ func newCollectionBrowserContext(browser playwright.Browser) (playwright.Browser
 	})
 }
 
-func (workspace *Workspace) openCookieCollectionSources(ctx context.Context, headers []string) ([]*collectionSource, func(), error) {
-	return openCookieCollectionSourcesWithBrowser(ctx, headers, workspace.browsers.launchCollectionBrowser)
-}
-
 func openCookieCollectionSourcesWithBrowser(ctx context.Context, headers []string, launch func() (playwright.Browser, error)) ([]*collectionSource, func(), error) {
 	headers = normalizeCollectionCookies(headers)
 	if len(headers) == 0 {
@@ -369,12 +365,7 @@ func (workspace *Workspace) runRunningAccountLotteryCollection(ctx context.Conte
 		workspace.mu.Unlock()
 		err = workspace.scanLotterySources(ctx, token, sources, int(math.Ceil(job.state.ThreadCount)), cleanup, reconnected,
 			func(checked, lotteries, redBags int) {
-				workspace.mu.Lock()
-				job.state.Checked += checked
-				job.state.LotteryLiveRoomCount += lotteries
-				job.state.RedBagLiveRoomCount += redBags
-				job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
-				workspace.mu.Unlock()
+				workspace.recordCollectionProgress(job, checked, lotteries, redBags)
 			})
 	}
 	if cleanup != nil {

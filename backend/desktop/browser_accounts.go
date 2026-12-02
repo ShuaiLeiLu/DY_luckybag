@@ -105,20 +105,6 @@ func (workspace *Workspace) OpenAccountBrowser(ctx context.Context, windowID int
 	}))
 }
 
-func (workspace *Workspace) CloseAccountBrowser(ctx context.Context, windowID int64) apiResponse {
-	directory, token, result := workspace.ownedBrowserDirectory(ctx, windowID)
-	if result.Code != 200 {
-		return result
-	}
-	if err := workspace.browsers.close(directory, workspace.browserSessionCheck(ctx, token)); err != nil {
-		if errors.Is(err, errBrowserSessionChanged) {
-			return browserOpenResponse(err)
-		}
-		return apiResponse{Code: 500, Message: "无法确认账号浏览器窗口已关闭"}
-	}
-	return apiResponse{Code: 200}
-}
-
 func (workspace *Workspace) AssignAccountRoom(ctx context.Context, windowID, templateID int64) apiResponse {
 	return workspace.AssignNextAccountRoom(ctx, windowID, templateID, nil)
 }
