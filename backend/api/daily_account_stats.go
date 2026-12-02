@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 )
 
 type dailyOverview struct {
@@ -56,9 +53,15 @@ func readHistoryPageSize(query map[string]any) (int64, error) {
 	return size, nil
 }
 
+const numericTextPattern = `^[0-9]+(\.[0-9]+)?$`
+
+func dailyNumericObserved(field string) string {
+	return "legacy_details->>'" + field + "' ~ '" + numericTextPattern + "'"
+}
+
 func dailyNumericExpr(field string) string {
 	val := "legacy_details->>'" + field + "'"
-	return "coalesce(case when " + val + " ~ '^[0-9]+(\\.[0-9]+)?$' then (" + val + ")::numeric end,0)"
+	return "coalesce(case when " + dailyNumericObserved(field) + " then (" + val + ")::numeric end,0)"
 }
 
 func dailyOrderClause(query map[string]any, accountGranularity bool) string {
@@ -84,12 +87,11 @@ func dailyOrderClause(query map[string]any, accountGranularity bool) string {
 func queryDailyOverviewAndRows(
 	ctx context.Context,
 	db historyQuerier,
-	userID int64,
 	filter string,
 	arguments []any,
 	query map[string]any,
 	page, pageSize int64,
-) (*dailyOverview, []historyRecord, int64, int64, error) {
+) (*dailyOverview, []historyMetric, []historyRecord, int64, int64, error) {
 	granularity, _ := query["granularity"].(string)
 	byAccount := strings.TrimSpace(granularity) == "account"
 	baseCTE := `with window_meta as (
@@ -125,6 +127,13 @@ func queryDailyOverviewAndRows(
 	var overview dailyOverview
 	var rawQuantity int64
 	var rawCount int64
+	statistics, metricDest := newDailyStatisticsScan()
+	scanDest := append([]any{
+		&rawCount, &rawQuantity,
+		&overview.AccountCount, &overview.WalletDiamonds,
+		&overview.LotteryParticipations, &overview.LotteryWins, &overview.LotteryEarned, &overview.LotterySpent,
+		&overview.RedpacketParticipations, &overview.RedpacketWins, &overview.RedpacketEarned, &overview.RedpacketSpent,
+	}, metricDest...)
 	err := db.QueryRow(ctx, baseCTE+`, distinct_wallets as (
 		select distinct on (account_key) account_key, wallet_diamonds from enriched order by account_key, occurred_at desc, id desc
 	)
@@ -134,15 +143,11 @@ func queryDailyOverviewAndRows(
 		coalesce(sum(lottery_joins),0)::bigint, coalesce(sum(lottery_wins),0)::bigint,
 		coalesce(trim_scale(sum(lottery_earned))::text,'0'), coalesce(trim_scale(sum(lottery_spent))::text,'0'),
 		coalesce(sum(red_joins),0)::bigint, coalesce(sum(red_wins),0)::bigint,
-		coalesce(trim_scale(sum(red_earned))::text,'0'), coalesce(trim_scale(sum(red_spent))::text,'0')
-	from enriched`, arguments...).Scan(
-		&rawCount, &rawQuantity,
-		&overview.AccountCount, &overview.WalletDiamonds,
-		&overview.LotteryParticipations, &overview.LotteryWins, &overview.LotteryEarned, &overview.LotterySpent,
-		&overview.RedpacketParticipations, &overview.RedpacketWins, &overview.RedpacketEarned, &overview.RedpacketSpent,
-	)
+		coalesce(trim_scale(sum(red_earned))::text,'0'), coalesce(trim_scale(sum(red_spent))::text,'0'),
+		`+strings.Join(dailyStatisticsSelectExprs(), ",")+`
+	from enriched`, arguments...).Scan(scanDest...)
 	if err != nil {
-		return nil, nil, 0, 0, err
+		return nil, nil, nil, 0, 0, err
 	}
 
 	total := rawCount
@@ -150,7 +155,7 @@ func queryDailyOverviewAndRows(
 		total = overview.AccountCount
 	}
 	if total == 0 {
-		return &overview, []historyRecord{}, 0, 0, nil
+		return &overview, nil, []historyRecord{}, 0, 0, nil
 	}
 
 	order := dailyOrderClause(query, byAccount)
@@ -194,22 +199,21 @@ func queryDailyOverviewAndRows(
 
 	rows, err := db.Query(ctx, sqlText, append(arguments, pageSize, (page-1)*pageSize)...)
 	if err != nil {
-		return nil, nil, 0, 0, err
+		return nil, nil, nil, 0, 0, err
 	}
 	defer rows.Close()
 	records := make([]historyRecord, 0, pageSize)
 	for rows.Next() {
 		var record historyRecord
 		if err := rows.Scan(&record.Kind, &record.OccurredAt, &record.Group, &record.Item, &record.Quantity, &record.LegacyDetails); err != nil {
-			return nil, nil, 0, 0, err
+			return nil, nil, nil, 0, 0, err
 		}
 		records = append(records, record)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, 0, 0, err
+		return nil, nil, nil, 0, 0, err
 	}
-	_ = userID
-	return &overview, records, total, rawQuantity, nil
+	return &overview, statistics, records, total, rawQuantity, nil
 }
 
 func (s *server) queryWinningOverview(ctx context.Context, filter string, arguments []any) (*winningOverview, error) {
@@ -219,8 +223,7 @@ func (s *server) queryWinningOverview(ctx context.Context, filter string, argume
 			legacy_details->>'prize_kind' as prize_kind,
 			legacy_details->>'prize_name' as prize_name,
 			quantity,
-			case when legacy_details->>'gift_unit_diamond' ~ '^[0-9]+(\\.[0-9]+)?$'
-				then (legacy_details->>'gift_unit_diamond')::numeric else 0 end as unit_diamond
+			`+dailyNumericExpr("gift_unit_diamond")+` as unit_diamond
 		`+filter+`
 	)
 	select coalesce(trim_scale(sum(
@@ -235,19 +238,4 @@ func (s *server) queryWinningOverview(ctx context.Context, filter string, argume
 		&overview.TotalDiamonds, &overview.LotteryCount, &overview.RedBagCount, &overview.PhysicalCount,
 	)
 	return &overview, err
-}
-
-func enrichHistoryWindowMeta(ctx context.Context, db pgx.Tx, userID int64, records []historyRecord) {
-	_ = ctx
-	_ = db
-	_ = userID
-	for i := range records {
-		if len(records[i].LegacyDetails) == 0 {
-			continue
-		}
-		var details map[string]any
-		if json.Unmarshal(records[i].LegacyDetails, &details) == nil && details != nil {
-			records[i].LegacyDetails, _ = json.Marshal(details)
-		}
-	}
 }

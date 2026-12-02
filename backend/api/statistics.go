@@ -58,20 +58,33 @@ type dailyQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func queryDailyStatistics(ctx context.Context, query dailyQuerier, filter string, arguments []any) ([]historyMetric, error) {
+func dailyStatisticsSelectExprs() []string {
 	expressions := make([]string, 0, 2*len(dailyFields))
 	for _, field := range dailyFields {
-		value := "legacy_details ->> '" + field + "'"
-		observed := value + " ~ '^[0-9]{1,19}$'"
-		expressions = append(expressions, "coalesce(sum(case when "+observed+" then ("+value+")::numeric end)::text,'0')", "count(*) filter (where "+observed+")")
+		value := "legacy_details->>'" + field + "'"
+		observed := dailyNumericObserved(field)
+		expressions = append(
+			expressions,
+			"coalesce(trim_scale(sum(case when "+observed+" then ("+value+")::numeric end))::text,'0')",
+			"count(*) filter (where "+observed+")",
+		)
 	}
+	return expressions
+}
+
+func newDailyStatisticsScan() ([]historyMetric, []any) {
 	statistics := make([]historyMetric, len(dailyFields))
 	destinations := make([]any, 0, 2*len(dailyFields))
 	for index, field := range dailyFields {
 		statistics[index].Field = field
 		destinations = append(destinations, &statistics[index].Total, &statistics[index].Count)
 	}
-	err := query.QueryRow(ctx, "select "+strings.Join(expressions, ",")+" "+filter, arguments...).Scan(destinations...)
+	return statistics, destinations
+}
+
+func queryDailyStatistics(ctx context.Context, query dailyQuerier, filter string, arguments []any) ([]historyMetric, error) {
+	statistics, destinations := newDailyStatisticsScan()
+	err := query.QueryRow(ctx, "select "+strings.Join(dailyStatisticsSelectExprs(), ",")+" "+filter, arguments...).Scan(destinations...)
 	return statistics, err
 }
 

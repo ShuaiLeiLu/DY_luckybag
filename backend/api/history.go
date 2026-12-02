@@ -203,18 +203,10 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 			return
 		}
 		defer tx.Rollback(ctx)
-		overview, records, total, quantity, err := queryDailyOverviewAndRows(ctx, tx, userID, filter, arguments, query, page, pageSize)
+		overview, statistics, records, total, quantity, err := queryDailyOverviewAndRows(ctx, tx, filter, arguments, query, page, pageSize)
 		if err != nil {
 			serverError(w, err)
 			return
-		}
-		var statistics []historyMetric
-		if quantity >= 0 && (total > 0) {
-			statistics, err = queryDailyStatistics(ctx, tx, filter, arguments)
-			if err != nil {
-				serverError(w, err)
-				return
-			}
 		}
 		write(w, response{Code: 200, Data: map[string]any{
 			"records": records, "total": total, "quantity": quantity, "page": page, "pageSize": pageSize,
