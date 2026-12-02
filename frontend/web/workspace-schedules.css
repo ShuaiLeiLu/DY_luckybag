@@ -11,12 +11,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  height: 36px;
+  flex: 0 0 36px;
+  padding: 0 8px 0 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
 }
 .scheduled-tasks__title-label { font-size: 12px; font-weight: 700; }
 .schedule-filter {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
+  gap: 2px;
+  padding: 2px;
+  background: var(--fill-2);
+  border-radius: 8px;
 }
 .scheduled-tasks__list {
   flex: 1;

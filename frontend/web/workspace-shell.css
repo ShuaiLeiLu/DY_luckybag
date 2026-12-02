@@ -5,8 +5,8 @@
   z-index: 200;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #092b56 0%, #0d3d78 100%);
-  color: #fff;
+  background: linear-gradient(135deg, var(--splash-start) 0%, var(--splash-end) 100%);
+  color: var(--on-accent);
   transition: opacity .18s ease;
 }
 .loading-page.is-leaving { opacity: 0; pointer-events: none; }
@@ -198,7 +198,7 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-pop);
 }
-.browser-runtime-dialog::backdrop { background: #09121da8; }
+.browser-runtime-dialog::backdrop { background: var(--scrim); }
 #browser-runtime-status { white-space: nowrap; }
 .browser-cookie-toolbar {
   display: flex;
@@ -266,9 +266,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex: 0 0 28px;
   gap: 12px;
   padding: 0 12px;
   height: 28px;
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
   font-size: 12px;
 }
 .statusbar-meta { display: flex; align-items: center; gap: 12px; }
@@ -281,7 +285,20 @@
   background: transparent;
   box-shadow: none;
 }
-.account-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.account-summary {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
 .account-summary__user { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--text-2); }
 
 .summary-overview {
@@ -301,7 +318,7 @@
 }
 .kpi-card span { font-size: 11px; color: var(--text-3); }
 .kpi-card strong { font-size: 15px; color: var(--text); }
-.net-nonloss { color: #0d7038 !important; }
+.net-nonloss { color: var(--success) !important; }
 .net-loss { color: var(--danger) !important; }
 .ag-table th.is-sortable { cursor: pointer; user-select: none; }
 .group-empty { padding: 18px 8px; text-align: center; color: var(--text-3); font-size: 12px; }

@@ -322,14 +322,24 @@ func TestFrontendDOMContract(t *testing.T) {
 func TestFrontendFileBudget(t *testing.T) {
 	root := architectureRoot(t)
 	limits := map[string]int{
-		"frontend/web/workspace.js":                 2200,
-		"frontend/web/workspace.css":                2450,
-		"frontend/web/workspace-reports.js":         560,
-		"frontend/web/workspace-schedules.js":       380,
-		"frontend/web/workspace-settings.js":        440,
-		"frontend/web/workspace-collection.js":      220,
-		"frontend/web/workspace-template-config.js": 260,
-		"frontend/web/workspace-tokens.css":         100,
+		"frontend/web/workspace.js":                     2050,
+		"frontend/web/workspace.css":                    1600,
+		"frontend/web/workspace-backpack.js":            700,
+		"frontend/web/workspace-reports.js":             440,
+		"frontend/web/workspace-settings.js":            400,
+		"frontend/web/workspace-ck.js":                  380,
+		"frontend/web/workspace-schedules.js":           380,
+		"frontend/web/workspace-account-workspace.js":   340,
+		"frontend/web/workspace-shell.css":              360,
+		"frontend/web/workspace-template-config.js":     260,
+		"frontend/web/workspace-backpack.css":           240,
+		"frontend/web/workspace-window-arrangement.js":  200,
+		"frontend/web/workspace-collection.js":          160,
+		"frontend/web/workspace-schedules.css":          160,
+		"frontend/web/workspace-tokens.css":             100,
+		"frontend/web/workspace-template-fields.js":     100,
+		"frontend/web/workspace-window-arrangement.css": 80,
+		"frontend/web/workspace-account-workspace.css":  60,
 	}
 	for name := range limits {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); err != nil {
@@ -362,28 +372,52 @@ func TestFrontendStyleOrder(t *testing.T) {
 	root := architectureRoot(t)
 	source := readFile(t, filepath.Join(root, "frontend", "web", "index.html"))
 	matches := regexp.MustCompile(`<link[^>]+href="\./([^"]+\.css)"`).FindAllStringSubmatch(source, -1)
-	order := make(map[string]int)
-	for index, match := range matches {
-		order[match[1]] = index
+	wantOrder := []string{
+		"workspace-tokens.css",
+		"workspace.css",
+		"workspace-shell.css",
+		"workspace-account-workspace.css",
+		"workspace-backpack.css",
+		"workspace-window-arrangement.css",
+		"workspace-schedules.css",
 	}
-	tokens, ok := order["workspace-tokens.css"]
-	if !ok {
-		t.Fatal("index.html does not load workspace-tokens.css")
+	gotOrder := make([]string, 0, len(matches))
+	loaded := make(map[string]bool, len(matches))
+	for _, match := range matches {
+		gotOrder = append(gotOrder, match[1])
+		loaded[match[1]] = true
 	}
-	workspace, ok := order["workspace.css"]
-	if !ok {
-		t.Fatal("index.html does not load workspace.css")
+	if len(gotOrder) != len(wantOrder) {
+		t.Fatalf("index.html stylesheet count = %d (%v), want %d (%v)", len(gotOrder), gotOrder, len(wantOrder), wantOrder)
 	}
-	if tokens >= workspace {
-		t.Error("workspace-tokens.css must load before workspace.css")
+	for i, want := range wantOrder {
+		if gotOrder[i] != want {
+			t.Errorf("index.html stylesheet[%d] = %q, want %q", i, gotOrder[i], want)
+		}
 	}
-	workspaceSource := readFile(t, filepath.Join(root, "frontend", "web", "workspace.css"))
-	if regexp.MustCompile(`(?m)^:root\s*\{`).MatchString(workspaceSource) {
-		t.Error("design tokens must stay in workspace-tokens.css")
+	rootRule := regexp.MustCompile(`(?m)^:root\s*\{`)
+	hexColor := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b`)
+	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.css") {
+		base := filepath.Base(filename)
+		if !loaded[base] {
+			t.Errorf("frontend stylesheet %s is not loaded by index.html", base)
+		}
+		if base == "workspace-tokens.css" {
+			continue
+		}
+		css := readFile(t, filename)
+		if rootRule.MatchString(css) {
+			t.Errorf("%s defines :root; design tokens must stay in workspace-tokens.css", base)
+		}
+		if found := hexColor.FindString(css); found != "" {
+			t.Errorf("%s contains raw hex color %q; define a semantic token in workspace-tokens.css", base, found)
+		}
 	}
 	tokenSource := readFile(t, filepath.Join(root, "frontend", "web", "workspace-tokens.css"))
-	if !strings.Contains(tokenSource, "--accent:") {
-		t.Error("workspace-tokens.css is missing the accent token")
+	for _, required := range []string{"--accent:", "--on-accent:", "--surface:", "--scrim:"} {
+		if !strings.Contains(tokenSource, required) {
+			t.Errorf("workspace-tokens.css is missing required token %s", required)
+		}
 	}
 }
 
