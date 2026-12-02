@@ -40,7 +40,15 @@ check_https() {
     --connect-to "$API_HOST:443:127.0.0.1:443" "https://$API_HOST/health"
 }
 
-compose pull
+pulled=false
+for delay in 0 5 15; do
+  sleep "$delay"
+  if compose pull --policy missing --quiet; then
+    pulled=true
+    break
+  fi
+done
+[[ "$pulled" == true ]]
 if ! compose up -d --no-build --pull never --wait --wait-timeout 120 || ! check_https; then
   if [[ -n $previous_digest && $previous_digest != "$digest" ]]; then
     echo 'Deployment failed. Restoring the previous API image.' >&2
