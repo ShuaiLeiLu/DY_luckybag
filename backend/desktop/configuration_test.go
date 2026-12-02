@@ -11,7 +11,7 @@ import (
 func TestServiceConfigurationContract(t *testing.T) {
 	root := architectureRoot(t)
 	compose := readFile(t, filepath.Join(root, "docker-compose.yml"))
-	desktop := readFile(t, filepath.Join(root, "backend", "desktop", "workspace.go"))
+	desktop := readFile(t, filepath.Join(root, "backend", "desktop", "api_origin_local.go"))
 	apiMain := readFile(t, filepath.Join(root, "backend", "api", "main.go"))
 	apiDockerfile := readFile(t, filepath.Join(root, "backend", "api", "Dockerfile"))
 	localBuild := readFile(t, filepath.Join(root, "scripts", "build-local-api.ps1"))
@@ -23,7 +23,7 @@ func TestServiceConfigurationContract(t *testing.T) {
 	composePassword := matchOne(t, compose, `(?m)^\s*POSTGRES_PASSWORD:\s*(\S+)\s*$`, "compose POSTGRES_PASSWORD")
 	composeDatabase := matchOne(t, compose, `(?m)^\s*POSTGRES_DB:\s*(\S+)\s*$`, "compose POSTGRES_DB")
 
-	desktopPort := matchOne(t, desktop, `(?m)^var apiOrigin = "http://127\.0\.0\.1:(\d+)"\s*$`, "desktop apiOrigin")
+	desktopPort := matchOne(t, desktop, `(?m)^const apiOrigin = "http://127\.0\.0\.1:(\d+)"\s*$`, "desktop local apiOrigin")
 	apiPort := matchOne(t, apiMain, `getenv\("PORT",\s*"(\d+)"\)`, "API default PORT")
 	apiDSN := matchOne(t, apiMain, `getenv\("DATABASE_URL",\s*"([^"]+)"\)`, "API default DATABASE_URL")
 	dockerfilePort := matchOne(t, apiDockerfile, `(?m)^EXPOSE\s+(\d+)\s*$`, "API Dockerfile EXPOSE")

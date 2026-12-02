@@ -44,6 +44,9 @@ func desktopProfileID() string {
 }
 
 func main() {
+	if apiOrigin == "" {
+		log.Fatal("the production API origin must be set at build time")
+	}
 	assets, err := fs.Sub(frontend.Assets, "web")
 	if err != nil {
 		log.Fatal(err)

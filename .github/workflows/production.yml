@@ -85,12 +85,14 @@ jobs:
           if ($origin.IsLoopback -or !$origin.Host.Contains('.')) {
             throw 'PRODUCTION_API_ORIGIN must point to the production API.'
           }
+          $env:GOFLAGS = '-tags=zhisuan_production'
           $env:MYGO_LDFLAGS = "-X main.apiOrigin=$env:PRODUCTION_API_ORIGIN"
           go tool mygo build -platform windows/amd64 -skip-installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = Resolve-Path 'build/windows-amd64/ZhisuanLocal.exe'
-          if (![Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe.Path)).Contains($env:PRODUCTION_API_ORIGIN)) {
-            throw 'The desktop executable does not contain the production origin.'
+          $binary = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe.Path))
+          if (!$binary.Contains($env:PRODUCTION_API_ORIGIN) -or $binary.Contains('http://127.0.0.1:8788')) {
+            throw 'The desktop executable must contain only the production API origin.'
           }
       - name: Package the Windows client and Playwright runtime
         shell: pwsh

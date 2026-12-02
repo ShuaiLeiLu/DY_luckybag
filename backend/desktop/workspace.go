@@ -14,9 +14,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// GitHub Actions supplies the production origin through the linker.
-var apiOrigin = "http://127.0.0.1:8788"
-
 type apiResponse struct {
 	Code      int             `json:"code"`
 	Message   string          `json:"message,omitempty"`
