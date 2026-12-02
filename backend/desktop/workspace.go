@@ -116,27 +116,18 @@ func (workspace *Workspace) Request(ctx context.Context, action string, payload 
 	if !ok || !workspace.trustedCaller(ctx) {
 		return apiResponse{Code: 403, Message: "不支持的本地请求"}
 	}
-	method := http.MethodPost
-	var body io.Reader
-	var data []byte
-	if action == "health" {
-		method = http.MethodGet
-	} else {
-		var err error
-		data, err = json.Marshal(payload)
-		if err != nil || len(data) > 1<<20 {
-			return apiResponse{Code: 400, Message: "请求数据无效或超过 1 MiB"}
-		}
-		body = bytes.NewReader(data)
+	data, err := json.Marshal(payload)
+	if err != nil || len(data) > 1<<20 {
+		return apiResponse{Code: 400, Message: "请求数据无效或超过 1 MiB"}
 	}
-	if action == "logout" || action == "unbindDevice" || action == "changePassword" {
+	if action == "unbindDevice" || action == "changePassword" {
 		workspace.mu.Lock()
 		workspace.clearLiveScheduleDispatchLocked()
 		job, token := workspace.clearLiveLotteryLocked(), workspace.token
 		workspace.mu.Unlock()
 		workspace.stopDetachedLiveLottery(ctx, token, job)
 	}
-	reply := workspace.request(ctx, method, route, "application/json", body, 5*time.Second)
+	reply := workspace.request(ctx, http.MethodPost, route, "application/json", bytes.NewReader(data), 5*time.Second)
 	if action == "login" {
 		if reply.Code == 200 {
 			workspace.request(ctx, http.MethodPost, workspaceRoutes["getDiagnostics"], "application/json", bytes.NewReader([]byte("{}")), 2*time.Second)
@@ -211,10 +202,7 @@ func (workspace *Workspace) requestWithToken(ctx context.Context, method, route,
 		if json.Unmarshal(result.Data, &login) != nil || len(login.Session) != 43 || login.UserName == "" || login.UserID <= 0 {
 			return apiResponse{Code: 502, Message: "本地服务返回了无效会话"}
 		}
-		workspace.clearLotteryCollectionLocked()
-		workspace.clearLiveScheduleDispatchLocked()
-		workspace.clearLiveLotteryLocked()
-		workspace.browsers.setWindowArrangement(windowArrangement{}, true)
+		workspace.resetSessionRuntimeLocked(false)
 		workspace.token = login.Session
 		workspace.userID = login.UserID
 		var concurrency float64
@@ -222,24 +210,29 @@ func (workspace *Workspace) requestWithToken(ctx context.Context, method, route,
 		workspace.taskConcurrency = normalizeTaskConcurrency(concurrency)
 		result.Data, _ = json.Marshal(map[string]any{"userName": login.UserName, "expireTime": login.ExpireTime})
 	} else if (route == "/api/user/logout" && result.Code == 200) || (route == "/api/user/unbindDevice" && result.Code == 200) || (route == "/api/user/changePassword" && result.Code == 200) || (route != "/api/user/login" && result.Code == 401) {
-		workspace.clearLotteryCollectionLocked()
-		workspace.clearLiveScheduleDispatchLocked()
-		workspace.clearLiveLotteryLocked()
-		workspace.browsers.setWindowArrangement(windowArrangement{}, true)
-		workspace.token = ""
-		workspace.userID = 0
-		workspace.taskConcurrency = 0
+		workspace.resetSessionRuntimeLocked(true)
 	} else if result.Code == 200 && (route == workspaceRoutes["getDiagnostics"] || route == workspaceRoutes["saveDiagnostics"]) {
 		workspace.browsers.setWindowArrangement(readWindowArrangement(result.Data), false)
 	}
 	return result
 }
 
-func (workspace *Workspace) close(ctx context.Context) {
-	workspace.mu.Lock()
+func (workspace *Workspace) resetSessionRuntimeLocked(clearAuth bool) []*workspaceLiveLottery {
 	workspace.clearLotteryCollectionLocked()
 	workspace.clearLiveScheduleDispatchLocked()
-	job, token := workspace.clearLiveLotteryLocked(), workspace.token
+	jobs := workspace.clearLiveLotteryLocked()
+	workspace.browsers.setWindowArrangement(windowArrangement{}, true)
+	if clearAuth {
+		workspace.token = ""
+		workspace.userID = 0
+		workspace.taskConcurrency = 0
+	}
+	return jobs
+}
+
+func (workspace *Workspace) close(ctx context.Context) {
+	workspace.mu.Lock()
+	job, token := workspace.resetSessionRuntimeLocked(false), workspace.token
 	workspace.mu.Unlock()
 	workspace.stopDetachedLiveLottery(ctx, token, job)
 	workspace.browsers.stop()

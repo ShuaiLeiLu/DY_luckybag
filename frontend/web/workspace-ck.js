@@ -195,7 +195,7 @@
         if (Array.isArray(synced?.groups)) groups = synced.groups;
       } catch { /* fall back to local catalog */ }
       if (!groups) {
-        groups = unwrap(await window.mygo.call('Workspace.Request', 'listBrowserGroups', {}));
+        groups = await invoke('listBrowserGroups');
       }
       const previous = new Set([...select.selectedOptions].map(opt => opt.value));
       select.replaceChildren(...groups.map(group => {

@@ -232,7 +232,11 @@ function unwrap(result) {
   if (result.code === 401 && authenticated) {
     showAuth('会话已过期，请重新登录。', true);
   }
-  if (result.code !== 200) throw new Error(result.message || '本地服务请求失败。');
+  if (result.code !== 200) {
+    const error = new Error(result.message || '本地服务请求失败。');
+    error.code = result.code;
+    throw error;
+  }
   return result.data;
 }
 
@@ -1389,9 +1393,9 @@ async function stopLiveTaskSelection(checked) {
   const batchId = liveLotteryTask?.batchId;
   await run(get('stop-selected-live-lottery'), null, async () => {
     if (batchId) {
-      await stopLiveTask('StopSelectedLiveLotteryTasks', batchId, members.map(task => task.windowId));
+      await stopSelectedLiveTasks(batchId, members.map(task => task.windowId));
     } else {
-      for (const member of members) await window.mygo.call('Workspace.StopLiveLotteryTask', member.id);
+      for (const member of members) unwrap(await window.mygo.call('Workspace.StopLiveLotteryTask', member.id));
       await refreshLiveLotteryTask();
     }
   });
@@ -1405,11 +1409,11 @@ get('stop-selected-live-lottery').addEventListener('click', () => {
   void stopLiveTaskSelection(selectedTaskAccounts());
 });
 
-async function stopLiveTask(method, ...input) {
+async function stopSelectedLiveTasks(batchId, windowIds) {
   clearTimeout(liveLotteryPoll);
   liveLotteryGeneration++;
   try {
-    showLiveLotteryTask(unwrap(await window.mygo.call(`Workspace.${method}`, ...input)));
+    showLiveLotteryTask(unwrap(await window.mygo.call('Workspace.StopSelectedLiveLotteryTasks', batchId, windowIds)));
   } finally {
     if (liveLotteryActive()) liveLotteryPoll = setTimeout(refreshLiveLotteryTask, 1500);
   }

@@ -267,7 +267,7 @@
         await invoke('unbindDevice', { password, ruleVersion: unbindRuleState.ruleVersion });
       } catch (error) {
         if (error?.code === 409) {
-          await loadUnbindRule();
+          await loadUnbindRules();
           showToast('解绑规则已更新，请重新确认', true);
           return;
         }

@@ -45,6 +45,13 @@
     get('board-collect-available-ck').textContent = `${availableCookies(cookies).length}/${cookies.length}`;
   }
 
+  const collectionCalls = {
+    LotteryCollectionStatus: () => window.mygo.call('Workspace.LotteryCollectionStatus'),
+    StartLotteryCollection: (...values) => window.mygo.call('Workspace.StartLotteryCollection', ...values),
+    StopLotteryCollection: () => window.mygo.call('Workspace.StopLotteryCollection'),
+    SetLotteryCollectionThreadCount: (...values) => window.mygo.call('Workspace.SetLotteryCollectionThreadCount', ...values),
+  };
+
   async function refreshCollection(method = 'LotteryCollectionStatus', ...values) {
     clearTimeout(collectionPoll);
     const generation = ++collectionGeneration;
@@ -53,7 +60,9 @@
       get('lottery-collection-thread-count').disabled = true;
     }
     try {
-      const state = unwrap(await window.mygo.call(`Workspace.${method}`, ...values));
+      const invokeCollection = collectionCalls[method];
+      if (!invokeCollection) throw new Error(`不支持的采集操作：${method}`);
+      const state = unwrap(await invokeCollection(...values));
       if (generation !== collectionGeneration || !authenticated) return;
       showCollection(state);
       if (method === 'StartLotteryCollection' && state.status === 'running') {
@@ -95,8 +104,12 @@
   }
 
   async function stopTasksAndCollectionAfterCancelledStart() {
-    await window.mygo.call('Workspace.StopAllLiveLotteryTasks');
-    await window.mygo.call('Workspace.StopLotteryCollection');
+    try {
+      unwrap(await window.mygo.call('Workspace.StopAllLiveLotteryTasks'));
+    } catch { /* best-effort cleanup before stopping collection */ }
+    try {
+      unwrap(await window.mygo.call('Workspace.StopLotteryCollection'));
+    } catch { /* best-effort cleanup */ }
     await loadBoardCollectionSnapshot();
   }
 

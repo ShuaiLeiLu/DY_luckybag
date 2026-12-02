@@ -92,32 +92,33 @@ func TestWorkspaceRouteContract(t *testing.T) {
 	}
 	workspaceAPIPaths := make(map[string]bool)
 
-	for _, action := range frontendInvokeActions(t, filepath.Join(root, "frontend", "web", "workspace.js")) {
+	invoked := frontendInvokeActions(t, filepath.Join(root, "frontend", "web"))
+	for action := range invoked {
 		if _, ok := routes[action]; !ok {
 			t.Errorf("frontend invoke(%q) has no workspaceRoutes entry", action)
 		}
 	}
+	for action := range routes {
+		if !invoked[action] {
+			t.Errorf("workspaceRoutes[%q] is not invoked by any frontend/web/*.js file", action)
+		}
+	}
 
-	apiSource := readFile(t, filepath.Join(root, "backend", "api", "main.go"))
 	apiPaths := apiRoutePaths(t, filepath.Join(root, "backend", "api", "router.go"))
 	for action, route := range routes {
-		switch {
-		case route == "/health":
-			if !strings.Contains(apiSource, `HandleFunc("/health"`) {
-				t.Errorf("workspaceRoutes[%q] uses /health but API has no health handler", action)
-			}
-		case strings.HasPrefix(route, "/api/"):
-			apiPath := strings.TrimPrefix(route, "/api/")
-			workspaceAPIPaths[apiPath] = true
-			if !apiPaths[apiPath] {
-				t.Errorf("workspaceRoutes[%q] = %s has no API dispatch case %q", action, route, apiPath)
-			}
-		default:
+		if !strings.HasPrefix(route, "/api/") {
 			t.Errorf("workspaceRoutes[%q] = %q is not an API path", action, route)
+			continue
+		}
+		apiPath := strings.TrimPrefix(route, "/api/")
+		workspaceAPIPaths[apiPath] = true
+		if !apiPaths[apiPath] {
+			t.Errorf("workspaceRoutes[%q] = %s has no API dispatch case %q", action, route, apiPath)
 		}
 	}
 
 	desktopOnly := map[string]string{
+		"browser/clearExceptionTags":           "desktop clears local and BitBrowser exception tags",
 		"browser/openAccountBrowser":           "desktop opens the bound browser profile",
 		"browser/updateWallet":                 "desktop persists queried wallet diamonds",
 		"browser/syncCatalog":                  "desktop syncs BitBrowser groups and windows",
@@ -125,6 +126,7 @@ func TestWorkspaceRouteContract(t *testing.T) {
 		"browser/removeGroup":                  "API retains legacy group removal route for fixtures",
 		"browser/saveAccount":                  "API retains legacy window creation route for fixtures",
 		"browser/saveGroup":                    "API retains legacy group creation route for fixtures",
+		"database/jsondb/delete":               "API retains jsondb delete route for fixtures",
 		"history/import":                       "API retains history import route for backend migration",
 		"history/importSQLite":                 "desktop imports a local SQLite backup",
 		"manager/assignRoom":                   "desktop workers assign rooms directly",
@@ -142,6 +144,8 @@ func TestWorkspaceRouteContract(t *testing.T) {
 		"manager/syncTestTaskTemplate":         "API retains local bag task sync route",
 		"manager/testTaskStatus":               "API retains local bag task status route",
 		"notifications/feishu/test":            "API retains Feishu webhook test endpoint",
+		"notifications/sounds/get":             "desktop reads sound settings for alert playback",
+		"notifications/sounds/set":             "API retains sound settings write route for compatibility",
 		"reports/runs":                         "API retains daily report runs endpoint",
 		"reports/schedule/get":                 "API retains daily report schedule read endpoint",
 		"reports/schedule/save":                "API retains daily report schedule save endpoint",
@@ -176,16 +180,28 @@ func TestWorkspaceRouteContract(t *testing.T) {
 
 func TestWorkspaceBindingContract(t *testing.T) {
 	root := architectureRoot(t)
-	frontend := readFile(t, filepath.Join(root, "frontend", "web", "workspace.js"))
-	matches := regexp.MustCompile(`window\.mygo\.call\(\s*['"]Workspace\.([A-Za-z0-9_]+)['"]`).FindAllStringSubmatch(frontend, -1)
-	if len(matches) == 0 {
-		t.Fatal("workspace.js has no Workspace bindings")
-	}
 	methods := workspaceMethods(t, filepath.Join(root, "backend", "desktop"))
-	for _, match := range matches {
-		if !methods[match[1]] {
-			t.Errorf("frontend calls Workspace.%s but no such method exists", match[1])
+	callPattern := regexp.MustCompile(`window\.mygo\.call\(\s*['"]Workspace\.([A-Za-z0-9_]+)['"]`)
+	dynamicPattern := regexp.MustCompile(`window\.mygo\.call\(\s*` + "`" + `Workspace\.\$\{`)
+	totalCalls := 0
+	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.js") {
+		base := filepath.Base(filename)
+		source := readFile(t, filename)
+		if dynamicPattern.MatchString(source) {
+			t.Errorf("%s uses dynamic Workspace.${...} RPC dispatch; use explicit string literals", base)
 		}
+		for _, match := range callPattern.FindAllStringSubmatch(source, -1) {
+			totalCalls++
+			if match[1] == "Request" && base != "workspace.js" {
+				t.Errorf("%s calls Workspace.Request directly; use invoke(action, payload) instead", base)
+			}
+			if !methods[match[1]] {
+				t.Errorf("%s calls Workspace.%s but no such method exists", base, match[1])
+			}
+		}
+	}
+	if totalCalls == 0 {
+		t.Fatal("frontend/web/*.js has no Workspace bindings")
 	}
 }
 
@@ -234,48 +250,73 @@ func TestFrontendScriptOrder(t *testing.T) {
 	root := architectureRoot(t)
 	source := readFile(t, filepath.Join(root, "frontend", "web", "index.html"))
 	matches := regexp.MustCompile(`<script[^>]+src="\./([^"]+)"`).FindAllStringSubmatch(source, -1)
-	order := make(map[string]int)
+	loaded := make([]string, 0, len(matches))
+	order := make(map[string]int, len(matches))
 	for index, match := range matches {
+		loaded = append(loaded, match[1])
 		order[match[1]] = index
 	}
-	config, ok := order["workspace-template-config.js"]
-	if !ok {
-		t.Fatal("index.html does not load workspace-template-config.js")
+	wantBefore := []string{"workspace-template-config.js", "workspace-template-fields.js"}
+	wantAfter := []string{
+		"workspace-account-workspace.js",
+		"workspace-backpack.js",
+		"workspace-collection.js",
+		"workspace-settings.js",
+		"workspace-ck.js",
+		"workspace-window-arrangement.js",
+		"workspace-reports.js",
+		"workspace-schedules.js",
 	}
 	workspace, ok := order["workspace.js"]
 	if !ok {
 		t.Fatal("index.html does not load workspace.js")
 	}
-	if config >= workspace {
-		t.Error("workspace-template-config.js must load before workspace.js")
+	for _, name := range wantBefore {
+		pos, ok := order[name]
+		if !ok {
+			t.Errorf("index.html does not load %s", name)
+		} else if pos >= workspace {
+			t.Errorf("%s must load before workspace.js", name)
+		}
 	}
-	collection, ok := order["workspace-collection.js"]
-	if !ok {
-		t.Fatal("index.html does not load workspace-collection.js")
+	for _, name := range wantAfter {
+		pos, ok := order[name]
+		if !ok {
+			t.Errorf("index.html does not load %s", name)
+		} else if pos <= workspace {
+			t.Errorf("%s must load after workspace.js", name)
+		}
 	}
-	if collection <= workspace {
-		t.Error("workspace-collection.js must load after workspace.js")
+	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.js") {
+		base := filepath.Base(filename)
+		if _, ok := order[base]; !ok {
+			t.Errorf("frontend script %s is not loaded by index.html", base)
+		}
 	}
-	settings, ok := order["workspace-settings.js"]
-	if !ok {
-		t.Fatal("index.html does not load workspace-settings.js")
+	if len(loaded) != len(order) {
+		t.Errorf("index.html loads duplicate script entries")
 	}
-	if settings <= workspace {
-		t.Error("workspace-settings.js must load after workspace.js")
+}
+
+func TestFrontendDOMContract(t *testing.T) {
+	root := architectureRoot(t)
+	html := readFile(t, filepath.Join(root, "frontend", "web", "index.html"))
+	ids := make(map[string]bool)
+	for _, match := range regexp.MustCompile(`\bid="([A-Za-z0-9_-]+)"`).FindAllStringSubmatch(html, -1) {
+		ids[match[1]] = true
 	}
-	reports, ok := order["workspace-reports.js"]
-	if !ok {
-		t.Fatal("index.html does not load workspace-reports.js")
+	if len(ids) == 0 {
+		t.Fatal("index.html has no element ids")
 	}
-	if reports <= workspace {
-		t.Error("workspace-reports.js must load after workspace.js")
-	}
-	schedules, ok := order["workspace-schedules.js"]
-	if !ok {
-		t.Fatal("index.html does not load workspace-schedules.js")
-	}
-	if schedules <= workspace {
-		t.Error("workspace-schedules.js must load after workspace.js")
+	getPattern := regexp.MustCompile(`\bget\(\s*['"]([A-Za-z0-9_-]+)['"]\s*\)`)
+	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.js") {
+		base := filepath.Base(filename)
+		source := readFile(t, filename)
+		for _, match := range getPattern.FindAllStringSubmatch(source, -1) {
+			if !ids[match[1]] {
+				t.Errorf("%s calls get(%q) but id=%q does not exist in index.html", base, match[1], match[1])
+			}
+		}
 	}
 }
 
@@ -571,16 +612,26 @@ func apiRoutePaths(t *testing.T, filename string) map[string]bool {
 	return paths
 }
 
-func frontendInvokeActions(t *testing.T, filename string) []string {
+func frontendFiles(t *testing.T, directory, pattern string) []string {
 	t.Helper()
-	source := readFile(t, filename)
-	matches := regexp.MustCompile(`invoke\(\s*['"]([A-Za-z0-9_]+)['"]`).FindAllStringSubmatch(source, -1)
-	seen := make(map[string]bool)
-	var actions []string
-	for _, match := range matches {
-		if !seen[match[1]] {
-			seen[match[1]] = true
-			actions = append(actions, match[1])
+	files, err := filepath.Glob(filepath.Join(directory, pattern))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("no %s files found in %s", pattern, directory)
+	}
+	return files
+}
+
+func frontendInvokeActions(t *testing.T, directory string) map[string]bool {
+	t.Helper()
+	pattern := regexp.MustCompile(`\binvoke\(\s*['"]([A-Za-z0-9_]+)['"]`)
+	actions := make(map[string]bool)
+	for _, filename := range frontendFiles(t, directory, "*.js") {
+		source := readFile(t, filename)
+		for _, match := range pattern.FindAllStringSubmatch(source, -1) {
+			actions[match[1]] = true
 		}
 	}
 	return actions
