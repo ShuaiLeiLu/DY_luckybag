@@ -87,7 +87,7 @@ docker compose pull postgres
 
 ## 生产部署与 GitHub Release
 
-推送到 `main` 会触发 [Production release](.github/workflows/production.yml)。GitHub Actions 测试并构建 Linux API 镜像，把镜像推到 GHCR，同时将仓库变量 `PRODUCTION_API_ORIGIN` 编译进 Windows 客户端。服务器按镜像摘要更新，健康检查通过后，GitHub 发布 `prod-<运行编号>`，包含 Windows ZIP、SHA-256 和生产镜像信息。
+推送到 `main` 会触发 [Production release](.github/workflows/production.yml)。GitHub Actions 测试并构建 Linux API 镜像，把镜像推到 GHCR，同时将仓库变量 `PRODUCTION_API_ORIGIN` 编译进 Windows 客户端。Actions 通过 SSH 把 API 镜像传到服务器，服务器按镜像摘要校验和更新。健康检查通过后，GitHub 发布 `prod-<运行编号>`，包含 Windows ZIP、SHA-256 和生产镜像信息。
 
 生产 API 地址为 `https://47.102.96.126`。从 GitHub Release 下载并解压 `Zhisuan-Windows-x64.zip`，运行 `start-production.ps1` 即可安装随包提供的 Playwright 运行时并启动客户端。生产客户端连接服务器，Windows 需要 WebView2 Runtime。
 

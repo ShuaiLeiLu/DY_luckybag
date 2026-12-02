@@ -128,6 +128,32 @@ jobs:
     permissions:
       packages: read
     steps:
+      - name: Prepare the production image archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ needs.backend.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # The containerd image store preserves the registry manifest in docker save.
+          if ! docker info --format '{{json .DriverStatus}}' | grep -Fq io.containerd.snapshotter.v1; then
+            config=/etc/docker/daemon.json
+            if [[ -f "$config" ]]; then
+              sudo cat "$config" > "$RUNNER_TEMP/docker.json"
+            else
+              printf '{}\n' > "$RUNNER_TEMP/docker.json"
+            fi
+            jq '.features."containerd-snapshotter" = true' "$RUNNER_TEMP/docker.json" | sudo tee "$config" >/dev/null
+            sudo systemctl restart docker
+          fi
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="$IMAGE_REPOSITORY@$IMAGE_DIGEST"
+          tag="$IMAGE_REPOSITORY:sha-$GITHUB_SHA"
+          docker pull "$image"
+          docker tag "$image" "$tag"
+          archive="$RUNNER_TEMP/production-image.tar"
+          docker image save --output "$archive" "$tag"
+          tar -xOf "$archive" index.json |
+            jq -e --arg digest "$IMAGE_DIGEST" 'any(.manifests[]; .digest == $digest)' >/dev/null
       - name: Deploy the image and check production HTTPS
         env:
           GH_TOKEN: ${{ github.token }}
@@ -145,11 +171,11 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$key"
           printf '%s\n' "$SSH_HOST_KEY" > "$RUNNER_TEMP/production_known_hosts"
-          printf '%s\n' "$GH_TOKEN" | ssh -T -i "$key" \
+          { printf '%s\n' "$GH_TOKEN"; cat "$RUNNER_TEMP/production-image.tar"; } | ssh -T -i "$key" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=20 -o ServerAliveInterval=15 \
             -o "UserKnownHostsFile=$RUNNER_TEMP/production_known_hosts" "root@$host" \
-            "deploy $GITHUB_RUN_NUMBER $IMAGE_DIGEST $GITHUB_ACTOR"
+            "deploy $GITHUB_RUN_NUMBER $IMAGE_DIGEST $GITHUB_ACTOR archive"
           curl --silent --show-error --fail --max-time 10 --retry 5 --retry-all-errors "$PRODUCTION_API_ORIGIN/health"
 
   release:
