@@ -5,6 +5,7 @@ let backpackInventories = new Map();
 let backpackQueriedAccounts = [];
 let selectedBackpackWindowId = null;
 let backpackCheckedIds = new Set();
+let backpackRoomProbe;
 
 function backpackNormalizeGiftName(value) {
   return String(value || '')
@@ -37,9 +38,7 @@ function backpackCleanableGiftCount(inventory, giftNames) {
     const count = Number(gift.count) || 0;
     if (count <= 0) continue;
     if (!filters.length) {
-      const price = Number(gift.diamondCount);
-      if (!Number.isFinite(price) || price === 0) total += count;
-      else total += count;
+      total += count;
       continue;
     }
     const name = backpackNormalizeGiftName(gift.name);
@@ -376,10 +375,6 @@ function aggregateBackpackData() {
   return { items, totalValue, unknownPriceCount, totalGifts, nextExpiry, successCount, failedCount };
 }
 
-function renderBackpackSummary() {
-  renderBackpackRightPane();
-}
-
 function renderBackpackRightPane() {
   const agg = aggregateBackpackData();
   const kindCountEl = get('backpack-summary-switch-count');
@@ -660,6 +655,37 @@ get('backpack-detail-clean-single')?.addEventListener('click', event => {
     [{ value: String(acc.id), dataset: { windowName: acc.name, groupName: acc.groupName } }],
     roomUrl, giftNames, closeAfterRun, 1
   ));
+});
+
+function resetBackpackView() {
+  backpackRoomProbe = undefined;
+  backpackAccountFilter = 'all';
+  backpackInventories = new Map();
+  backpackQueriedAccounts = [];
+  selectedBackpackWindowId = null;
+  backpackCheckedIds = new Set();
+  get('backpack-room-probe-form')?.reset();
+  get('backpack-room-probe-results')?.replaceChildren();
+  renderBackpackAccounts();
+}
+
+get('stop-backpack-room-probe').addEventListener('click', () => {
+  if (!backpackRoomProbe || backpackRoomProbe.stopping) return;
+  backpackRoomProbe.stopping = true;
+  get('stop-backpack-room-probe').disabled = true;
+  showToast('正在停止送礼任务…');
+});
+
+get('backpack-room-probe-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const accounts = backpackCheckedAccounts();
+  if (accounts.length === 0 || busy) return;
+  const button = get('start-backpack-room-probe');
+  const roomUrl = get('backpack-room-probe-url').value.trim();
+  const giftNames = backpackGiftFilterNames();
+  const closeAfterRun = get('backpack-room-probe-close').checked;
+  const concurrency = Math.min(accounts.length, 20, get('backpack-room-probe-concurrency').valueAsNumber || 3);
+  void runBackpackAction(button, () => startBackpackClear(accounts, roomUrl, giftNames, closeAfterRun, concurrency));
 });
 
 get('backpack-clean-toggle')?.addEventListener('click', () => {

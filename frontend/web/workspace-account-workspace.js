@@ -6,11 +6,6 @@ function selectedTaskAccounts() {
   return [...get('account-grid-rows').querySelectorAll('input[name="task-account-window"]:checked')];
 }
 
-function selectedTaskAccount() {
-  const [first, second] = selectedTaskAccounts();
-  return second ? undefined : first;
-}
-
 function collectionGroupIDsForWindows(checked) {
   const windowIDs = new Set(checked.map(input => String(input.value)));
   return taskAccountCatalog

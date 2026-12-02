@@ -8,15 +8,6 @@
     return globalThis.crypto?.randomUUID?.() ?? `ck-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   }
 
-  function readCookies() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('cookieList') ?? '[]');
-      return Array.isArray(parsed) ? parsed.filter(entry => entry && typeof entry.ck === 'string' && entry.ck) : [];
-    } catch {
-      return [];
-    }
-  }
-
   function writeCookies() {
     localStorage.setItem('cookieList', JSON.stringify(cookies));
     if (authenticated) {
@@ -39,7 +30,7 @@
   async function importGroupCookies(groupIDs) {
     if (!Array.isArray(groupIDs) || groupIDs.length === 0) throw new Error('请选择分组');
     const imported = unwrap(await window.mygo.call('Workspace.ImportCollectionCookiesFromGroups', groupIDs));
-    cookies = readCookies();
+    cookies = collectionCookieList();
     const existing = new Set(cookies.map(entry => entry.ck));
     const importedEntries = Array.isArray(imported?.entries) ? imported.entries : [];
     const added = [];
@@ -210,7 +201,7 @@
   }
 
   async function openManager() {
-    cookies = readCookies();
+    cookies = collectionCookieList();
     selected = new Set();
     renderCookies();
     get('ck-manager-modal').hidden = false;

@@ -5,19 +5,6 @@
   let collectionGeneration = 0;
   let collectionState;
 
-  function readCookieList() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('cookieList') ?? '[]');
-      return Array.isArray(parsed) ? parsed.filter(entry => entry && typeof entry.ck === 'string' && entry.ck) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function availableCookies(list) {
-    return list.filter(entry => entry.status === 1).map(entry => entry.ck);
-  }
-
   function showCollection(state) {
     collectionState = state;
     const status = state?.status ?? 'idle';
@@ -41,8 +28,8 @@
     get('board-collect-scanned').textContent = String(state?.checked ?? 0);
     get('board-collect-lottery').textContent = String(state?.lotteryLiveRoomCount ?? 0);
     get('board-collect-redbag').textContent = String(state?.redBagLiveRoomCount ?? 0);
-    const cookies = readCookieList();
-    get('board-collect-available-ck').textContent = `${availableCookies(cookies).length}/${cookies.length}`;
+    const cookies = collectionCookieList();
+    get('board-collect-available-ck').textContent = `${availableCollectionCookies().length}/${cookies.length}`;
   }
 
   const collectionCalls = {
@@ -124,12 +111,12 @@
       void refreshCollection('StopLotteryCollection');
       return;
     }
-    const cookies = readCookieList();
+    const cookies = collectionCookieList();
     if (!cookies.length) {
       showToast('请先在 CK 管理中添加采集 CK', true);
       return;
     }
-    const usable = availableCookies(cookies);
+    const usable = availableCollectionCookies();
     if (!usable.length) {
       showToast('可用采集 CK 为 0，请检查或更换 CK', true);
       return;

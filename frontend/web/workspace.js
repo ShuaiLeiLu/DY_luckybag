@@ -17,17 +17,11 @@ let templateCacheKey;
 let templateDialogMode;
 let templateDialogBusy = false;
 let templateDirty = false;
-let editingTaskSchedule;
-let taskSchedulePoll;
-let taskScheduleGeneration = 0;
-let scheduleBrowserGroups = [];
+const templateRedChoices = new Map();
 let busy = false;
-let historyQuery;
-let historyResult;
 let taskAccountCatalog = [];
 let loadedTaskAccountGroupIds = [];
 let taskAccountLoadKey;
-let backpackRoomProbe;
 let taskAccountGeneration = 0;
 let liveLotteryTask;
 let liveLotteryPoll;
@@ -75,10 +69,9 @@ function maskUserName(name) {
   return `${s.slice(0, head)}****${tail > 0 ? s.slice(s.length - tail) : ''}`;
 }
 
-function formatExpireDate(ms) {
-  const ts = Number(ms);
-  if (!Number.isFinite(ts) || ts <= 0) return '-';
-  const d = new Date(ts);
+function formatDateTimeBeijing(value) {
+  if (!value) return '-';
+  const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '-';
   return new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Shanghai',
@@ -86,6 +79,12 @@ function formatExpireDate(ms) {
     hour: '2-digit', minute: '2-digit', second: '2-digit',
     hour12: false,
   }).format(d);
+}
+
+function formatExpireDate(ms) {
+  const ts = Number(ms);
+  if (!Number.isFinite(ts) || ts <= 0) return '-';
+  return formatDateTimeBeijing(ts);
 }
 
 function updateCurrentUserMeta(patch) {
@@ -195,24 +194,14 @@ function showAuth(text = '', failed = false) {
   loadedTaskAccountGroupIds = [];
   if (typeof removedTaskWindowIds !== 'undefined') removedTaskWindowIds.clear();
   taskAccountLoadKey = undefined;
-  backpackRoomProbe = undefined;
-  get('backpack-room-probe-form')?.reset();
+  if (typeof resetBackpackView === 'function') resetBackpackView();
   taskAccountCatalog = [];
   syncAccountWorkspaceView();
   get('template-list').replaceChildren();
   availableTemplates = [];
   selectedTemplateId = undefined;
   syncTestBagStartChoices();
-  clearTimeout(taskSchedulePoll);
-  taskScheduleGeneration++;
-  scheduleBrowserGroups = [];
-  taskSchedulePlans = [];
-  taskScheduleFilter = 'all';
-  setTaskScheduleLoadError('');
-  get('task-schedules-list').replaceChildren();
-  get('task-schedules-empty').hidden = false;
-  closeTaskScheduleEditorModal();
-  editTaskSchedule();
+  if (typeof resetTaskSchedulesView === 'function') resetTaskSchedulesView();
   get('template-empty').hidden = true;
   closeTemplateDialog();
   if (typeof resetSettingsView === 'function') resetSettingsView();
@@ -383,7 +372,7 @@ function openSettingsDrawer() {
   get('settings-backdrop').hidden = false;
   updateCurrentUserMeta({});
   if (typeof openSettingsTab === 'function') openSettingsTab('global');
-  get('read-notification-sounds').click();
+  void window.loadNotificationSettings?.();
   void readLiveTaskConcurrency();
   void ensureDiagnosticsLoaded().catch(error => showToast(error.message, true));
   void invoke('userInfo').then(info => { if (info) updateCurrentUserMeta(info); }).catch(() => {});
@@ -685,8 +674,6 @@ function templateValueChanged() {
   get('template-join-count-mode-field').hidden = !showsFilters;
   get('template-room-selection-field').hidden = !showsFilters;
   if (!config) return;
-  const roomAccountLimit = get('template-room-account-limit');
-  roomAccountLimit.value = String(templateRoomAccountLimit(config.maxAccountsPerRoom));
   syncTemplateMatchFields(config, showsFilters, kind === 'lottery');
   syncTemplateFilterInputs(config, roundFilterInputs);
   syncTemplateFilterInputs(config, activityTimingInputs);
@@ -766,13 +753,13 @@ for (const input of document.querySelectorAll('[data-red-subtype]')) {
   }));
 }
 
-function populateBagSyncTemplates(select, selected, currentID) {
+function populateBagSyncTemplates(select, selected) {
   const choices = availableTemplates.filter(template => templateObject(template.payload));
   select.replaceChildren(...choices.map(template => {
     const isRed = template.payload.taskType?.value === 'redBag';
     return new Option(`${isRed ? '🧧 ' : '🎁 '}${template.name}`, String(template.id));
   }));
-  const current = choices.find(template => String(template.id) === selected) ?? choices.find(template => template.id === currentID) ?? choices[0];
+  const current = choices.find(template => String(template.id) === selected) ?? choices[0];
   select.value = current ? String(current.id) : '';
   return choices.length;
 }
@@ -1124,14 +1111,21 @@ get('toggle-password-visibility')?.addEventListener('click', () => {
   input.type = input.type === 'password' ? 'text' : 'password';
 });
 
-get('auth-reset-account')?.addEventListener('click', () => {
+function validateAuthCredentials() {
   const userName = get('username').value.trim();
   const password = get('password').value;
-  if (!userName) { message('auth-message', '请输入用户名', true); return; }
-  if (userName.length < 6 || userName.length > 20) { message('auth-message', '用户名长度在 6 到 20 个字符', true); return; }
-  if (!/^[a-zA-Z0-9]+$/.test(userName)) { message('auth-message', '用户名只能包含英文字母和数字', true); return; }
-  if (!password) { message('auth-message', '请输入密码', true); return; }
-  if (password.length < 6 || password.length > 20) { message('auth-message', '密码长度在 6 到 20 个字符', true); return; }
+  if (!userName) { message('auth-message', '请输入用户名', true); return null; }
+  if (userName.length < 6 || userName.length > 20) { message('auth-message', '用户名长度在 6 到 20 个字符', true); return null; }
+  if (!/^[a-zA-Z0-9]+$/.test(userName)) { message('auth-message', '用户名只能包含英文字母和数字', true); return null; }
+  if (!password) { message('auth-message', '请输入密码', true); return null; }
+  if (password.length < 6 || password.length > 20) { message('auth-message', '密码长度在 6 到 20 个字符', true); return null; }
+  return { userName, password };
+}
+
+get('auth-reset-account')?.addEventListener('click', () => {
+  const creds = validateAuthCredentials();
+  if (!creds) return;
+  const { userName, password } = creds;
   if (!window.confirm(`确定重置账号 ${userName} 吗？`)) return;
   void run(get('auth-reset-account'), 'auth-message', async () => {
     await invoke('unbindByCredentials', { userName, password });
@@ -1158,13 +1152,9 @@ get('remember-password').addEventListener('change', event => {
 
 get('auth-form').addEventListener('submit', event => {
   event.preventDefault();
-  const userName = get('username').value.trim();
-  const password = get('password').value;
-  if (!userName) { message('auth-message', '请输入用户名', true); return; }
-  if (userName.length < 6 || userName.length > 20) { message('auth-message', '用户名长度在 6 到 20 个字符', true); return; }
-  if (!/^[a-zA-Z0-9]+$/.test(userName)) { message('auth-message', '用户名只能包含英文字母和数字', true); return; }
-  if (!password) { message('auth-message', '请输入密码', true); return; }
-  if (password.length < 6 || password.length > 20) { message('auth-message', '密码长度在 6 到 20 个字符', true); return; }
+  const creds = validateAuthCredentials();
+  if (!creds) return;
+  const { userName, password } = creds;
   const inviteCode = (get('invite-code')?.value ?? '').trim();
   if (registerMode && inviteCode.length > 64) { message('auth-message', '邀请码格式不正确', true); return; }
   void run(get('auth-submit'), 'auth-message', async () => {
@@ -1258,28 +1248,6 @@ get('remove-task-windows').addEventListener('click', event => {
     return;
   }
   void run(event.currentTarget, null, () => removeTaskAccountWindows(windows));
-});
-
-get('stop-backpack-room-probe').addEventListener('click', () => {
-  if (!backpackRoomProbe || backpackRoomProbe.stopping) return;
-  backpackRoomProbe.stopping = true;
-  get('stop-backpack-room-probe').disabled = true;
-  showToast('正在停止送礼任务…');
-});
-get('backpack-room-probe-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const accounts = typeof backpackCheckedAccounts === 'function' ? backpackCheckedAccounts() : [];
-  if (accounts.length === 0 || busy) return;
-  const button = get('start-backpack-room-probe');
-  const roomUrl = get('backpack-room-probe-url').value.trim();
-  const giftNames = backpackGiftFilterNames();
-  const closeAfterRun = get('backpack-room-probe-close').checked;
-  const concurrency = Math.min(accounts.length, 20, get('backpack-room-probe-concurrency').valueAsNumber || 3);
-  if (typeof runBackpackAction === 'function') {
-    void runBackpackAction(button, () => startBackpackClear(accounts, roomUrl, giftNames, closeAfterRun, concurrency));
-  } else {
-    void run(button, null, () => startBackpackClear(accounts, roomUrl, giftNames, closeAfterRun, concurrency));
-  }
 });
 
 get('bind-window-template').addEventListener('click', () => {
@@ -1625,10 +1593,6 @@ for (const btn of document.querySelectorAll('[data-lottery-range]')) {
     addMissingTemplateFields(config, lotteryTemplateDefaults);
   }));
 }
-get('template-lottery-range').addEventListener('change', event => updateStructuredTemplate(config => {
-  setTemplateField(config, 'lotteryRange', event.currentTarget.value);
-  addMissingTemplateFields(config, lotteryTemplateDefaults);
-}));
 for (const input of document.querySelectorAll('#template-lottery-scope-free, #template-lottery-scope-paid')) {
   input.addEventListener('change', event => {
     const free = get('template-lottery-scope-free').checked;

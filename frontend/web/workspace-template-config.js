@@ -10,7 +10,6 @@ const templateRedBagTypes = {
   gift: ['common_gift', 'popular_gift', 'fansclub_gift'],
   all: Object.keys(testRedBagLabels),
 };
-const templateRedChoices = new Map();
 const redBagTemplateDefaults = {
   redBagRange: { value: 'diamond', label: '红包范围' },
   redBagSubTypes: { value: [...templateRedBagTypes.diamond], label: '红包细分类型' },

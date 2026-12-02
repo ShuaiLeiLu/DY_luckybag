@@ -20,7 +20,6 @@
   const offsetX = get('window-arrange-offset-x');
   const offsetY = get('window-arrange-offset-y');
   const columns = get('window-arrange-columns');
-  let settings = {};
   let config = { ...defaults };
   let loading = false;
 
@@ -38,7 +37,6 @@
 
   function read(value) {
     const saved = templateObject(value?.windowBoundsConfig) ? value.windowBoundsConfig : {};
-    settings = templateObject(value) ? { ...value } : {};
     config = {
       ...defaults,
       ...saved,
@@ -56,7 +54,8 @@
     loading = true;
     toggle.disabled = true;
     try {
-      read(await invoke('getDiagnostics'));
+      const latest = await window.loadDiagnosticsSettings();
+      if (latest) read(latest);
       message('window-arrange-status', '');
     } catch (error) {
       message('window-arrange-status', error.message || '无法读取窗口排列设置。', true);
@@ -84,20 +83,22 @@
   }
 
   async function save() {
-    settings.windowBoundsConfig = {
-      startX: config.startX,
-      startY: config.startY,
-      width: config.width,
-      height: config.height,
-      col: config.col,
-      spaceX: config.spaceX,
-      spaceY: config.spaceY,
-      offsetX: config.offsetX,
-      offsetY: config.offsetY,
-      orderBy: config.orderBy,
-    };
-    settings.windowAutoArrangeEnabled = config.auto === true;
-    await invoke('saveDiagnostics', { value: settings });
+    const saved = await window.patchDiagnosticsSettings({
+      windowBoundsConfig: {
+        startX: config.startX,
+        startY: config.startY,
+        width: config.width,
+        height: config.height,
+        col: config.col,
+        spaceX: config.spaceX,
+        spaceY: config.spaceY,
+        offsetX: config.offsetX,
+        offsetY: config.offsetY,
+        orderBy: config.orderBy,
+      },
+      windowAutoArrangeEnabled: config.auto === true,
+    });
+    if (saved) read(saved);
   }
 
   function readNumber(input, key, minimum, maximum, fallback, label) {

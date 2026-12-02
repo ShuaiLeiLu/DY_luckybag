@@ -113,11 +113,29 @@
     const generation = ++diagnosticsReadGeneration;
     if (!diagnosticsLoaded) setDiagnosticsControls(false);
     const settings = await invoke('getDiagnostics');
-    if (!authenticated || generation !== diagnosticsReadGeneration) return false;
+    if (!authenticated || generation !== diagnosticsReadGeneration) return null;
     renderDiagnostics(settings);
     diagnosticsLoaded = true;
     setDiagnosticsControls(true);
-    return true;
+    return { ...diagnosticsState };
+  }
+
+  async function patchDiagnosticsSettings(patch) {
+    if (!diagnosticsLoaded && authenticated) {
+      await loadDiagnostics();
+    }
+    const next = { ...diagnosticsState, ...(templateObject(patch) ? patch : {}) };
+    const saved = await invoke('saveDiagnostics', { value: next });
+    renderDiagnostics(saved);
+    diagnosticsLoaded = true;
+    setDiagnosticsControls(true);
+    return { ...diagnosticsState };
+  }
+
+  async function loadNotificationSettings() {
+    await run(null, null, async () => {
+      renderNotificationSounds(await invoke('getNotificationSettings'));
+    });
   }
 
   function resetSettingsView() {
@@ -145,13 +163,12 @@
 
   window.resetSettingsView = resetSettingsView;
   window.ensureDiagnosticsLoaded = ensureDiagnosticsLoaded;
+  window.loadDiagnosticsSettings = loadDiagnostics;
+  window.patchDiagnosticsSettings = patchDiagnosticsSettings;
+  window.loadNotificationSettings = loadNotificationSettings;
   window.currentDiagnosticsSettings = () => ({ ...diagnosticsState });
 
   get('feishu-daily-report').addEventListener('change', () => syncDailyReportDisabled(true));
-
-  get('read-notification-sounds').addEventListener('click', event => run(event.currentTarget, null, async () => {
-    renderNotificationSounds(await invoke('getNotificationSettings'));
-  }));
 
   function openSettingsTab(tab) {
     for (const button of document.querySelectorAll('[data-settings-tab]')) {
@@ -301,9 +318,6 @@
     });
   });
 
-  get('read-diagnostics').addEventListener('click', () => run(get('read-diagnostics'), null, async () => {
-    await loadDiagnostics();
-  }));
   for (const [id, field] of Object.entries(diagnosticsToggles)) {
     get(id).addEventListener('change', event => {
       diagnosticsState[field] = event.currentTarget.checked;

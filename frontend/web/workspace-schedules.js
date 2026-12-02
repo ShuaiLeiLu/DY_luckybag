@@ -1,7 +1,24 @@
 'use strict';
+let editingTaskSchedule;
+let taskSchedulePoll;
+let taskScheduleGeneration = 0;
+let scheduleBrowserGroups = [];
 let taskSchedulePlans = [];
 let taskScheduleFilter = 'all';
 let taskScheduleLoadError = '';
+
+function resetTaskSchedulesView() {
+  clearTimeout(taskSchedulePoll);
+  taskScheduleGeneration++;
+  scheduleBrowserGroups = [];
+  taskSchedulePlans = [];
+  taskScheduleFilter = 'all';
+  setTaskScheduleLoadError('');
+  get('task-schedules-list').replaceChildren();
+  get('task-schedules-empty').hidden = false;
+  closeTaskScheduleEditorModal();
+  editTaskSchedule();
+}
 
 function renderTaskScheduleTemplateChoices(selected) {
   const field = get('task-schedule-template');

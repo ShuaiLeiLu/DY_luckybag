@@ -1,5 +1,7 @@
 'use strict';
 
+let historyQuery;
+let historyResult;
 let historyMode = 'daily';
 let historyGranularity = 'daily';
 let historySortField = '';
@@ -8,18 +10,6 @@ let historyPageSize = 20;
 
 function shanghaiTodayString() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
-}
-
-function formatDateTimeBeijing(value) {
-  if (!value) return '-';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '-';
-  return new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hour12: false,
-  }).format(d);
 }
 
 function formatDurationStay(sec) {
