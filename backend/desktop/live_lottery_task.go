@@ -291,6 +291,7 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 		}
 		if result.FirstOffline {
 			workspace.notifyTaskSound(token, errorTaskSound)
+			go workspace.tagBitBrowserExceptionBestEffort(ctx, token, windowID, "offline")
 		}
 	}
 	openTaskPage := func() error {
@@ -321,6 +322,7 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 	var failedNavigationPage playwright.Page
 	browserStarted := false
 	waitingHomeOpened := false
+	browserClosedForNoMatch := false
 	closeRoundBrowser := func() {
 		if page == nil {
 			return
@@ -432,7 +434,24 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 		}
 		phase, actualKind = nextPhase, nextKind
 		fillRoundRevision = nextFillRoundRevision
-		if !browserStarted {
+		requestRoom := func() (taskRoomAssignment, apiResponse) {
+			var skipIDs []string
+			now := time.Now().Unix()
+			for key, deadline := range skipped {
+				if deadline <= now {
+					delete(skipped, key)
+				} else if key[0] == actualKind {
+					skipIDs = append(skipIDs, key[1])
+				}
+			}
+			return workspace.requestTaskRoom(ctx, token, windowID, templateID, skipIDs, liveState)
+		}
+		var assignment taskRoomAssignment
+		var reply apiResponse
+		if browserClosedForNoMatch {
+			assignment, reply = requestRoom()
+		}
+		if !browserStarted && (!browserClosedForNoMatch || assignment.matched()) {
 			if err := openTaskBrowserWithRetry(check, openTaskPage, func(delay time.Duration) bool {
 				return waitLotteryTick(ctx, delay)
 			}); err != nil {
@@ -498,6 +517,8 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 					return
 				}
 				if outcome.Status == "failed" {
+					go workspace.notifyTaskSound(token, errorTaskSound)
+					go workspace.tagBitBrowserExceptionBestEffort(ctx, token, windowID, "muted")
 					if outcome.CloseBrowser {
 						if err := workspace.browsers.closeTaskBrowser(directory, page, check); err != nil && ctx.Err() == nil {
 							log.Printf("close muted activity browser: %v", err)
@@ -511,15 +532,9 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 				}
 			}
 		}
-		var skipIDs []string
-		for key, deadline := range skipped {
-			if deadline <= time.Now().Unix() {
-				delete(skipped, key)
-			} else if key[0] == actualKind {
-				skipIDs = append(skipIDs, key[1])
-			}
+		if !browserClosedForNoMatch {
+			assignment, reply = requestRoom()
 		}
-		assignment, reply := workspace.requestTaskRoom(ctx, token, windowID, templateID, skipIDs, liveState)
 		if check() != nil {
 			return
 		}
@@ -551,13 +566,17 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 			}
 			return
 		case assignment.Status == "NO_MATCH":
-			if !waitingHomeOpened && !page.IsClosed() && page.URL() == "about:blank" && check() == nil {
+			if assignment.CloseBrowserWhenNoMatch && page != nil && check() == nil {
+				closeRoundBrowser()
+				browserClosedForNoMatch = page == nil
+			} else if page != nil && !waitingHomeOpened && !page.IsClosed() && page.URL() == "about:blank" && check() == nil {
 				waitingHomeOpened = true
 				_ = openBrowserPage(page, liveHome)
 			}
 			waitLotteryEvent(ctx, current.recheckDelay(), matchChanged)
 			continue
 		}
+		browserClosedForNoMatch = false
 		room := assignment.Room
 		run, activity := runBrowserLottery, room.LotteryID
 		if actualKind == "redBag" {
@@ -636,7 +655,7 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 			return
 		}
 		if outcome.status != "skip" {
-			exception := outcome.status == roomVerificationStatus || outcome.status == lotteryInsufficientBalanceStatus
+			exception := outcome.status == roomVerificationStatus || outcome.status == lotteryInsufficientBalanceStatus || outcome.status == "missingLottery"
 			saved := update(outcome.status, outcome.message, room, outcome.prize, browserTaskPreparation{
 				receiptSource: outcome.receiptSource, platformReceiptHash: outcome.platformReceiptHash,
 			})
@@ -654,12 +673,26 @@ func (workspace *Workspace) executeLiveLotteryTask(lifetime context.Context, job
 			settled := (outcome.status == "won" || outcome.status == "lost") && confirmed == outcome.status
 			if settled && outcome.status == "won" {
 				go workspace.notifyTaskSound(token, winTaskSound)
-			} else if exception && state.Status == "failed" {
-				go workspace.notifyTaskSound(token, errorTaskSound)
-				if state.CloseBrowser {
-					closeRoundBrowser()
-				} else {
-					keepTaskPage = true
+			} else if exception {
+				bitTag := ""
+				switch outcome.status {
+				case roomVerificationStatus:
+					bitTag = "captcha"
+				case lotteryInsufficientBalanceStatus:
+					bitTag = "insufficientBalance"
+				case "missingLottery":
+					bitTag = "missingLottery"
+				}
+				if bitTag != "" {
+					go workspace.tagBitBrowserExceptionBestEffort(ctx, token, windowID, bitTag)
+				}
+				if state.Status == "failed" {
+					go workspace.notifyTaskSound(token, errorTaskSound)
+					if state.CloseBrowser {
+						closeRoundBrowser()
+					} else {
+						keepTaskPage = true
+					}
 				}
 			}
 			if settled && state.Progress != nil && state.Progress.AfterDrawUntil != nil {

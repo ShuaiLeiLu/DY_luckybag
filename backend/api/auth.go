@@ -19,14 +19,16 @@ import (
 )
 
 type credentials struct {
-	UserName string `json:"userName"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	UserName   string `json:"userName"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	InviteCode string `json:"inviteCode"`
 }
 
 type localUser struct {
-	UserID   int64  `json:"userId"`
-	UserName string `json:"userName"`
+	UserID     int64  `json:"userId"`
+	UserName   string `json:"userName"`
+	ExpireTime int64  `json:"expireTime"`
 }
 
 type identityKey struct{}
@@ -78,8 +80,13 @@ func (s *server) authenticate(request *http.Request) (localUser, error) {
 
 func (s *server) register(w http.ResponseWriter, request *http.Request) {
 	var input credentials
-	if err := decode(request, &input); err != nil || !validUser.MatchString(username(input)) || len(input.Password) < 8 || len(input.Password) > 72 {
-		write(w, response{Code: 400, Message: "用户名须为 6–20 位字母或数字，密码须为 8–72 字节"})
+	if err := decode(request, &input); err != nil || !validUser.MatchString(username(input)) || len(input.Password) < 6 || len(input.Password) > 72 {
+		write(w, response{Code: 400, Message: "用户名须为 6–20 位字母或数字，密码须为 6–20 个字符"})
+		return
+	}
+	inviteCode := strings.TrimSpace(input.InviteCode)
+	if len(inviteCode) > 64 {
+		write(w, response{Code: 400, Message: "邀请码格式不正确"})
 		return
 	}
 	digest, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
@@ -99,7 +106,8 @@ func (s *server) register(w http.ResponseWriter, request *http.Request) {
 		serverError(w, err)
 		return
 	}
-	write(w, response{Code: 200, Message: "本地注册成功", Data: account})
+	account.ExpireTime = s.initUserExpireTime(request.Context(), account.UserName, inviteCode)
+	write(w, response{Code: 200, Message: "注册成功，请登录", Data: account})
 }
 
 func verifyPassword(password, digest, salt string) bool {
@@ -116,7 +124,7 @@ func (s *server) login(w http.ResponseWriter, request *http.Request) {
 		write(w, response{Code: 400, Message: "无效的账号或密码"})
 		return
 	}
-	profile := request.Header.Get("X-Qihang-Desktop-Profile")
+	profile := request.Header.Get("X-Zhisuan-Desktop-Profile")
 	if profile != "" && !validDesktopProfile.MatchString(profile) {
 		write(w, response{Code: 400, Message: "无效的桌面资料标识"})
 		return
@@ -157,7 +165,8 @@ func (s *server) login(w http.ResponseWriter, request *http.Request) {
 		serverError(w, err)
 		return
 	}
-	write(w, response{Code: 200, Message: "本地登录成功", Data: struct {
+	account.ExpireTime = s.readUserExpireTime(request.Context(), account.UserName)
+	write(w, response{Code: 200, Message: "登录成功", Data: struct {
 		localUser
 		Session         string          `json:"session"`
 		TaskConcurrency json.RawMessage `json:"taskConcurrency"`
@@ -197,15 +206,17 @@ func (s *server) createLocalSession(ctx context.Context, owner int64, tokenHash 
 }
 
 func (s *server) userInfo(w http.ResponseWriter, request *http.Request) {
-	write(w, response{Code: 200, Data: currentUser(request)})
+	account := currentUser(request)
+	account.ExpireTime = s.readUserExpireTime(request.Context(), account.UserName)
+	write(w, response{Code: 200, Data: account})
 }
 
 func (s *server) changePassword(w http.ResponseWriter, request *http.Request) {
 	values := body(request)
 	oldPassword, _ := values["oldPassword"].(string)
 	newPassword, _ := values["newPassword"].(string)
-	if len(oldPassword) == 0 || len(oldPassword) > 72 || len(newPassword) < 8 || len(newPassword) > 72 {
-		write(w, response{Code: 400, Message: "旧密码不能为空，新密码须为 8–72 字节"})
+	if len(oldPassword) == 0 || len(oldPassword) > 72 || len(newPassword) < 6 || len(newPassword) > 72 {
+		write(w, response{Code: 400, Message: "旧密码不能为空，新密码须为 6–20 个字符"})
 		return
 	}
 	account := currentUser(request)

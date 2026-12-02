@@ -269,7 +269,7 @@ func readCollectionRoomDetails(ctx context.Context, request playwright.APIReques
 		case collectRedBag:
 			var rows []json.RawMessage
 			if json.Unmarshal(data, &rows) == nil {
-				activities.RedBags = collectBrowserRedBagRows(rows, webRID, entry.RoomID, time.Now().Unix()+60)
+				activities.RedBags = collectBrowserRedBagRows(rows, webRID, entry.RoomID, time.Now().Unix()+60, entry.viewerCount(nil))
 			}
 		}
 	}
@@ -442,7 +442,7 @@ func waitForBrowserActivities(ctx context.Context, page playwright.Page, destina
 		if wanted&collectRedBag != 0 {
 			key := source{room.RoomID, collectRedBag}
 			for _, request := range pending[key] {
-				if records := readBrowserRedBags(request, webRID, room.RoomID); len(records) != 0 {
+				if records := readBrowserRedBags(request, webRID, room.RoomID, room.viewerCount(feedEntry)); len(records) != 0 {
 					activities.RedBags = records
 					wanted &^= collectRedBag
 					break
@@ -505,8 +505,12 @@ func readBrowserRoomEntry(request playwright.Request) (*browserRoomEntry, bool) 
 	return &entry, false
 }
 
-func (entry *browserRoomEntry) viewerCount() *int64 {
-	return browserLotteryCount(entry.OnlineTotal)
+func (entry *browserRoomEntry) viewerCount(feedEntry *browserRoomEntry) *int64 {
+	online := browserLotteryCount(entry.OnlineTotal)
+	if online == nil && feedEntry != nil && feedEntry != entry && feedEntry.RoomID == entry.RoomID {
+		online = browserLotteryCount(feedEntry.OnlineTotal)
+	}
+	return online
 }
 
 func browserLotteryRecord(webRID string, entry, feedEntry *browserRoomEntry, details *browserLottery) *collectedBrowserLottery {
@@ -523,10 +527,6 @@ func browserLotteryRecord(webRID string, entry, feedEntry *browserRoomEntry, det
 	}
 	if count == nil {
 		return nil
-	}
-	online := entry.viewerCount()
-	if online == nil && feedEntry != nil && feedEntry != entry && feedEntry.RoomID == entry.RoomID {
-		online = feedEntry.viewerCount()
 	}
 	joinTotal := browserLotteryOptionalCount(details.CandidateCount)
 	prizeCount := browserLotteryOptionalCount(details.PrizeCount)
@@ -547,7 +547,7 @@ func browserLotteryRecord(webRID string, entry, feedEntry *browserRoomEntry, det
 	lotteryName, prizeType := browserLotteryPrizeInfo(details.PrizeInfo)
 	return &collectedBrowserLottery{
 		WebRID: webRID, RoomID: entry.RoomID, LotteryID: details.ID, EndTime: details.DrawTime,
-		LuckyCount: *count, OnlineTotal: online, Type: kind,
+		LuckyCount: *count, OnlineTotal: entry.viewerCount(feedEntry), Type: kind,
 		JoinTotal: joinTotal, PrizeCount: prizeCount, Average: average,
 		LotteryName: lotteryName, PrizeType: prizeType, StartTime: browserLotteryCount(details.StartTime),
 		Conditions: string(details.Conditions),

@@ -1,4 +1,4 @@
-module qihang.local/server
+module zhisuan.local/server
 
 go 1.23
 

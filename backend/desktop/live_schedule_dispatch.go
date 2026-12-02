@@ -6,16 +6,38 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
 type scheduledBrowserTask struct {
 	liveLotteryRunMember
-	TemplateID           int64    `json:"templateId"`
-	BatchID              int64    `json:"batchId"`
-	ProfileID            string   `json:"profileId"`
-	Status               string   `json:"status"`
-	CollectionProfileIDs []string `json:"collectionProfileIds"`
+	TemplateID            int64    `json:"templateId"`
+	BatchID               int64    `json:"batchId"`
+	ProfileID             string   `json:"profileId"`
+	ExternalID            string   `json:"externalId,omitempty"`
+	Seq                   int      `json:"seq,omitempty"`
+	Status                string   `json:"status"`
+	CollectionProfileIDs  []string `json:"collectionProfileIds"`
+	CollectionExternalIDs []string `json:"collectionExternalIds,omitempty"`
+}
+
+func (workspace *Workspace) SetScheduledCollectionCookies(ctx context.Context, cookies []string) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台设置定时采集来源。"}
+	}
+	workspace.mu.Lock()
+	defer workspace.mu.Unlock()
+	if workspace.token == "" || workspace.userID <= 0 || ctx.Err() != nil {
+		return browserOpenResponse(errBrowserSessionChanged)
+	}
+	workspace.scheduledCollectionCookies = normalizeCollectionCookies(cookies)
+	if workspace.liveScheduleCancel == nil {
+		workspace.startLiveScheduleDispatchLocked(workspace.token)
+	} else {
+		workspace.wakeLiveScheduleDispatchLocked()
+	}
+	return apiResponse{Code: 200}
 }
 
 func (workspace *Workspace) startLiveScheduleDispatchLocked(token string) {
@@ -39,6 +61,7 @@ func (workspace *Workspace) clearLiveScheduleDispatchLocked() {
 		workspace.liveScheduleCancel = nil
 	}
 	workspace.liveScheduleChanged = nil
+	workspace.scheduledCollectionCookies = nil
 }
 
 func (workspace *Workspace) wakeLiveScheduleDispatchLocked() {
@@ -109,8 +132,21 @@ func (workspace *Workspace) dispatchLiveSchedules(ctx context.Context, token str
 	if reply.Code != 200 || json.Unmarshal(reply.Data, &tasks) != nil {
 		return
 	}
+	hasBitBrowserTasks := false
+	for _, task := range tasks {
+		if strings.TrimSpace(task.ExternalID) != "" {
+			hasBitBrowserTasks = true
+			break
+		}
+	}
+	if hasBitBrowserTasks {
+		manager := workspace.ensureBitBrowserManager()
+		if _, _, ok := manager.endpoint(); !ok {
+			manager.probe(ctx, workspace.loadSavedBitBrowserConfig(ctx, token))
+		}
+	}
 	home, err := localBrowserHome()
-	if err != nil {
+	if err != nil && !hasBitBrowserTasks {
 		return
 	}
 	workspace.mu.Lock()
@@ -119,14 +155,19 @@ func (workspace *Workspace) dispatchLiveSchedules(ctx context.Context, token str
 		return
 	}
 	tasks = slices.DeleteFunc(tasks, func(task scheduledBrowserTask) bool {
-		return task.ID <= 0 || task.WindowID <= 0 || task.TemplateID <= 0 || !browserProfileID.MatchString(task.ProfileID)
+		hasExternal := strings.TrimSpace(task.ExternalID) != ""
+		return task.ID <= 0 || task.WindowID <= 0 || task.TemplateID <= 0 || (!hasExternal && !browserProfileID.MatchString(task.ProfileID))
 	})
 	active := make(map[int64]bool, len(tasks))
 	collectionProfilesByRun := make(map[int64][]string)
+	collectionExternalsByRun := make(map[int64][]string)
 	for _, task := range tasks {
 		active[task.ID] = true
 		if task.CollectionProfileIDs != nil {
 			collectionProfilesByRun[task.ScheduleRunID] = task.CollectionProfileIDs
+		}
+		if task.CollectionExternalIDs != nil {
+			collectionExternalsByRun[task.ScheduleRunID] = task.CollectionExternalIDs
 		}
 	}
 	stoppingSchedules := make(map[int64]bool)
@@ -149,20 +190,38 @@ func (workspace *Workspace) dispatchLiveSchedules(ctx context.Context, token str
 		if job := workspace.liveLottery[task.ID]; job != nil {
 			job.scheduleDeadline.Store(task.ScheduleDeadline)
 		} else if task.Status == "waiting" && !stoppingSchedules[task.ScheduleID] && !stoppingWindows[task.WindowID] {
-			directory := filepath.Join(home, "PlaywrightProfiles", task.ProfileID)
+			var directory string
+			if extID := strings.TrimSpace(task.ExternalID); extID != "" {
+				directory = bitBrowserDirectory(extID)
+				workspace.browsers.mu.Lock()
+				if workspace.browsers.bitWindows == nil {
+					workspace.browsers.bitWindows = make(map[int64]bitBrowserWindowMeta)
+				}
+				workspace.browsers.bitWindows[task.WindowID] = bitBrowserWindowMeta{ExternalID: extID, Seq: task.Seq}
+				workspace.browsers.mu.Unlock()
+				workspace.browsers.rememberAccountWindow(directory, task.WindowID)
+			} else {
+				directory = filepath.Join(home, "PlaywrightProfiles", task.ProfileID)
+			}
 			profiles, listed := collectionProfilesByRun[task.ScheduleRunID]
+			externals := collectionExternalsByRun[task.ScheduleRunID]
 			if listed {
 				// The service supplies the full list once per run.
 				collectionProfilesByRun[task.ScheduleRunID] = nil
+				collectionExternalsByRun[task.ScheduleRunID] = nil
 			} else {
 				profiles = []string{task.ProfileID}
+				externals = []string{task.ExternalID}
 			}
-			for _, profile := range profiles {
-				if browserProfileID.MatchString(profile) {
-					source := filepath.Join(home, "PlaywrightProfiles", profile)
-					if !slices.Contains(collectionDirectories, source) {
-						collectionDirectories = append(collectionDirectories, source)
-					}
+			for i, profile := range profiles {
+				var source string
+				if i < len(externals) && strings.TrimSpace(externals[i]) != "" {
+					source = bitBrowserDirectory(externals[i])
+				} else if home != "" && browserProfileID.MatchString(profile) {
+					source = filepath.Join(home, "PlaywrightProfiles", profile)
+				}
+				if source != "" && !slices.Contains(collectionDirectories, source) {
+					collectionDirectories = append(collectionDirectories, source)
 				}
 			}
 			workspace.launchLiveLotteryLocked(task.liveLotteryRunMember, directory, token, task.TemplateID, task.BatchID, true)

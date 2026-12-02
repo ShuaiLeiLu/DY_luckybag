@@ -51,7 +51,7 @@ Windows 桌面客户端使用 `github.com/egoist/mygo` v0.10.0（Windows 上使�
 前端加载冒烟测试需要 Windows 上的 Playwright 运行时：
 
 ```powershell
-$env:QIHANG_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\QihangLocal\PlaywrightRuntime\1.61.1"
+$env:ZHISUAN_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\ZhisuanLocal\PlaywrightRuntime\1.61.1"
 go test ./backend/desktop -run TestFrontendLoadsWithoutErrors
 ```
 
@@ -61,7 +61,7 @@ go test ./backend/desktop -run TestFrontendLoadsWithoutErrors
 
 ```powershell
 docker compose up -d --build --wait
-.\build\windows-amd64\QihangLocal.exe
+.\build\windows-amd64\ZhisuanLocal.exe
 ```
 
 当前安装包和便携版位于 `build/windows-amd64/`，具体版本见 `mygo.json`。桌面登录页点击「创建账号」即可注册本地账号，不需要邀请码；没有预置的通用账号或密码。目标机需要 Windows x64、Microsoft Edge WebView2 Runtime 和 Docker Desktop 的 Linux 容器。服务运行时不调用原软件的远程账户、业务或更新服务。Go API 只发布到 `127.0.0.1:8788`，`/health` 会实际检查数据库连接。PostgreSQL 不发布宿主机端口，数据保存在 Compose 命名卷中。使用 `docker compose stop` 可以停止服务并保留数据。
@@ -71,7 +71,7 @@ docker compose up -d --build --wait
 使用 Go 1.27.3 或更新版本构建桌面端。首次构建需要拉取 Go 依赖、Docker 镜像及 NSIS 工具。准备好 Playwright Chromium 后，可以将构建产物导出到离线包。包内为程序和运行时，数据库内容保存在本机卷内。
 
 ```powershell
-$runtime = Join-Path $env:LOCALAPPDATA 'QihangLocal\PlaywrightRuntime\1.61.1'
+$runtime = Join-Path $env:LOCALAPPDATA 'ZhisuanLocal\PlaywrightRuntime\1.61.1'
 $env:PLAYWRIGHT_DRIVER_PATH = Join-Path $runtime 'driver'
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $runtime 'browsers'
 go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6100.0 install chromium --no-shell
@@ -100,7 +100,7 @@ docker compose pull postgres
 - 展开「任务模板 → 福袋轮次诊断（离线）」可用当前模板的预算和输入的轮次状态计算一次状态转换，查看下一槽位、结束原因、游标与累计值。时长状态以毫秒计，计算使用模板所选的免费优先、付费优先、按比例或按序列策略。
 - 轮次诊断按原版判断钻石消耗。仅粉丝团福袋使用 `spendDiamond`、`cycleSpendDiamond`，全付费红包使用 `redBagSpendDiamond`、`cycleRedBagSpendDiamond`。同时达到总额和单轮额度时优先显示总额已到。真实平台回执仍待验收。
 - 登录后进入「任务工作台」。在账号窗口选择已保存模板，点击「分配任务」绑定后点击「开始任务」；采集未运行时先准备并启动采集，成功后才启动任务。模板页分开显示列表和编辑区，定时计划结果在任务工作台查看。任务默认按启动时的模板配置执行，可停止，Go 服务重启后继续处理尚未完成的任务。原版没有独立测试抽屉，自 0.1.289 起已移除本机测试抽屉、测试参与记录和「启动测试」入口。
-- 「账号与分组」在本机数据库保存当前工作台账号的分组和浏览器窗口。Go 桌面用 Playwright 启动包内 Chromium，每个账号使用独立的持久资料目录。首次打开需要在新 Chromium 窗口内登录。浏览器资料保存在 `%LOCALAPPDATA%\QihangLocal\PlaywrightProfiles`，改名、移动分组、关闭和重开均使用同一资料。移除窗口只移除工作台记录。福袋任务使用所选账号窗口的浏览器资料。
+- 「账号与分组」在本机数据库保存当前工作台账号的分组和浏览器窗口。Go 桌面用 Playwright 启动包内 Chromium，每个账号使用独立的持久资料目录。首次打开需要在新 Chromium 窗口内登录。浏览器资料保存在 `%LOCALAPPDATA%\ZhisuanLocal\PlaywrightProfiles`，改名、移动分组、关闭和重开均使用同一资料。移除窗口只移除工作台记录。福袋任务使用所选账号窗口的浏览器资料。
 - 一批候选全部被筛掉时，福袋或红包任务会显示「暂无符合条件的候选，等待匹配」。等待分房期间保留旧候选的跳过原因，临时任务的休息截止继续有效；后续使用最新已保存模板重新分房。
 - 手动停止或定时时段结束时会把待参与的候选标为跳过，并清除休息计时。已有参与回执会保留，尚无开奖结果的记录显示「已登记，开奖未确认」。已确认的结果继续按原状态显示。
 - 模板改动在任务运行中按原版快照语义处理：已在途的分房按启动时配置执行，接收分房结果后同步的等待设置可用于当场开奖，下一场使用最新已保存模板。福袋与红包切换后，账号总参与、中奖及运行时长从新类型当前累计值重新起算。

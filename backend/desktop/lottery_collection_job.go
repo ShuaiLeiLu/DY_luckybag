@@ -431,7 +431,7 @@ func confirmCollectionAccountWithHeader(ctx context.Context, page playwright.Pag
 }
 
 func openCollectionAccountPage(ctx context.Context, page playwright.Page) error {
-	if err := openBrowserPage(page, liveHome); err != nil {
+	if err := loadBackgroundBrowserPage(page, liveHome); err != nil {
 		var status roomHTTPError
 		if errors.As(err, &status) && status == http.StatusTooManyRequests {
 			return errCollectionRateLimited

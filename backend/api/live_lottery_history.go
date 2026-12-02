@@ -38,7 +38,7 @@ func readLiveLotteryPrize(value any) (*liveLotteryPrize, bool) {
 	case "item", "gift":
 		name, _ := fields["name"].(string)
 		name = strings.TrimSpace(name)
-		if (kind == "item" && quantity == 1 || kind == "gift" && quantity > 0) && name != "" && historyText(name, 160) {
+		if quantity > 0 && name != "" && historyText(name, 160) {
 			prize := &liveLotteryPrize{Kind: kind, Name: name, Quantity: quantity}
 			if kind == "gift" {
 				if price, ok := redBagGiftPrices[name]; ok {
@@ -56,7 +56,7 @@ func (prize liveLotteryPrize) validForTask(kind string) bool {
 		(prize.Kind == "item" && kind == "lottery")
 }
 
-func insertLiveLotteryWin(ctx context.Context, tx pgx.Tx, owner int64, task *liveLotteryTask, now time.Time, prize *liveLotteryPrize) (*feishuWinNotification, error) {
+func recordLiveLotteryWin(ctx context.Context, tx pgx.Tx, owner int64, task *liveLotteryTask, now time.Time, prize *liveLotteryPrize, receiptSource string) (*feishuWinNotification, error) {
 	if task.ActivityID == nil || task.WebRID == nil {
 		return nil, errors.New("winning lottery task is missing its registered activity")
 	}
@@ -69,6 +69,11 @@ func insertLiveLotteryWin(ctx context.Context, tx pgx.Tx, owner int64, task *liv
 		where user_id=$1 and task_id=$2 and activity_id=$3 and task_type=$4`, owner, task.ID, *task.ActivityID, actualKind).Scan(&window, &group)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
+	}
+	notice := &feishuWinNotification{kind: actualKind, windowID: task.WindowID, windowName: window, prize: prize}
+	if actualKind == "lottery" && receiptSource == "platform" && prize == nil {
+		// The original query handler announces an unknown award without writing a prize detail.
+		return notice, nil
 	}
 	record := historyRecord{Kind: "winning", OccurredAt: now.Truncate(time.Microsecond), Group: group, Item: "福袋中奖"}
 	source, keyPrefix := liveLotteryMode, "live-lottery"
@@ -108,5 +113,5 @@ func insertLiveLotteryWin(ctx context.Context, tx pgx.Tx, owner int64, task *liv
 	if err != nil || inserted == 0 {
 		return nil, err
 	}
-	return &feishuWinNotification{kind: actualKind, windowID: task.WindowID, windowName: window, prize: prize}, nil
+	return notice, nil
 }

@@ -14,7 +14,7 @@
 | 采集房间和指标 | `collected_bag_rooms` | PostgreSQL | 桌面匹配、API 分房 | API |
 | 直播任务、尝试、通知 | `live_lottery_tasks` / `live_lottery_attempts` / `local_schedule_feishu_notices` | PostgreSQL | 桌面执行、前端状态 | API |
 | 当前登录 token、用户 ID | 桌面 `Workspace` | 内存 | 桌面 API 代理 | 桌面登录流程 |
-| Playwright 页面、浏览器资料 | 桌面 `workspaceBrowsers` | 内存 + `%LOCALAPPDATA%\QihangLocal\PlaywrightProfiles` | 桌面任务执行 | 桌面 |
+| Playwright 页面、浏览器资料 | 桌面 `workspaceBrowsers` | 内存 + `%LOCALAPPDATA%\ZhisuanLocal\PlaywrightProfiles` | 桌面任务执行 | 桌面 |
 | 采集运行状态 | 桌面 `Workspace.collection` | 内存 | 桌面状态查询 | 桌面 |
 | 直播运行状态 | 桌面 `Workspace.liveLottery` | 内存 | 桌面状态查询 | 桌面 |
 | 窗口置顶 | `window-topmost` 文件 | 本机文件 | 桌面启动 | 桌面设置 |

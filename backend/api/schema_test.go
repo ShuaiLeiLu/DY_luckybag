@@ -10,7 +10,7 @@ func TestSchemaSQLStable(t *testing.T) {
 	sum := sha256.Sum256([]byte(schemaSQL))
 	got := hex.EncodeToString(sum[:])
 	t.Logf("schema sha256: %s", got)
-	if got != "2ab16250ccef4f669a7f4af178f92a2d62b54bfeaa11d7bd50c20184daa9d231" {
+	if got != "79146cf9a602e2a5b0d00fc26919b17aa964f7e8baca026ec2260e5e5109fe29" {
 		t.Fatalf("schema SQL changed: %s", got)
 	}
 }

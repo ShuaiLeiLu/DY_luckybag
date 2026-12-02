@@ -2,7 +2,9 @@
 
 let backpackAccountFilter = 'all';
 let backpackInventories = new Map();
-let backpackGroupIds = new Set();
+let backpackQueriedAccounts = [];
+let selectedBackpackWindowId = null;
+let backpackCheckedIds = new Set();
 
 function backpackNormalizeGiftName(value) {
   return String(value || '')
@@ -13,10 +15,19 @@ function backpackNormalizeGiftName(value) {
 }
 
 function backpackGiftFilterNames() {
-  return String(get('backpack-gift-filter').value || '')
+  return String(get('backpack-gift-filter')?.value || '')
     .split(/[|,，、\n\r]+/)
     .map(name => name.trim())
     .filter(Boolean);
+}
+
+function formatBackpackExpiry(sec) {
+  const ts = Number(sec) || 0;
+  if (ts <= 0) return '长期有效';
+  const d = new Date(ts * 1000);
+  if (Number.isNaN(d.getTime())) return '长期有效';
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function backpackCleanableGiftCount(inventory, giftNames) {
@@ -26,7 +37,9 @@ function backpackCleanableGiftCount(inventory, giftNames) {
     const count = Number(gift.count) || 0;
     if (count <= 0) continue;
     if (!filters.length) {
-      total += count;
+      const price = Number(gift.diamondCount);
+      if (!Number.isFinite(price) || price === 0) total += count;
+      else total += count;
       continue;
     }
     const name = backpackNormalizeGiftName(gift.name);
@@ -37,398 +50,320 @@ function backpackCleanableGiftCount(inventory, giftNames) {
   return total;
 }
 
-function backpackClearPlan(accounts, giftNames, probeOnly) {
-  const rows = accounts.map(account => {
-    const inventory = backpackInventories.get(String(account.value));
-    return {
-      account,
-      inventory,
-      cleanable: inventory?.status === 'success' ? backpackCleanableGiftCount(inventory, giftNames) : 0,
-    };
-  });
-  const successful = rows.filter(item => item.inventory?.status === 'success');
-  if (successful.length === 0) {
-    return { error: '请先查询背包并勾选要清空的窗口' };
-  }
-  const runnable = probeOnly ? successful : successful.filter(item => item.cleanable > 0);
-  if (runnable.length === 0) {
-    return { error: giftNames.length ? '勾选的窗口背包里没有命中这些礼物，无需清空' : '勾选的窗口背包里都没有礼物，无需清空' };
-  }
-  return {
-    rows,
-    runnable,
-    skipped: rows.filter(item => !runnable.includes(item)),
-  };
-}
-
-async function startBackpackClear(accounts, roomUrl, giftNames, closeAfterRun, concurrency) {
-  const stop = get('stop-backpack-room-probe');
-  const status = 'backpack-room-probe-status';
-  roomUrl = String(roomUrl || '').trim();
-  if (!roomUrl) {
-    message(status, '请填写直播间地址，例如 https://live.douyin.com/123456', true);
-    return;
-  }
-  if (!/^https?:\/\//i.test(roomUrl)) {
-    message(status, '直播间地址需要以 http:// 或 https:// 开头', true);
-    return;
-  }
-  const probeOnly = get('backpack-clean-probe-only').checked;
-  const plan = backpackClearPlan(accounts, giftNames, probeOnly);
-  if (plan.error) {
-    message(status, plan.error, true);
-    return;
-  }
-  const probe = { stopping: false };
-  backpackRoomProbe = probe;
-  stop.disabled = false;
-  updateTaskAccountControls();
-  const results = get('backpack-room-probe-results');
-  const rows = plan.rows.map(item => {
-    const row = document.createElement('li');
-    row.textContent = `${item.account.dataset.windowName} · 等待执行`;
-    return row;
-  });
-  const rowByAccount = new Map(plan.rows.map((item, index) => [String(item.account.value), rows[index]]));
-  for (const item of plan.skipped) {
-    const row = rowByAccount.get(String(item.account.value));
-    if (!row) continue;
-    row.textContent = item.inventory?.status === 'success'
-      ? `${item.account.dataset.windowName} · 没有可用礼物，已跳过`
-      : `${item.account.dataset.windowName} · 背包未查询成功，已跳过`;
-  }
-  results.replaceChildren(...rows);
-  results.hidden = false;
-  const current = () => authenticated && backpackRoomProbe === probe;
-  let next = 0;
-  let completed = plan.skipped.length;
-  let confirmed = 0;
-  let diamonds = 0;
-  let unconfirmed = 0;
-  let stockOut = 0;
-  let failed = 0;
-  message(status, `正在${probeOnly ? '探测' : '清空'} ${completed}/${rows.length} 个窗口…`);
-  async function worker() {
-    while (current() && !probe.stopping && next < plan.runnable.length) {
-      const index = next++;
-      const account = plan.runnable[index].account;
-      const row = rowByAccount.get(String(account.value));
-      const name = account.dataset.windowName;
-      if (row) row.textContent = `${name} · 正在${probeOnly ? '探测' : '清空'}`;
-      try {
-        const reply = await window.mygo.call('Workspace.ClearBackpackGifts', Number(account.value), roomUrl, giftNames, closeAfterRun);
-        if (!current()) return;
-        const info = unwrap(reply);
-        if (info.skipped) {
-          if (row) row.textContent = `${name} · ${reply.message}`;
-        } else {
-          const title = document.createElement('strong');
-          title.textContent = name;
-          const count = Number(info.clickedCount) || 0;
-          const total = Number(info.clickCount) || 0;
-          const missing = Number(info.unconfirmedCount) || 0;
-          const empty = Number(info.stockOutCount) || 0;
-          const value = Number(info.sentDiamondTotal) || 0;
-          if (row) row.replaceChildren(title, ` · 平台确认 ${count}/${total} 件 · ${value} 钻 · 未确认 ${missing} · 库存不足 ${empty}`);
-          const gifts = Object.entries(info.sentByGift || {})
-            .filter(([, quantity]) => Number(quantity) > 0)
-            .map(([gift, quantity]) => `${gift}×${quantity}`)
-            .join('、');
-          if (gifts && row) row.append(` · ${gifts}`);
-          if (reply.message && row) row.append(` · ${reply.message}`);
-          confirmed += count;
-          diamonds += value;
-          unconfirmed += missing;
-          stockOut += empty;
-        }
-      } catch (error) {
-        if (!current()) return;
-        if (row) row.textContent = `${name} · ${error.message}`;
-        failed++;
-      }
-      completed++;
-      if (!probe.stopping) {
-        message(status, `正在${probeOnly ? '探测' : '清空'} ${completed}/${rows.length} 个窗口…`);
-        await new Promise(resolve => setTimeout(resolve, 800));
-      }
-    }
-  }
-  try {
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, plan.runnable.length)) }, worker));
-    if (!current()) return;
-    for (let index = next; index < plan.runnable.length; index++) {
-      const account = plan.runnable[index].account;
-      const row = rowByAccount.get(String(account.value));
-      if (row) row.textContent = `${account.dataset.windowName} · 未开始`;
-    }
-    const prefix = probe.stopping ? `已停止${probeOnly ? '探测' : '清空'}` : `${probeOnly ? '探测' : '清空'}结束`;
-    message(status, `${prefix}，完成 ${completed}/${rows.length} 个窗口；平台确认 ${confirmed} 件，${diamonds} 钻；未确认 ${unconfirmed}，库存不足 ${stockOut}${failed ? `，失败 ${failed}` : ''}。`, failed > 0 || unconfirmed > 0 || stockOut > 0);
-  } finally {
-    if (backpackRoomProbe === probe) {
-      backpackRoomProbe = undefined;
-      stop.disabled = true;
-    }
-  }
+function backpackHasGift(windowId) {
+  const inv = backpackInventories.get(String(windowId));
+  return inv?.status === 'success' && (inv.gifts || []).some(g => Number(g.count) > 0);
 }
 
 function backpackCheckedAccounts() {
-  return [...get('backpack-account-list').querySelectorAll('input[name="backpack-account-window"]:checked')];
+  return backpackQueriedAccounts
+    .filter(acc => backpackCheckedIds.has(String(acc.id)) && backpackInventories.get(String(acc.id))?.status === 'success')
+    .map(acc => ({ value: String(acc.id), dataset: { windowName: acc.name, groupName: acc.groupName } }));
 }
 
-function backpackAccountsForGroups() {
-  if (!backpackGroupIds.size) return backpackCheckedAccounts();
-  return [...get('backpack-account-list').querySelectorAll('input[name="backpack-account-window"]')]
-    .filter(input => backpackGroupIds.has(String(input.dataset.groupId)));
+function appendBackpackLog(text, isError = false) {
+  const list = get('backpack-room-probe-results');
+  if (!list) return;
+  const empty = list.querySelector('.backpack-log-empty');
+  if (empty) empty.remove();
+  const li = document.createElement('li');
+  if (isError) li.className = 'is-error';
+  const now = new Date();
+  const hhmmss = now.toLocaleTimeString('zh-CN', { hour12: false });
+  li.textContent = `[${hhmmss}] ${text}`;
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
 }
 
-function backpackHasGift(accountId) {
-  const inventory = backpackInventories.get(String(accountId));
-  return inventory?.status === 'success' && inventory.gifts.some(gift => Number(gift.count) > 0);
+function updateBackpackRunHeader({ total = 0, success = 0, failed = 0, skipped = 0, sentCount = 0, sentDiamonds = 0 } = {}) {
+  const summary = get('backpack-clean-summary');
+  if (summary) {
+    summary.textContent = `共 ${total} 个窗口（成功 ${success} · 失败 ${failed} · 跳过 ${skipped}） 已送出 ${sentCount} 个礼物 · 折合 ${sentDiamonds} 钻`;
+  }
+  const bar = get('backpack-clean-progress');
+  if (bar) {
+    const done = success + failed + skipped;
+    bar.value = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  }
+}
+
+function validateBackpackLiveRoomUrl(raw) {
+  const url = String(raw || '').trim();
+  if (!url) return { error: '请填写直播间地址，例如 https://live.douyin.com/123456' };
+  if (!/^https?:\/\/live\.douyin\.com\/\d+/i.test(url) && !/^https?:\/\//i.test(url)) {
+    return { error: '请输入有效的抖音直播间地址，例如 https://live.douyin.com/123456' };
+  }
+  return { url };
+}
+
+async function startBackpackClear(accounts, roomUrl, giftNames, closeAfterRun, concurrency) {
+  const check = validateBackpackLiveRoomUrl(roomUrl);
+  if (check.error) {
+    showToast(check.error, true);
+    return;
+  }
+  if (!accounts.length) {
+    showToast('请先查询背包并勾选要清空的窗口', true);
+    return;
+  }
+  const runnable = [];
+  let skipped = 0;
+  for (const acc of accounts) {
+    const inv = backpackInventories.get(String(acc.value));
+    if (inv?.status !== 'success') {
+      skipped++;
+      appendBackpackLog(`${acc.dataset.windowName}：未查询成功，已跳过`);
+      continue;
+    }
+    const cleanable = backpackCleanableGiftCount(inv, giftNames);
+    if (cleanable <= 0) {
+      skipped++;
+      appendBackpackLog(`${acc.dataset.windowName}：无匹配礼物，已跳过`);
+      continue;
+    }
+    runnable.push(acc);
+  }
+  const total = accounts.length;
+  updateBackpackRunHeader({ total, skipped });
+  if (!runnable.length) {
+    showToast(giftNames.length ? '勾选的窗口没有命中指定礼物' : '勾选的窗口暂无可清空礼物', true);
+    return;
+  }
+
+  const probe = { stopping: false };
+  backpackRoomProbe = probe;
+  syncBackpackCleanControls();
+  get('backpack-clean-panel')?.classList.remove('is-collapsed');
+
+  let next = 0;
+  let success = 0;
+  let failed = 0;
+  let sentCount = 0;
+  let sentDiamonds = 0;
+  const current = () => authenticated && backpackRoomProbe === probe;
+
+  async function worker() {
+    while (current() && !probe.stopping && next < runnable.length) {
+      const acc = runnable[next++];
+      const name = acc.dataset.windowName;
+      appendBackpackLog(`${name}：开始进入直播间送礼…`);
+      try {
+        const reply = await window.mygo.call('Workspace.ClearBackpackGifts', Number(acc.value), check.url, giftNames, closeAfterRun);
+        if (!current()) return;
+        const info = unwrap(reply);
+        if (info.skipped) {
+          skipped++;
+          appendBackpackLog(`${name}：${reply.message || '已跳过'}`);
+        } else {
+          const count = Number(info.clickedCount) || 0;
+          const value = Number(info.sentDiamondTotal) || 0;
+          sentCount += count;
+          sentDiamonds += value;
+          success++;
+          const gifts = Object.entries(info.sentByGift || {})
+            .filter(([, q]) => Number(q) > 0)
+            .map(([g, q]) => `${g}×${q}`)
+            .join('、');
+          appendBackpackLog(`${name}：送出 ${count} 件（折合 ${value} 钻）${gifts ? ' · ' + gifts : ''}`);
+        }
+      } catch (error) {
+        if (!current()) return;
+        failed++;
+        appendBackpackLog(`${name}：失败 - ${error.message || '未知错误'}`, true);
+      }
+      updateBackpackRunHeader({ total, success, failed, skipped, sentCount, sentDiamonds });
+      if (!probe.stopping) await new Promise(r => setTimeout(r, 500));
+    }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, runnable.length)) }, worker));
+    if (!current()) return;
+    showToast(probe.stopping ? '已停止送礼任务' : `送礼完成：成功 ${success}，失败 ${failed}，送出 ${sentCount} 件`);
+  } finally {
+    if (backpackRoomProbe === probe) {
+      backpackRoomProbe = undefined;
+      syncBackpackCleanControls();
+    }
+  }
 }
 
 function renderBackpackGroups() {
   const select = get('backpack-query-groups');
   if (!select) return;
-  const previous = new Set([...select.selectedOptions].map(option => option.value));
-  select.replaceChildren(...taskAccountCatalog.map(group => new Option(group.name, String(group.id), false, previous.has(String(group.id)))));
-  backpackGroupIds = new Set([...select.selectedOptions].map(option => option.value));
-  get('backpack-selected-groups').textContent = `已选 ${backpackGroupIds.size} 个分组`;
-}
-
-function applyBackpackGroupSelection() {
-  const groupIds = new Set([...get('backpack-query-groups').selectedOptions].map(option => option.value));
-  backpackGroupIds = groupIds;
-  for (const input of get('backpack-account-list').querySelectorAll('input[name="backpack-account-window"]')) {
-    input.checked = groupIds.has(String(input.dataset.groupId));
-  }
-  get('backpack-selected-groups').textContent = `已选 ${groupIds.size} 个分组`;
-  syncBackpackCleanControls();
-}
-
-function renderBackpackAccounts() {
-  const list = get('backpack-account-list');
-  if (!list) return;
-  renderBackpackGroups();
-  const selected = new Set(backpackCheckedAccounts().map(input => input.value));
-  let allCount = 0;
-  let giftCount = 0;
-  const nodes = [];
-  for (const group of taskAccountCatalog) {
-    const groupWindows = group.windows.filter(windowRecord =>
-      backpackAccountFilter !== 'gifts' || backpackHasGift(windowRecord.id)
-    );
-    if (backpackAccountFilter === 'gifts' && groupWindows.length === 0) continue;
-    const heading = document.createElement('h4');
-    heading.textContent = group.name;
-    nodes.push(heading);
-    for (const windowRecord of groupWindows) {
-      allCount++;
-      if (backpackHasGift(windowRecord.id)) giftCount++;
-      const inventory = backpackInventories.get(String(windowRecord.id));
-      const entry = document.createElement('div');
-      entry.className = 'backpack-account-entry';
-      const label = document.createElement('label');
-      label.className = 'checkbox-row backpack-account-row';
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.name = 'backpack-account-window';
-      input.value = String(windowRecord.id);
-      input.checked = selected.has(input.value);
-      input.dataset.windowName = windowRecord.name;
-      input.dataset.groupId = String(group.id);
-      input.addEventListener('change', syncBackpackCleanControls);
-      const text = document.createElement('span');
-      text.textContent = windowRecord.name;
-      label.append(input, text);
-      if (inventory) {
-        const badge = document.createElement('small');
-        badge.className = inventory.status === 'success' ? 'backpack-account-badge' : 'backpack-account-badge is-error';
-        badge.textContent = inventory.status === 'success'
-          ? `${inventory.diamonds} 钻 · ${inventory.gifts.length} 种`
-          : '查询失败';
-        label.append(badge);
-      }
-      entry.append(label);
-      const actions = document.createElement('span');
-      actions.className = 'backpack-account-actions';
-      const openWindow = recordButton('打开窗口', button => {
-        if (busy) return;
-        void run(button, 'backpack-room-probe-status', async () => {
-          const info = unwrap(await window.mygo.call('Workspace.OpenAccountPage', Number(windowRecord.id), 'https://www.douyin.com/user/self'));
-          if (info?.success !== true) throw new Error(info?.msg || info?.message || '打开窗口失败');
-          if (info.focused === false) {
-            message('backpack-room-probe-status', `窗口「${windowRecord.name}」已打开，但置前台失败：${info.focusError || '未知错误'}`, true);
-            return;
-          }
-          message('backpack-room-probe-status', `窗口「${windowRecord.name}」已打开。`);
-        });
-      }, 'btn-xs');
-      const openRoom = recordButton('打开直播间', button => {
-        if (busy) return;
-        const roomUrl = get('backpack-room-probe-url').value.trim();
-        if (!roomUrl) {
-          message('backpack-room-probe-status', '请先在上方填写直播间地址', true);
-          return;
-        }
-        if (!/^https?:\/\//i.test(roomUrl)) {
-          message('backpack-room-probe-status', '直播间地址需要以 http:// 或 https:// 开头', true);
-          return;
-        }
-        void run(button, 'backpack-room-probe-status', async () => {
-          const info = unwrap(await window.mygo.call('Workspace.OpenAccountRoom', Number(windowRecord.id), roomUrl));
-          if (info?.success !== true) throw new Error(info?.msg || info?.message || '打开直播间失败');
-          if (info.focused === false) {
-            message('backpack-room-probe-status', `窗口「${windowRecord.name}」已打开直播间，但置前台失败：${info.focusError || '未知错误'}`, true);
-            return;
-          }
-          message('backpack-room-probe-status', `窗口「${windowRecord.name}」已打开直播间。`);
-        });
-      }, 'btn-xs');
-      openRoom.dataset.backpackRoom = 'true';
-      const clearWindow = recordButton(get('backpack-clean-probe-only').checked ? '探测该窗口' : '清空该窗口', () => {
-        if (busy) return;
-        for (const item of get('backpack-account-list').querySelectorAll('input[name="backpack-account-window"]')) {
-          item.checked = item === input;
-        }
-        syncBackpackCleanControls();
-        get('backpack-room-probe-form').requestSubmit();
-      }, 'btn-xs');
-      clearWindow.dataset.backpackClear = 'true';
-      for (const button of [openWindow, openRoom, clearWindow]) {
-        button.addEventListener('click', event => {
-          event.preventDefault();
-          event.stopPropagation();
-        });
-      }
-      actions.append(openWindow, openRoom, clearWindow);
-      entry.append(actions);
-      nodes.push(entry);
-    }
-  }
-  if (!nodes.length) {
-    const empty = document.createElement('p');
-    empty.className = 'empty';
-    empty.textContent = taskAccountCatalog.length ? '当前筛选下没有账号。' : '暂无账号窗口。';
-    nodes.push(empty);
-  }
-  list.replaceChildren(...nodes);
-  get('backpack-account-tab-all').textContent = `全部（${taskAccountCatalog.reduce((sum, group) => sum + group.windows.length, 0)}）`;
-  get('backpack-account-tab-gifts').textContent = `有礼物（${giftCount}）`;
-  message('backpack-account-status', taskAccountCatalog.length ? '' : '请先在面板添加账号窗口。');
+  const savedIds = (() => {
+    try { return new Set((JSON.parse(localStorage.getItem('fuqi-backpack-query-groups')) || []).map(String)); }
+    catch { return new Set(); }
+  })();
+  const prev = select.options.length ? new Set([...select.selectedOptions].map(o => o.value)) : savedIds;
+  select.replaceChildren(...taskAccountCatalog.map(group =>
+    new Option(group.name, String(group.id), false, prev.has(String(group.id)))
+  ));
   syncBackpackCleanControls();
 }
 
 function syncBackpackCleanControls() {
-  const count = backpackCheckedAccounts().length;
-  const probeOnly = get('backpack-clean-probe-only').checked;
-  const start = get('start-backpack-room-probe');
-  start.textContent = `${probeOnly ? '开始探测' : '开始清空'}（${count}）`;
-  start.disabled = busy || count === 0;
-  start.title = probeOnly ? '' : '按原版逐件点击礼物并等待平台消耗回执；未确认和库存不足会如实计数';
-  get('stop-backpack-room-probe').textContent = '停止';
-  get('backpack-selected-groups').textContent = `已选 ${backpackGroupIds.size} 个分组`;
-  for (const button of document.querySelectorAll('[data-backpack-clear]')) {
-    button.textContent = probeOnly ? '探测该窗口' : '清空该窗口';
+  const select = get('backpack-query-groups');
+  const queryBtn = get('backpack-query-backpack');
+  if (queryBtn && select) {
+    queryBtn.disabled = busy || [...select.selectedOptions].length === 0;
   }
-  const hasRoomURL = Boolean(get('backpack-room-probe-url').value.trim());
-  for (const button of document.querySelectorAll('[data-backpack-room]')) {
-    button.disabled = !hasRoomURL;
+  const running = Boolean(backpackRoomProbe);
+  const startBtn = get('start-backpack-room-probe');
+  const stopBtn = get('stop-backpack-room-probe');
+  const checkedCount = backpackCheckedAccounts().length;
+  if (startBtn) {
+    startBtn.hidden = running;
+    startBtn.textContent = `开始清空（${checkedCount}）`;
+    startBtn.disabled = busy || running || checkedCount === 0;
+  }
+  if (stopBtn) {
+    stopBtn.hidden = !running;
+    stopBtn.disabled = Boolean(backpackRoomProbe?.stopping);
   }
 }
 
-function syncBackpackSelection(accounts) {
-  const ids = new Set(accounts.map(account => account.value));
-  for (const input of get('backpack-account-list').querySelectorAll('input[name="backpack-account-window"]')) {
-    input.checked = ids.has(input.value);
+function visibleBackpackAccounts() {
+  if (backpackAccountFilter === 'gifts') {
+    return backpackQueriedAccounts.filter(acc => backpackHasGift(acc.id));
   }
+  return backpackQueriedAccounts;
+}
+
+function renderBackpackAccounts() {
+  renderBackpackGroups();
+  const list = get('backpack-account-list');
+  if (!list) return;
+
+  const allQueryable = backpackQueriedAccounts.filter(acc => backpackInventories.get(String(acc.id))?.status === 'success');
+  const giftAccounts = backpackQueriedAccounts.filter(acc => backpackHasGift(acc.id));
+  get('backpack-account-tab-all-text').textContent = `全部（${backpackQueriedAccounts.length}）`;
+  get('backpack-account-tab-gifts-text').textContent = `有礼物（${giftAccounts.length}）`;
+
+  const checkAll = get('backpack-check-all');
+  if (checkAll) {
+    const checkedAll = allQueryable.filter(a => backpackCheckedIds.has(String(a.id))).length;
+    checkAll.disabled = allQueryable.length === 0;
+    checkAll.checked = allQueryable.length > 0 && checkedAll === allQueryable.length;
+    checkAll.indeterminate = checkedAll > 0 && checkedAll < allQueryable.length;
+  }
+  const checkGifts = get('backpack-check-gifts');
+  if (checkGifts) {
+    const checkedGifts = giftAccounts.filter(a => backpackCheckedIds.has(String(a.id))).length;
+    checkGifts.disabled = giftAccounts.length === 0;
+    checkGifts.checked = giftAccounts.length > 0 && checkedGifts === giftAccounts.length;
+    checkGifts.indeterminate = checkedGifts > 0 && checkedGifts < giftAccounts.length;
+  }
+
+  const summarySwitch = get('backpack-summary-switch');
+  if (summarySwitch) {
+    summarySwitch.classList.toggle('is-active', selectedBackpackWindowId === null);
+  }
+
+  if (!backpackQueriedAccounts.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '选择窗口分组后点击“查询背包”';
+    list.replaceChildren(empty);
+    renderBackpackRightPane();
+    syncBackpackCleanControls();
+    return;
+  }
+
+  const visible = visibleBackpackAccounts();
+  if (!visible.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前筛选下没有账号';
+    list.replaceChildren(empty);
+    renderBackpackRightPane();
+    syncBackpackCleanControls();
+    return;
+  }
+
+  list.replaceChildren(...visible.map(acc => {
+    const inv = backpackInventories.get(String(acc.id));
+    const failed = inv?.status !== 'success';
+    const totalCount = failed ? 0 : (inv.gifts || []).reduce((s, g) => s + (Number(g.count) || 0), 0);
+    const row = document.createElement('div');
+    row.className = 'backpack-sidebar-item' + (String(selectedBackpackWindowId) === String(acc.id) ? ' is-active' : '');
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.name = 'backpack-account-window';
+    cb.value = String(acc.id);
+    cb.disabled = failed;
+    cb.checked = !failed && backpackCheckedIds.has(String(acc.id));
+    cb.addEventListener('click', e => e.stopPropagation());
+    cb.addEventListener('change', () => {
+      if (cb.checked) backpackCheckedIds.add(String(acc.id));
+      else backpackCheckedIds.delete(String(acc.id));
+      renderBackpackAccounts();
+    });
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'backpack-sidebar-item__btn';
+    const seq = document.createElement('span');
+    seq.className = 'backpack-sidebar-item__seq';
+    seq.textContent = `#${acc.seq}`;
+    const meta = document.createElement('span');
+    meta.className = 'backpack-sidebar-item__meta';
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = acc.name;
+    const grpEl = document.createElement('small');
+    grpEl.textContent = acc.groupName;
+    meta.append(nameEl, grpEl);
+    const badge = document.createElement('span');
+    badge.className = 'backpack-account-badge' + (failed ? ' is-error' : '');
+    badge.textContent = failed ? '-' : `${totalCount} 件`;
+    btn.append(seq, meta, badge);
+    btn.addEventListener('click', () => {
+      selectedBackpackWindowId = acc.id;
+      renderBackpackAccounts();
+    });
+
+    row.append(cb, btn);
+    return row;
+  }));
+
+  renderBackpackRightPane();
   syncBackpackCleanControls();
 }
 
-function renderBackpackAccountDetail(inventory, account) {
-  const row = document.createElement('li');
-  const heading = document.createElement('strong');
-  heading.textContent = `${account.dataset.windowName} · ${inventory.diamonds} 钻`;
-  row.append(heading);
-  if (!inventory.gifts.length) {
-    row.append(' · 暂未读到礼物');
-    return row;
-  }
-  const gifts = document.createElement('ul');
-  for (const gift of inventory.gifts) {
-    const item = document.createElement('li');
-    const price = gift.diamondCount === undefined ? '' : ` · 单价 ${gift.diamondCount} 钻`;
-    const expiry = Number(gift.nextExpire) > 0 ? ` · ${reportTimestamp(Number(gift.nextExpire) * 1000)} 到期` : '';
-    item.textContent = `${gift.name} × ${gift.count}${price}${expiry}`;
-    gifts.append(item);
-  }
-  row.append(gifts);
-  return row;
-}
-
-async function queryAccountAssets(accounts, method, label, statusId) {
-  const results = get('task-wallet-results');
-  results.replaceChildren();
-  results.hidden = true;
-  backpackInventories = new Map();
-  renderBackpackSummary([]);
-  get('task-wallet-box').hidden = true;
-  let confirmed = 0;
-  for (const [index, account] of accounts.entries()) {
-    message(statusId, `正在查询${label} ${index + 1}/${accounts.length}…`);
-    const name = account.dataset.windowName;
-    try {
-      const inventory = unwrap(await window.mygo.call(method, Number(account.value)));
-      if (!authenticated) return;
-      const gifts = Array.isArray(inventory.gifts) ? inventory.gifts : [];
-      const normalized = { diamonds: inventory.diamonds ?? 0, gifts };
-      backpackInventories.set(account.value, { ...normalized, status: 'success' });
-      results.append(renderBackpackAccountDetail(normalized, account));
-      confirmed++;
-    } catch (error) {
-      if (!authenticated) return;
-      backpackInventories.set(account.value, { diamonds: 0, gifts: [], status: 'error', message: error.message });
-      const row = document.createElement('li');
-      row.textContent = `${name} · ${error.message}`;
-      results.append(row);
-    }
-  }
-  results.hidden = false;
-  get('task-wallet-box').hidden = false;
-  renderBackpackSummary([...backpackInventories].map(([accountId, inventory]) => ({ accountId, gifts: inventory.gifts })));
-  renderBackpackAccounts();
-  const summary = label === '钱包'
-    ? `已确认 ${confirmed}/${accounts.length} 个钱包余额。`
-    : `已完成 ${confirmed}/${accounts.length} 个账号的钱包与背包查询。`;
-  message(statusId, summary, confirmed !== accounts.length);
-}
-
-function renderBackpackSummary(inventories) {
-  const summary = get('task-backpack-summary');
-  const list = get('task-backpack-gifts');
-  const valuation = get('task-backpack-value');
-  const stock = get('task-backpack-stock');
+function aggregateBackpackData() {
   const groups = new Map();
   let totalValue = 0;
   let unknownPriceCount = 0;
   let totalGifts = 0;
   let nextExpiry = Infinity;
-  for (const { accountId, gifts } of inventories) {
-    for (const gift of gifts) {
+  let successCount = 0;
+  let failedCount = 0;
+
+  for (const acc of backpackQueriedAccounts) {
+    const inv = backpackInventories.get(String(acc.id));
+    if (!inv) continue;
+    if (inv.status !== 'success') {
+      failedCount++;
+      continue;
+    }
+    successCount++;
+    for (const gift of inv.gifts || []) {
       const quantity = Number(gift.count);
       if (!Number.isFinite(quantity) || quantity <= 0) continue;
       const key = String(gift.propDefId || gift.giftId || gift.name || gift.key);
       if (!groups.has(key)) {
-        groups.set(key, { name: gift.name || '未知道具', total: 0, accounts: new Set(), batches: new Map() });
+        groups.set(key, { name: gift.name || '未知道具', total: 0, accounts: new Set(), batches: new Map(), price: undefined });
       }
       const group = groups.get(key);
       group.total += quantity;
       totalGifts += quantity;
-      group.accounts.add(accountId);
+      group.accounts.add(String(acc.id));
       const price = gift.diamondCount;
       const unitValue = Number(price);
       if (price != null && price !== '' && Number.isFinite(unitValue)) {
         totalValue += quantity * unitValue;
-        if (group.price === undefined) group.price = price;
+        if (group.price === undefined) group.price = unitValue;
       } else {
         unknownPriceCount += quantity;
       }
@@ -437,76 +372,298 @@ function renderBackpackSummary(inventories) {
       group.batches.set(timestamp, (group.batches.get(timestamp) ?? 0) + quantity);
     }
   }
-  const rows = [...groups.values()].sort((left, right) => right.total - left.total || left.name.localeCompare(right.name, 'zh-CN'));
-  list.replaceChildren(...rows.map(group => {
-    const row = document.createElement('li');
-    const title = document.createElement('strong');
-    title.textContent = `${group.name} × ${group.total}`;
-    row.append(title, ` · ${group.accounts.size} 个账号`);
-    if (group.price !== undefined) row.append(` · 单价 ${group.price} 钻`);
-    return row;
-  }));
-  summary.hidden = rows.length === 0;
-  if (summary.hidden) summary.open = false;
-  valuation.hidden = summary.hidden;
-  const label = unknownPriceCount ? '已知单价礼物估值' : '礼物估值';
-  valuation.textContent = valuation.hidden ? '' : `${label} ${totalValue} 钻`;
-  stock.hidden = inventories.length === 0;
-  const expiry = Number.isFinite(nextExpiry) ? reportTimestamp(nextExpiry * 1000) : '—';
-  stock.textContent = stock.hidden ? '' : `礼物总数 ${totalGifts} 件 · 最近到期 ${expiry}`;
-  get('backpack-summary-windows').textContent = String(inventories.length);
-  get('backpack-summary-success').textContent = String([...backpackInventories.values()].filter(value => value.status === 'success').length);
-  get('backpack-summary-kinds').textContent = String(rows.length);
-  get('backpack-summary-count').textContent = String(totalGifts);
-  get('backpack-summary-value').textContent = `${totalValue} 钻`;
-  get('backpack-summary-expiry').textContent = expiry;
+  const items = [...groups.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'zh-CN'));
+  return { items, totalValue, unknownPriceCount, totalGifts, nextExpiry, successCount, failedCount };
 }
 
+function renderBackpackSummary() {
+  renderBackpackRightPane();
+}
+
+function renderBackpackRightPane() {
+  const agg = aggregateBackpackData();
+  const kindCountEl = get('backpack-summary-switch-count');
+  if (kindCountEl) kindCountEl.textContent = `${agg.items.length} 种`;
+
+  const aggregatePane = get('backpack-aggregate-pane');
+  const detailPane = get('backpack-detail-pane');
+  if (!aggregatePane || !detailPane) return;
+
+  if (selectedBackpackWindowId === null) {
+    aggregatePane.hidden = false;
+    detailPane.hidden = true;
+    get('backpack-summary-windows').textContent = String(backpackQueriedAccounts.length);
+    get('backpack-summary-success').textContent = String(agg.successCount);
+    const failedWrap = get('backpack-summary-failed-wrap');
+    if (failedWrap) {
+      failedWrap.hidden = agg.failedCount === 0;
+      get('backpack-summary-failed').textContent = String(agg.failedCount);
+    }
+    get('backpack-summary-kinds').textContent = String(agg.items.length);
+    get('backpack-summary-count').textContent = String(agg.totalGifts);
+    get('backpack-summary-value-label').textContent = agg.unknownPriceCount > 0 ? '已知礼物价值' : '礼物总价值';
+    get('backpack-summary-value').textContent = `${agg.totalValue} 钻`;
+    get('backpack-summary-expiry').textContent = agg.totalGifts === 0
+      ? '-'
+      : Number.isFinite(agg.nextExpiry) ? formatBackpackExpiry(agg.nextExpiry) : '长期有效';
+
+    const grid = get('task-backpack-gifts');
+    if (!agg.items.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = backpackQueriedAccounts.length ? '查询窗口暂无背包礼物' : '选择窗口分组后点击“查询背包”';
+      grid.replaceChildren(empty);
+      return;
+    }
+    grid.replaceChildren(...agg.items.map(item => {
+      const card = document.createElement('li');
+      card.className = 'backpack-gift-card';
+      const head = document.createElement('div');
+      head.className = 'backpack-gift-card__head';
+      const icon = document.createElement('span');
+      icon.className = 'backpack-gift-card__icon';
+      icon.textContent = '礼';
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'backpack-gift-card__title';
+      const name = document.createElement('strong');
+      name.textContent = item.name;
+      const priceTag = document.createElement('small');
+      priceTag.textContent = item.price === undefined ? '价值未知' : item.price === 0 ? '免费' : `${item.price} 钻`;
+      titleWrap.append(name, priceTag);
+      const qty = document.createElement('strong');
+      qty.className = 'backpack-gift-card__qty';
+      qty.textContent = `×${item.total}`;
+      head.append(icon, titleWrap, qty);
+
+      const sub = document.createElement('div');
+      sub.className = 'backpack-gift-card__sub';
+      sub.textContent = `来自 ${item.accounts.size} 个账号 · 小计 ${item.price ? item.price * item.total : 0} 钻`;
+
+      const batches = document.createElement('ul');
+      batches.className = 'backpack-gift-card__batches';
+      for (const [ts, count] of [...item.batches].sort(([a], [b]) => (a || Infinity) - (b || Infinity))) {
+        const b = document.createElement('li');
+        b.textContent = `${formatBackpackExpiry(ts)} ×${count}`;
+        batches.append(b);
+      }
+      card.append(head, sub, batches);
+      return card;
+    }));
+    return;
+  }
+
+  aggregatePane.hidden = true;
+  detailPane.hidden = false;
+  const acc = backpackQueriedAccounts.find(a => String(a.id) === String(selectedBackpackWindowId));
+  if (!acc) {
+    selectedBackpackWindowId = null;
+    renderBackpackRightPane();
+    return;
+  }
+  const inv = backpackInventories.get(String(acc.id));
+  get('backpack-detail-title').textContent = `窗口：${acc.name} · 序号：#${acc.seq} · 分组：${acc.groupName}`;
+  const statusTag = get('backpack-detail-status');
+  statusTag.className = 'status-tag ' + (inv?.status === 'success' ? 'status-tag--running' : 'status-tag--error');
+  statusTag.textContent = inv?.status === 'success' ? '查询成功' : '查询失败';
+  get('backpack-detail-wallet').textContent = `钱包钻石 ${inv?.diamonds ?? 0}`;
+
+  const body = get('backpack-detail-gifts');
+  if (inv?.status !== 'success') {
+    const err = document.createElement('p');
+    err.className = 'empty message';
+    err.dataset.error = 'true';
+    err.textContent = inv?.message || '该窗口背包查询失败';
+    body.replaceChildren(err);
+    return;
+  }
+  const gifts = (inv.gifts || []).filter(g => Number(g.count) > 0);
+  if (!gifts.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '该账号暂无礼物';
+    body.replaceChildren(empty);
+    return;
+  }
+  body.replaceChildren(...gifts.map(gift => {
+    const card = document.createElement('li');
+    card.className = 'backpack-gift-card';
+    const head = document.createElement('div');
+    head.className = 'backpack-gift-card__head';
+    const icon = document.createElement('span');
+    icon.className = 'backpack-gift-card__icon';
+    icon.textContent = '礼';
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'backpack-gift-card__title';
+    const name = document.createElement('strong');
+    name.textContent = gift.name || '未知道具';
+    const price = gift.diamondCount == null ? '价值未知' : Number(gift.diamondCount) === 0 ? '免费' : `${gift.diamondCount} 钻`;
+    const sub = document.createElement('small');
+    sub.textContent = `${price} · ${formatBackpackExpiry(gift.nextExpire)}`;
+    titleWrap.append(name, sub);
+    const qty = document.createElement('strong');
+    qty.className = 'backpack-gift-card__qty';
+    qty.textContent = `×${gift.count}`;
+    head.append(icon, titleWrap, qty);
+    card.append(head);
+    return card;
+  }));
+}
+
+async function queryBackpackForAccounts(accounts, preserveExisting = false) {
+  if (!preserveExisting) {
+    backpackInventories = new Map();
+    backpackQueriedAccounts = accounts;
+    backpackCheckedIds.clear();
+    selectedBackpackWindowId = null;
+  }
+  const filterNames = backpackGiftFilterNames();
+  for (const [idx, acc] of accounts.entries()) {
+    appendBackpackLog(`正在查询窗口 ${acc.name} (${idx + 1}/${accounts.length})…`);
+    try {
+      const inv = unwrap(await window.mygo.call('Workspace.ReadAccountBackpack', Number(acc.id)));
+      if (!authenticated) return;
+      const gifts = Array.isArray(inv.gifts) ? inv.gifts : [];
+      const record = { diamonds: inv.diamonds ?? 0, gifts, status: 'success' };
+      backpackInventories.set(String(acc.id), record);
+      if (backpackCleanableGiftCount(record, filterNames) > 0) {
+        backpackCheckedIds.add(String(acc.id));
+      } else {
+        backpackCheckedIds.delete(String(acc.id));
+      }
+    } catch (error) {
+      if (!authenticated) return;
+      backpackInventories.set(String(acc.id), { diamonds: 0, gifts: [], status: 'error', message: error.message });
+      backpackCheckedIds.delete(String(acc.id));
+      appendBackpackLog(`${acc.name}：查询失败 - ${error.message}`, true);
+    }
+    renderBackpackAccounts();
+  }
+  showToast(`背包查询完成（共 ${accounts.length} 个窗口）`);
+}
+
+get('backpack-summary-switch')?.addEventListener('click', () => {
+  selectedBackpackWindowId = null;
+  renderBackpackAccounts();
+});
+
 for (const button of document.querySelectorAll('[data-backpack-filter]')) {
-  button.addEventListener('click', () => {
+  button.addEventListener('click', event => {
+    if (event.target.matches('input[type="checkbox"]')) return;
     backpackAccountFilter = button.dataset.backpackFilter;
     for (const item of document.querySelectorAll('[data-backpack-filter]')) {
+      item.classList.toggle('is-active', item === button);
       item.setAttribute('aria-selected', String(item === button));
     }
     renderBackpackAccounts();
   });
 }
-get('backpack-query-groups').addEventListener('change', applyBackpackGroupSelection);
-get('backpack-select-all-groups').addEventListener('click', () => {
-  for (const option of get('backpack-query-groups').options) option.selected = true;
-  applyBackpackGroupSelection();
+
+get('backpack-check-all')?.addEventListener('change', event => {
+  const targets = backpackQueriedAccounts.filter(a => backpackInventories.get(String(a.id))?.status === 'success');
+  for (const acc of targets) {
+    if (event.currentTarget.checked) backpackCheckedIds.add(String(acc.id));
+    else backpackCheckedIds.delete(String(acc.id));
+  }
+  renderBackpackAccounts();
 });
-get('backpack-clear-groups').addEventListener('click', () => {
-  for (const option of get('backpack-query-groups').options) option.selected = false;
-  applyBackpackGroupSelection();
-  for (const input of get('backpack-account-list').querySelectorAll('input[name="backpack-account-window"]')) input.checked = false;
+
+get('backpack-check-gifts')?.addEventListener('change', event => {
+  const targets = backpackQueriedAccounts.filter(a => backpackHasGift(a.id));
+  for (const acc of targets) {
+    if (event.currentTarget.checked) backpackCheckedIds.add(String(acc.id));
+    else backpackCheckedIds.delete(String(acc.id));
+  }
+  renderBackpackAccounts();
+});
+
+get('backpack-query-groups')?.addEventListener('change', () => {
+  try {
+    const ids = [...get('backpack-query-groups').selectedOptions].map(o => o.value);
+    localStorage.setItem('fuqi-backpack-query-groups', JSON.stringify(ids));
+  } catch { /* ignore */ }
   syncBackpackCleanControls();
 });
-get('backpack-clean-probe-only').addEventListener('change', syncBackpackCleanControls);
-get('backpack-room-probe-url').addEventListener('input', syncBackpackCleanControls);
-get('refresh-backpack-accounts').addEventListener('click', () => { if (!busy) void refreshTaskAccounts(); });
+let backpackOpBusy = false;
+async function runBackpackAction(button, fn) {
+  if (backpackOpBusy) return;
+  backpackOpBusy = true;
+  if (button) button.disabled = true;
+  try {
+    await fn();
+  } catch (error) {
+    if (authenticated) showToast(error.message || '操作失败', true);
+  } finally {
+    backpackOpBusy = false;
+    if (button) button.disabled = false;
+    syncBackpackCleanControls();
+  }
+}
 
-for (const [id, method, label] of [
-  ['task-account-wallet', 'Workspace.ReadAccountWallet', '钱包'],
-  ['task-account-backpack', 'Workspace.ReadAccountBackpack', '钱包与背包'],
-]) get(id)?.addEventListener('click', () => {
-  const accounts = selectedTaskAccounts();
-  if (accounts.length === 0 || busy) return;
-  openView('backpack');
-  renderBackpackAccounts();
-  syncBackpackSelection(accounts);
-  void run(get(id === 'task-account-wallet' ? 'backpack-query-backpack' : 'backpack-query-backpack'), 'backpack-status',
-    () => queryAccountAssets(accounts, method, label, 'backpack-status'));
-});
-
-get('backpack-query-backpack').addEventListener('click', event => {
-  const accounts = backpackAccountsForGroups();
-  if (accounts.length === 0) {
-    message('backpack-status', '请选择分组或勾选账号。', true);
+get('backpack-query-backpack')?.addEventListener('click', event => {
+  const groupIds = new Set([...get('backpack-query-groups').selectedOptions].map(o => String(o.value)));
+  if (!groupIds.size || backpackOpBusy) return;
+  const accounts = [];
+  let seq = 1;
+  for (const group of taskAccountCatalog) {
+    if (!groupIds.has(String(group.id))) continue;
+    for (const win of group.windows || []) {
+      const actualSeq = Number(win.seq) > 0 ? Number(win.seq) : seq;
+      seq++;
+      accounts.push({ id: win.id, seq: actualSeq, name: win.name, groupId: group.id, groupName: group.name });
+    }
+  }
+  if (!accounts.length) {
+    showToast('所选分组暂无窗口', true);
     return;
   }
-  if (busy) return;
-  void run(event.currentTarget, 'backpack-status', () => queryAccountAssets(accounts, 'Workspace.ReadAccountBackpack', '钱包与背包', 'backpack-status'));
+  void runBackpackAction(event.currentTarget, () => queryBackpackForAccounts(accounts, false));
+});
+
+get('backpack-detail-requery')?.addEventListener('click', event => {
+  const acc = backpackQueriedAccounts.find(a => String(a.id) === String(selectedBackpackWindowId));
+  if (!acc || backpackOpBusy) return;
+  void runBackpackAction(event.currentTarget, () => queryBackpackForAccounts([acc], true));
+});
+
+get('backpack-detail-open-window')?.addEventListener('click', event => {
+  const acc = backpackQueriedAccounts.find(a => String(a.id) === String(selectedBackpackWindowId));
+  if (!acc) return;
+  void runBackpackAction(event.currentTarget, async () => {
+    const info = unwrap(await window.mygo.call('Workspace.OpenAccountPage', Number(acc.id), 'https://www.douyin.com/user/self'));
+    if (info?.success !== true) throw new Error(info?.msg || info?.message || '打开窗口失败');
+    showToast(`窗口「${acc.name}」已打开`);
+  });
+});
+
+get('backpack-detail-open-room')?.addEventListener('click', event => {
+  const acc = backpackQueriedAccounts.find(a => String(a.id) === String(selectedBackpackWindowId));
+  if (!acc) return;
+  const check = validateBackpackLiveRoomUrl(get('backpack-room-probe-url').value);
+  if (check.error) {
+    showToast(check.error, true);
+    return;
+  }
+  void runBackpackAction(event.currentTarget, async () => {
+    const info = unwrap(await window.mygo.call('Workspace.OpenAccountRoom', Number(acc.id), check.url));
+    if (info?.success !== true) throw new Error(info?.msg || info?.message || '打开直播间失败');
+    showToast(`窗口「${acc.name}」已打开直播间`);
+  });
+});
+
+get('backpack-detail-clean-single')?.addEventListener('click', event => {
+  const acc = backpackQueriedAccounts.find(a => String(a.id) === String(selectedBackpackWindowId));
+  if (!acc || backpackOpBusy) return;
+  const roomUrl = get('backpack-room-probe-url').value.trim();
+  const giftNames = backpackGiftFilterNames();
+  const closeAfterRun = get('backpack-room-probe-close').checked;
+  void runBackpackAction(event.currentTarget, () => startBackpackClear(
+    [{ value: String(acc.id), dataset: { windowName: acc.name, groupName: acc.groupName } }],
+    roomUrl, giftNames, closeAfterRun, 1
+  ));
+});
+
+get('backpack-clean-toggle')?.addEventListener('click', () => {
+  get('backpack-clean-panel')?.classList.toggle('is-collapsed');
 });
 
 renderBackpackGroups();

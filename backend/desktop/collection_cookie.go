@@ -356,29 +356,8 @@ func collectionCookieValue(header, name string) string {
 }
 
 func (workspace *Workspace) runCookieLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string, headers []string, startup chan error) {
-	defer job.cancel()
-	sources, cleanup, err := workspace.openCookieCollectionSources(ctx, headers)
-	if startup != nil {
-		startup <- err
-	}
-	if err == nil {
-		workspace.mu.Lock()
-		job.groupSources, job.state.SourceCount = sources, len(sources)
-		workspace.mu.Unlock()
-		err = workspace.scanLotterySources(ctx, token, sources, int(math.Ceil(job.state.ThreadCount)), cleanup, nil,
-			func(checked, lotteries, redBags int) {
-				workspace.mu.Lock()
-				job.state.Checked += checked
-				job.state.LotteryLiveRoomCount += lotteries
-				job.state.RedBagLiveRoomCount += redBags
-				job.state.Submitted = job.state.LotteryLiveRoomCount + job.state.RedBagLiveRoomCount
-				workspace.mu.Unlock()
-			})
-	}
-	if cleanup != nil {
-		cleanup()
-	}
-	workspace.finishLotteryCollection(ctx, job, token, err)
+	// 1:1 with 启航 2.0.10 worker.jsc: pure-HTTP collection with a_bogus + msToken (zero Chromium launched).
+	workspace.runHTTPCookieLotteryCollection(ctx, job, token, headers, startup)
 }
 
 func (workspace *Workspace) runRunningAccountLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string) {

@@ -24,6 +24,8 @@ type assignedTaskRoom struct {
 	RedBagFindTimeoutSeconds  int64                `json:"redBagFindTimeoutSeconds,omitempty"`
 	AutoPauseLive             bool                 `json:"autoPauseLive,omitempty"`
 	CloseBrowserAfterBagOpen  bool                 `json:"closeBrowserAfterBagOpen,omitempty"`
+	CloseBrowserWhenNoMatch   bool                 `json:"closeBrowserWhenNoMatch,omitempty"`
+	DisableBalanceCheck       bool                 `json:"disableBalanceCheck,omitempty"`
 	BeforeJoinWait            *activityTimingRange `json:"beforeJoinWait,omitempty"`
 	PreciseSecondJoin         *activityTimingRange `json:"preciseSecondJoin,omitempty"`
 	SecondInspectMinimum      *float64             `json:"secondInspectMinimum,omitempty"`
@@ -110,7 +112,23 @@ func templateMatchCriteria(config map[string]any, lotteryScope string) (collecte
 				setNumber(bound[0], lotteryMatchNumber(field))
 			}
 		}
-		for _, bound := range [][2]string{{"maxOnlineTotal", "smallLimitOnlineTotal"}, {"minLuckyCount", "smallMiniMumPackageSize"}, {"minHitRate", "hitRate"}} {
+		switch legacyChoice(config["lotteryRange"]) {
+		case "small":
+			setNumber("maxAverageDiamond", 10)
+		case "large":
+			setNumber("minAverageDiamond", 11)
+		case "custom":
+			if value, ok := optionalBagRangeNumber(legacySetting(config, "minAverageDiamond")["value"]); ok {
+				setNumber("minAverageDiamond", value)
+			}
+			if value, ok := optionalBagRangeNumber(legacySetting(config, "maxAverageDiamond")["value"]); ok {
+				setNumber("maxAverageDiamond", value)
+			}
+		}
+		if field, _ := config["smallMiniMumPackageSize"].(map[string]any); bagJSONTruthy(field["enabled"]) {
+			setNumber("minLuckyCount", minimumPackageSizeNumber(field, lotteryScope == "fansClubOnly"))
+		}
+		for _, bound := range [][2]string{{"maxOnlineTotal", "smallLimitOnlineTotal"}, {"minHitRate", "hitRate"}} {
 			field, _ := config[bound[1]].(map[string]any)
 			if bagJSONTruthy(field["enabled"]) {
 				setNumber(bound[0], lotteryMatchNumber(field))
@@ -350,6 +368,15 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 	matched := matchTaskRoom(criteria, rooms, skippedIDs, now)
 	matched.RequestID = result.RequestID
 	result = matched
+	assignment := assignedTaskRoom{collectedMatchResult: result}
+	if liveTask && result.Status == "NO_MATCH" {
+		err := db.QueryRow(ctx, `select value->'closeBrowserWhenNoMatch' is not distinct from 'true'::jsonb
+			from diagnostics where username=$1`, who(r)).Scan(&assignment.CloseBrowserWhenNoMatch)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			serverError(w, err)
+			return
+		}
+	}
 	if tx != nil && result.Status == "NO_MATCH" && task.Progress != nil {
 		message := result.Message
 		if task.Progress.MatchMessage != message {
@@ -363,7 +390,6 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	assignment := assignedTaskRoom{collectedMatchResult: result}
 	if result.Room != nil {
 		room := result.Room
 		assignment.BeforeJoinWait = readActivityTimingRange(config, "beforeJoinWait", "beforeJoinWaitMinSeconds", "beforeJoinWaitMaxSeconds")
@@ -391,16 +417,20 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 		}
 		timeoutKey := "lotteryRoomLoadTimeoutSeconds"
 		findKey := "lotteryFindTimeoutSeconds"
+		balanceKey := "insufficientBalanceAction"
 		if criteria.kind == "redBag" {
 			timeoutKey = "redBagRoomLoadTimeoutSeconds"
 			findKey = "redBagFindTimeoutSeconds"
+			balanceKey = "redBagInsufficientBalanceAction"
 		}
 		var timeout, find, paused, closeAfterDraw json.RawMessage
-		if err := db.QueryRow(ctx, `select value->($2::text),value->($3::text),value->'autoPauseLive',value->'closeBrowserAfterBagOpen'
-			from diagnostics where username=$1`, who(r), timeoutKey, findKey).Scan(&timeout, &find, &paused, &closeAfterDraw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		var balanceAction string
+		if err := db.QueryRow(ctx, `select value->($2::text),value->($3::text),value->'autoPauseLive',value->'closeBrowserAfterBagOpen',coalesce(value->>($4::text),'')
+			from diagnostics where username=$1`, who(r), timeoutKey, findKey, balanceKey).Scan(&timeout, &find, &paused, &closeAfterDraw, &balanceAction); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			serverError(w, err)
 			return
 		}
+		assignment.DisableBalanceCheck = balanceAction == "off"
 		var loadSeconds, findSeconds int64
 		if json.Unmarshal(timeout, &loadSeconds) == nil && loadSeconds > 0 {
 			assignment.RoomLoadTimeoutSeconds = loadSeconds

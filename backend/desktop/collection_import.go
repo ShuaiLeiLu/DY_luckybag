@@ -18,6 +18,7 @@ type collectionCookieImportGroup struct {
 	Name    string `json:"name"`
 	Windows []struct {
 		ID   int64  `json:"id"`
+		Seq  int    `json:"seq"`
 		Name string `json:"name"`
 	} `json:"windows"`
 }
@@ -66,8 +67,12 @@ func selectedCollectionCookieWindows(groups []collectionCookieImportGroup, group
 			if window.ID <= 0 {
 				continue
 			}
+			seq := window.Seq
+			if seq <= 0 {
+				seq = len(windows) + 1
+			}
 			windows = append(windows, collectionCookieImportWindow{
-				Seq:       len(windows) + 1,
+				Seq:       seq,
 				GroupName: group.Name,
 				WindowID:  window.ID,
 			})
@@ -175,15 +180,33 @@ func (workspace *Workspace) ImportCollectionCookiesFromGroups(ctx context.Contex
 			result.DetailFailed++
 			continue
 		}
-		cookies, err := workspace.browsers.readProfileCookies(directory, check)
-		if err != nil {
-			result.DetailFailed++
-			continue
-		}
-		header := collectionCookieHeader(cookies)
-		if header == "" {
-			result.Empty++
-			continue
+		var header string
+		if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
+			bitHeader, isEmpty, isMalformed, err := workspace.ensureBitBrowserManager().windowDetailCookie(ctx, bitID)
+			if err != nil {
+				result.DetailFailed++
+				continue
+			}
+			if isEmpty {
+				result.Empty++
+				continue
+			}
+			if isMalformed {
+				result.Malformed++
+				continue
+			}
+			header = bitHeader
+		} else {
+			cookies, err := workspace.browsers.readProfileCookies(directory, check)
+			if err != nil {
+				result.DetailFailed++
+				continue
+			}
+			header = collectionCookieHeader(cookies)
+			if header == "" {
+				result.Empty++
+				continue
+			}
 		}
 		if len(parseCollectionCookieHeader(header)) == 0 {
 			result.Malformed++

@@ -100,6 +100,10 @@ func (workspace *Workspace) OpenAccountPage(ctx context.Context, windowID int64,
 	if !ok {
 		return apiResponse{Code: 400, Message: "页面地址需要以 http:// 或 https:// 开头"}
 	}
+	if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
+		_, err := workspace.ensureBitBrowserManager().openBrowser(ctx, bitID, destination)
+		return accountBrowserOpenResponse(err)
+	}
 	return accountBrowserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
 		return openAccountBrowserPage(page, destination)
 	}))
@@ -113,6 +117,10 @@ func (workspace *Workspace) OpenAccountRoom(ctx context.Context, windowID int64,
 	destination, ok := browserRoomURL(input)
 	if !ok {
 		return apiResponse{Code: 400, Message: "直播间地址需要以 http:// 或 https:// 开头"}
+	}
+	if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
+		_, err := workspace.ensureBitBrowserManager().openBrowser(ctx, bitID, destination)
+		return accountBrowserOpenResponse(err)
 	}
 	return accountBrowserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
 		return openAccountBrowserPage(page, destination)

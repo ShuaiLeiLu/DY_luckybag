@@ -23,7 +23,6 @@
     const status = state?.status ?? 'idle';
     const running = status === 'running';
     const stopping = status === 'stopping';
-    const failed = status === 'failed';
     const threads = get('lottery-collection-thread-count');
     threads.disabled = running || stopping;
     threads.value = String(state?.threadCount ?? 5);
@@ -34,9 +33,9 @@
     toggle.classList.toggle('danger', running);
     const dot = get('board-collect-dot');
     dot.classList.toggle('active', running);
-    dot.classList.toggle('error', failed);
-    const labels = { running: '采集中', stopping: '停止中', stopped: '未启动', failed: '采集异常' };
-    const stateText = running ? `采集中 · ${state?.threadCount ?? 5} 个线程` : labels[status] ?? '未启动';
+    dot.classList.remove('error');
+    const activeThreads = state?.activeThreadCount ?? state?.threadCount ?? 5;
+    const stateText = running ? `采集中 · ${activeThreads} 个线程` : '未启动';
     get('board-collect-state').textContent = stateText;
     get('board-collect-state').title = state?.message ?? '';
     get('board-collect-scanned').textContent = String(state?.checked ?? 0);
@@ -44,9 +43,6 @@
     get('board-collect-redbag').textContent = String(state?.redBagLiveRoomCount ?? 0);
     const cookies = readCookieList();
     get('board-collect-available-ck').textContent = `${availableCookies(cookies).length}/${cookies.length}`;
-    if (get('summary-collect-state')) {
-      get('summary-collect-state').textContent = stateText;
-    }
   }
 
   async function refreshCollection(method = 'LotteryCollectionStatus', ...values) {
@@ -60,13 +56,18 @@
       const state = unwrap(await window.mygo.call(`Workspace.${method}`, ...values));
       if (generation !== collectionGeneration || !authenticated) return;
       showCollection(state);
+      if (method === 'StartLotteryCollection' && state.status === 'running') {
+        showToast(state.message || '开始采集');
+      } else if (method === 'StopLotteryCollection') {
+        showToast('已停止采集');
+      }
       if (state.status === 'running' || state.status === 'stopping') {
         collectionPoll = setTimeout(refreshCollection, 1500);
       }
     } catch (error) {
       if (generation !== collectionGeneration || !authenticated) return;
       showCollection(collectionState);
-      message('workspace-message', error.message || '无法读取采集状态。', true);
+      showToast(error.message || '启动采集失败', true);
     }
   }
 
@@ -96,6 +97,7 @@
   async function stopTasksAndCollectionAfterCancelledStart() {
     await window.mygo.call('Workspace.StopAllLiveLotteryTasks');
     await window.mygo.call('Workspace.StopLotteryCollection');
+    await loadBoardCollectionSnapshot();
   }
 
   window.leaveCollectionView = leaveCollectionView;
@@ -110,11 +112,13 @@
       return;
     }
     const cookies = readCookieList();
+    if (!cookies.length) {
+      showToast('请先在 CK 管理中添加采集 CK', true);
+      return;
+    }
     const usable = availableCookies(cookies);
     if (!usable.length) {
-      message('workspace-message', cookies.length
-        ? '可用 CK 数量为 0，请先在 CK 管理中检查填写的 CK'
-        : '请先点击账号页面的【CK 管理】按钮添加 CK', true);
+      showToast('可用采集 CK 为 0，请检查或更换 CK', true);
       return;
     }
     void refreshCollection('StartLotteryCollection', usable);

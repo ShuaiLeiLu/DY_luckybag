@@ -23,6 +23,7 @@ func rememberLoginReply(reply apiResponse, request []byte) apiResponse {
 	}
 	var account struct {
 		UserName          string `json:"userName"`
+		ExpireTime        int64  `json:"expireTime,omitempty"`
 		ProtectedPassword string `json:"protectedPassword,omitempty"`
 	}
 	if json.Unmarshal(reply.Data, &account) != nil || !rememberedLoginName.MatchString(account.UserName) {

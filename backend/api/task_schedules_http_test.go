@@ -60,12 +60,22 @@ func TestReadTaskScheduleFields(t *testing.T) {
 		t.Fatalf("legacy plan execution = %#v, %v", plan, ok)
 	}
 
+	crossMidnight := map[string]any{
+		"name": "跨夜任务", "groupIds": []any{"A"}, "startTime": "23:00", "endTime": "01:00",
+	}
+	if plan, err := readTaskScheduleFields(crossMidnight, nil); err != nil || plan.StartMinute != 23*60 || plan.EndMinute != 60 {
+		t.Fatalf("cross-midnight schedule = %#v, %v", plan, err)
+	}
+	if !scheduleIntervalsOverlap(23*60, 60, 0, 120) || !scheduleIntervalsOverlap(23*60, 60, 22*60, 23*60+30) || scheduleIntervalsOverlap(23*60, 60, 60, 23*60) {
+		t.Fatal("cross-midnight interval overlap check failed")
+	}
+
 	for _, test := range []struct {
 		name   string
 		values map[string]any
 	}{
 		{"missing group", map[string]any{"name": "任务", "startTime": "08:00", "endTime": "10:00"}},
-		{"end before start", map[string]any{"name": "任务", "groupIds": []any{"A"}, "startTime": "10:00", "endTime": "08:00"}},
+		{"end equals start", map[string]any{"name": "任务", "groupIds": []any{"A"}, "startTime": "10:00", "endTime": "10:00"}},
 		{"invalid execution", map[string]any{"name": "任务", "groupIds": []any{"A"}, "startTime": "08:00", "endTime": "10:00", "execution": "other"}},
 		{"name too long", map[string]any{"name": strings.Repeat("a", 61), "groupIds": []any{"A"}, "startTime": "08:00", "endTime": "10:00"}},
 	} {

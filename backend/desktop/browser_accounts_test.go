@@ -4,10 +4,42 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestBrowserRuntimeProbeUsesPackagedChromiumWithoutProfiles(t *testing.T) {
+	runtime := os.Getenv("ZHISUAN_TEST_PLAYWRIGHT_ROOT")
+	if runtime == "" {
+		t.Skip("set ZHISUAN_TEST_PLAYWRIGHT_ROOT to the packaged Playwright runtime")
+	}
+	parent, err := localBrowserHome()
+	if err != nil || !strings.EqualFold(filepath.Clean(runtime), filepath.Join(parent, "PlaywrightRuntime", workspacePlaywrightVersion)) {
+		t.Skip("probe requires the installed workspace runtime")
+	}
+	for _, name := range []string{"PLAYWRIGHT_BROWSERS_PATH", "PLAYWRIGHT_CLI_PATH", "PLAYWRIGHT_NODEJS_PATH"} {
+		t.Setenv(name, os.Getenv(name))
+	}
+	var browsers workspaceBrowsers
+	t.Cleanup(browsers.stop)
+	check := func() error { return nil }
+	for range 2 {
+		if err := browsers.checkRuntime(check); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(browsers.profiles) != 0 || len(browsers.accountWindowIDs) != 0 {
+		t.Fatal("a runtime probe registered an account browser")
+	}
+	browsers.stop()
+	if err := browsers.checkRuntime(check); !errors.Is(err, errBrowserSessionChanged) {
+		t.Fatalf("probe after shutdown = %v", err)
+	}
+}
 
 func TestTaskBrowserStartupRetry(t *testing.T) {
 	retryable := errors.New("connect ECONNREFUSED")

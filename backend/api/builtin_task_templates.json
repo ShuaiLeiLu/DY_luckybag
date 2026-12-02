@@ -21,7 +21,7 @@
     "afterDrawWaitDuration": {"enabled":true,"label":"开奖后等待","value":10},
     "afterDrawWaitMinDuration": {"enabled":true,"label":"开奖后等待最短时长","value":10},
     "afterDrawWaitMaxDuration": {"enabled":true,"label":"开奖后等待最长时长","value":20},
-    "smallMiniMumPackageSize": {"enabled":false,"value":2,"label":"过滤包数"},
+    "smallMiniMumPackageSize": {"enabled":false,"label":"过滤包数","free":2,"paid":2},
     "cycleRestType": {"enabled":true,"label":"本轮休息类型","value":2},
     "cycleRestTaskTemplateId": {"enabled":true,"label":"休息期间执行模板","value":""},
     "smallRemainMinTimeSeconds": {"enabled":true,"value":70,"label":"福袋选择直播间最短时间"},

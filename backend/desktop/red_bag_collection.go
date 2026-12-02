@@ -21,6 +21,7 @@ type collectedBrowserRedBag struct {
 	EndTime        int64    `json:"endTime"`
 	Type           int      `json:"type"`
 	SubType        string   `json:"redBagSubType"`
+	OnlineTotal    *int64   `json:"onlineTotal,omitempty"`
 	PrizeCount     int64    `json:"prizeCount"`
 	CopiesCount    *int64   `json:"copiesCount,omitempty"`
 	AverageDiamond *float64 `json:"averageDiamond,omitempty"`
@@ -51,11 +52,11 @@ func browserRedBagRows(request playwright.Request) []json.RawMessage {
 	return reply.Data
 }
 
-func readBrowserRedBags(request playwright.Request, webRID, roomID string) []collectedBrowserRedBag {
-	return collectBrowserRedBagRows(browserRedBagRows(request), webRID, roomID, time.Now().Unix()+60)
+func readBrowserRedBags(request playwright.Request, webRID, roomID string, onlineTotal *int64) []collectedBrowserRedBag {
+	return collectBrowserRedBagRows(browserRedBagRows(request), webRID, roomID, time.Now().Unix()+60, onlineTotal)
 }
 
-func collectBrowserRedBagRows(rows []json.RawMessage, webRID, roomID string, minimumEnd int64) []collectedBrowserRedBag {
+func collectBrowserRedBagRows(rows []json.RawMessage, webRID, roomID string, minimumEnd int64, onlineTotal *int64) []collectedBrowserRedBag {
 	seen := make(map[string]bool)
 	var records []collectedBrowserRedBag
 	for _, row := range rows {
@@ -71,6 +72,7 @@ func collectBrowserRedBagRows(rows []json.RawMessage, webRID, roomID string, min
 		}
 		// The original uploader keeps the first packet with this ID in the batch.
 		seen[record.RedBagID] = true
+		record.OnlineTotal = onlineTotal
 		records = append(records, *record)
 	}
 	return records

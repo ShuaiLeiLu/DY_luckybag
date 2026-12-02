@@ -33,7 +33,7 @@ func main() {
 		return
 	}
 	ctx := context.Background()
-	dsn := getenv("DATABASE_URL", "postgres://qihang:qihang@postgres:5432/qihang")
+	dsn := getenv("DATABASE_URL", "postgres://zhisuan:zhisuan@postgres:5432/zhisuan")
 	var pool *pgxpool.Pool
 	var err error
 	for attempt := 1; attempt <= 30; attempt++ {
@@ -75,7 +75,7 @@ func main() {
 	mux.HandleFunc("/health", s.health)
 	mux.HandleFunc("/api/", s.api)
 	addr := ":" + getenv("PORT", "8788")
-	log.Printf("qihang local Go API listening on %s", addr)
+	log.Printf("zhisuan local Go API listening on %s", addr)
 	httpServer := &http.Server{Addr: addr, Handler: withJSON(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Fatal(httpServer.ListenAndServe())
 }
@@ -92,5 +92,5 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		write(w, response{Code: 503, Message: "本地数据库未就绪"})
 		return
 	}
-	write(w, response{Code: 200, Data: map[string]any{"ok": true, "service": "qihang-local-go", "database": "postgresql"}})
+	write(w, response{Code: 200, Data: map[string]any{"ok": true, "service": "zhisuan-local-go", "database": "postgresql"}})
 }

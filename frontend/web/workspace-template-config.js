@@ -63,7 +63,7 @@ const lotteryBudgetDefaults = {
   [lotteryTimeBounds[0]]: { enabled: true, value: 70, label: '福袋选择直播间最短时间' },
   [lotteryTimeBounds[1]]: { enabled: true, value: 120, label: '福袋选择直播间最长时间' },
   smallLimitOnlineTotal: { enabled: false, value: 9999, label: '福袋限制在线人数' },
-  smallMiniMumPackageSize: { enabled: false, value: 2, label: '过滤包数' },
+  smallMiniMumPackageSize: { enabled: false, free: 2, paid: 2, label: '过滤包数' },
   hitRate: { enabled: true, value: 0.1, label: '初筛概率' },
   secondInspect: { enabled: true, free: 0.05, paid: 0.05, label: '二次检查' },
   spendDiamondLimit: { enabled: true, value: 30, label: '福袋限制单号总消耗上限' },
@@ -141,7 +141,8 @@ const lotteryFilterInputs = [
   ['template-lottery-online-enabled', 'smallLimitOnlineTotal', 'enabled'],
   ['template-lottery-online-max', 'smallLimitOnlineTotal', 'value'],
   ['template-lottery-lucky-enabled', 'smallMiniMumPackageSize', 'enabled'],
-  ['template-lottery-lucky-min', 'smallMiniMumPackageSize', 'value'],
+  ['template-lottery-lucky-free', 'smallMiniMumPackageSize', 'free'],
+  ['template-lottery-lucky-paid', 'smallMiniMumPackageSize', 'paid'],
   ['template-lottery-hit-enabled', 'hitRate', 'enabled'],
   ['template-lottery-hit-min', 'hitRate', 'value'],
   ['template-lottery-second-inspect-enabled', 'secondInspect', 'enabled'],
@@ -159,9 +160,7 @@ const roundFilterInputs = [
   ['template-lottery-count-enabled', 'cycleParticipationCount', 'enabled'],
   ['template-lottery-count-free', 'cycleParticipationCount', 'free'],
   ['template-lottery-count-paid', 'cycleParticipationCount', 'paid'],
-  ['template-duration-rest-enabled', 'cycleSingleAccountDurationRest', 'enabled'],
   ['template-duration-rest', 'cycleSingleAccountDurationRest', 'value'],
-  ['template-participation-rest-enabled', 'cycleParticipationCountRest', 'enabled'],
   ['template-participation-rest', 'cycleParticipationCountRest', 'value'],
 ];
 const outcomeFilterDefaults = {

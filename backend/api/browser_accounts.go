@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode"
@@ -12,13 +13,16 @@ import (
 )
 
 type browserGroup struct {
-	ID      int64           `json:"id"`
-	Name    string          `json:"name"`
-	Windows []browserWindow `json:"windows"`
+	ID         int64           `json:"id"`
+	ExternalID string          `json:"externalId,omitempty"`
+	Name       string          `json:"name"`
+	Windows    []browserWindow `json:"windows"`
 }
 
 type browserWindow struct {
 	ID                        int64    `json:"id"`
+	ExternalID                string   `json:"externalId,omitempty"`
+	Seq                       int      `json:"seq,omitempty"`
 	Name                      string   `json:"name"`
 	TemplateID                *int64   `json:"templateId,omitempty"`
 	TemplateName              *string  `json:"templateName,omitempty"`
@@ -40,13 +44,14 @@ func (s *server) listBrowserGroups(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	rows, err := s.db.Query(r.Context(), `select g.id,g.name,b.id,b.name,t.id,t.name,
+	rows, err := s.db.Query(r.Context(), `select g.id,coalesce(g.external_id,''),g.name,
+		b.id,coalesce(b.external_id,''),coalesce(b.seq,0),b.name,t.id,t.name,
 		coalesce(b.wallet_diamonds,0)::text,
 		0::bigint,0::bigint,0::bigint,0::bigint,
 		0::bigint,0::bigint,0::bigint,0::bigint
 		from browser_groups g left join browser_windows b on b.user_id=g.user_id and b.group_id=g.id
 		left join task_templates t on t.id=b.task_template_id and t.username=$2
-		where g.user_id=$1 order by g.name,g.id,b.name,b.id`, currentUser(r).UserID, who(r))
+		where g.user_id=$1 order by g.name,g.id,b.seq,b.name,b.id`, currentUser(r).UserID, who(r))
 	if err != nil {
 		serverError(w, err)
 		return
@@ -56,13 +61,15 @@ func (s *server) listBrowserGroups(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var group browserGroup
 		var windowID *int64
+		var windowExternalID string
+		var windowSeq int
 		var windowName *string
 		var templateID *int64
 		var templateName *string
 		var walletDiamonds string
 		var lotteryParticipationCount, winningCount, totalDiamonds, spendDiamond int64
 		var redBagParticipationCount, redBagWinningCount, redBagTotalDiamonds, redBagSpendDiamond int64
-		if err := rows.Scan(&group.ID, &group.Name, &windowID, &windowName, &templateID, &templateName,
+		if err := rows.Scan(&group.ID, &group.ExternalID, &group.Name, &windowID, &windowExternalID, &windowSeq, &windowName, &templateID, &templateName,
 			&walletDiamonds, &lotteryParticipationCount, &winningCount, &totalDiamonds, &spendDiamond,
 			&redBagParticipationCount, &redBagWinningCount, &redBagTotalDiamonds, &redBagSpendDiamond); err != nil {
 			serverError(w, err)
@@ -75,7 +82,8 @@ func (s *server) listBrowserGroups(w http.ResponseWriter, r *http.Request) {
 		if windowID != nil {
 			current := &groups[len(groups)-1]
 			current.Windows = append(current.Windows, browserWindow{
-				ID: *windowID, Name: *windowName, TemplateID: templateID, TemplateName: templateName,
+				ID: *windowID, ExternalID: windowExternalID, Seq: windowSeq, Name: *windowName,
+				TemplateID: templateID, TemplateName: templateName,
 				WalletDiamonds:            walletDiamonds,
 				LotteryParticipationCount: lotteryParticipationCount,
 				WinningCount:              winningCount,
@@ -236,11 +244,48 @@ func (s *server) browserWindowProfile(w http.ResponseWriter, r *http.Request) {
 		write(w, response{Code: 400, Message: "请选择要打开的浏览器窗口"})
 		return
 	}
-	var profile string
-	err := s.db.QueryRow(r.Context(), `select profile_id::text from browser_windows where user_id=$1 and id=$2`, currentUser(r).UserID, id).Scan(&profile)
+	var profile, externalID string
+	var seq int
+	err := s.db.QueryRow(r.Context(), `select profile_id::text,coalesce(external_id,''),coalesce(seq,0) from browser_windows where user_id=$1 and id=$2`, currentUser(r).UserID, id).Scan(&profile, &externalID, &seq)
 	if err != nil {
 		browserRecordResult(w, id, err, "")
 		return
 	}
-	write(w, response{Code: 200, Data: map[string]string{"profileId": profile}})
+	result := map[string]any{"profileId": profile}
+	if externalID != "" {
+		result["externalId"] = externalID
+	}
+	if seq > 0 {
+		result["seq"] = seq
+	}
+	write(w, response{Code: 200, Data: result})
+}
+
+func (s *server) updateBrowserWallet(w http.ResponseWriter, r *http.Request) {
+	values := body(r)
+	id, valid := readID(values["windowId"])
+	if !valid {
+		write(w, response{Code: 400, Message: "请选择账号窗口"})
+		return
+	}
+	raw, _ := values["diamonds"].(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		if num, ok := values["diamonds"].(float64); ok && num >= 0 {
+			raw = strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", num), "0"), ".")
+		}
+	}
+	if raw == "" {
+		raw = "0"
+	}
+	tag, err := s.db.Exec(r.Context(), `update browser_windows set wallet_diamonds=$3::numeric where user_id=$1 and id=$2`, currentUser(r).UserID, id, raw)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		write(w, response{Code: 404, Message: "没有找到对应的账号窗口"})
+		return
+	}
+	write(w, response{Code: 200})
 }

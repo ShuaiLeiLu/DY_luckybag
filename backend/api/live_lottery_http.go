@@ -109,8 +109,8 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status != "next" && status != "assigned" && status != "joined" && status != "lost" && status != "won" && status != "unconfirmed" &&
-		status != "failed" && status != "verification" && status != liveLotteryInsufficientBalance &&
-		status != liveLotteryBrowserStartError && status != liveLotteryAccountMuted {
+		status != "failed" && status != "verification" && status != liveLotteryMissingLottery &&
+		status != liveLotteryInsufficientBalance && status != liveLotteryBrowserStartError && status != liveLotteryAccountMuted {
 		write(w, response{Code: 400, Message: "直播任务状态无效"})
 		return
 	}
@@ -171,9 +171,9 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 		if len(receiptHash) != 0 && (status != "joined" || task.Status == "joined") {
 			var stored bool
 			err := tx.QueryRow(r.Context(), `select exists(select 1 from live_lottery_attempts
-				where user_id=$1 and window_id=$2 and task_id=$3 and activity_id=$4 and status=$5
+				where user_id=$1 and window_id=$2 and task_id=$3 and activity_id=$4 and task_type=$7 and status=$5
 				and case when $5='joined' then joined_receipt_hash else settled_receipt_hash end=$6)`,
-				owner, task.WindowID, id, activity, status, receiptHash).Scan(&stored)
+				owner, task.WindowID, id, activity, status, receiptHash, task.currentActivityKind()).Scan(&stored)
 			if err != nil {
 				return err
 			}
@@ -219,6 +219,12 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 			}
 			return applyLiveVerification(r.Context(), tx, who(r), task, activity, now)
 		}
+		if status == liveLotteryMissingLottery {
+			if !task.matchesPhase(input) || !task.matchesTemplateRevision(input) {
+				return pgx.ErrNoRows
+			}
+			return applyLiveMissingLottery(r.Context(), tx, who(r), task, activity, now)
+		}
 		if status == liveLotteryInsufficientBalance {
 			return applyLiveLotteryInsufficientBalance(r.Context(), tx, who(r), task, input, now)
 		}
@@ -248,7 +254,8 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 			}
 			var retryEnabled bool
 			if task.ScheduleDeadline == nil {
-				err := tx.QueryRow(r.Context(), `select value->'retryOnStartBrowserError' is not distinct from 'true'::jsonb
+				retryEnabled = true
+				err := tx.QueryRow(r.Context(), `select (value->'retryOnStartBrowserError') is distinct from 'false'::jsonb
 					from diagnostics where username=$1`, who(r)).Scan(&retryEnabled)
 				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 					return err
@@ -287,7 +294,7 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if status == "won" {
-			notice, err := insertLiveLotteryWin(r.Context(), tx, owner, task, now, prize)
+			notice, err := recordLiveLotteryWin(r.Context(), tx, owner, task, now, prize, receiptSource)
 			if err != nil {
 				return err
 			}
@@ -341,6 +348,12 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 		s.tagExceptionWindowBestEffort(r.Context(), who(r), task.WindowID, exceptionTagCaptcha)
 		if task.Status == "failed" {
 			go s.notifyFeishuAccountAlert(currentUser(r), task.WindowID, accountCaptchaAlert, time.Now())
+		}
+	}
+	if err == nil && status == liveLotteryMissingLottery {
+		s.tagExceptionWindowBestEffort(r.Context(), who(r), task.WindowID, exceptionTagMissingLottery)
+		if task.Status == "failed" {
+			go s.notifyFeishuAccountAlert(currentUser(r), task.WindowID, exceptionTagMissingLottery, time.Now())
 		}
 	}
 	if err == nil && status == liveLotteryInsufficientBalance && task.Status == "failed" {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,10 +9,12 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
@@ -22,6 +25,8 @@ const (
 	onlineTtwidURL        = "https://ttwid.bytedance.com/ttwid/union/register/"
 	onlineBrowserUA       = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 )
+
+var onlineDisplayNumber = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)([wW万亿])?$`)
 
 type onlineCountSample struct {
 	WebRID      string `json:"webRid"`
@@ -434,6 +439,13 @@ func (updater *onlineCountUpdater) fetchOne(ctx context.Context, webRID, ttwid s
 		return nil, err
 	}
 	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, errors.New("empty-response")
+	}
 	var payload struct {
 		StatusCode json.RawMessage `json:"status_code"`
 		Data       struct {
@@ -446,11 +458,7 @@ func (updater *onlineCountUpdater) fetchOne(ctx context.Context, webRID, ttwid s
 			} `json:"data"`
 		} `json:"data"`
 	}
-	err = json.NewDecoder(response.Body).Decode(&payload)
-	if errors.Is(err, io.EOF) {
-		return nil, errors.New("empty-response")
-	}
-	if err != nil {
+	if json.Unmarshal(body, &payload) != nil {
 		return nil, nil
 	}
 	if !looseNumberEquals(payload.StatusCode, 0) || len(payload.Data.Data) == 0 ||
@@ -538,29 +546,28 @@ func finiteOnlineCount(number float64, err error) (int64, bool) {
 	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 || number >= float64(math.MaxInt64) {
 		return 0, false
 	}
-	return int64(number), true
+	return int64(math.Round(number)), true
 }
 
 func parseOnlineDisplayString(value string) (int64, bool) {
-	text := strings.TrimSpace(value)
-	text = strings.ReplaceAll(text, ",", "")
-	text = strings.ReplaceAll(text, "+", "")
-	if text == "" {
+	text := strings.Map(func(r rune) rune {
+		// Match JavaScript whitespace removal, which includes BOM but excludes NEL.
+		if r == ',' || r == '+' || r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r)) {
+			return -1
+		}
+		return r
+	}, value)
+	match := onlineDisplayNumber.FindStringSubmatch(text)
+	if match == nil {
 		return 0, false
 	}
 	multiplier := float64(1)
-	lower := strings.ToLower(text)
-	switch {
-	case strings.HasSuffix(lower, "亿"):
+	switch match[2] {
+	case "亿":
 		multiplier = 100000000
-		text = text[:len(text)-len("亿")]
-	case strings.HasSuffix(lower, "万"):
+	case "万", "w", "W":
 		multiplier = 10000
-		text = text[:len(text)-len("万")]
-	case strings.HasSuffix(lower, "w"):
-		multiplier = 10000
-		text = text[:len(text)-1]
 	}
-	number, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	number, err := strconv.ParseFloat(match[1], 64)
 	return finiteOnlineCount(number*multiplier, err)
 }

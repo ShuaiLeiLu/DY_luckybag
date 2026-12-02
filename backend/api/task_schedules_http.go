@@ -90,8 +90,8 @@ func readTaskScheduleFields(values map[string]any, browserGroupIDs []int64) (tas
 	if !validStart || !validEnd {
 		return plan, taskScheduleError{400, "时间必须为 HH:mm，范围为 00:00 至 23:59"}
 	}
-	if end <= start {
-		return plan, taskScheduleError{400, "结束时间必须晚于开始时间，不支持跨天"}
+	if end == start {
+		return plan, taskScheduleError{400, "开始时间和结束时间不能相同"}
 	}
 	plan.StartMinute, plan.EndMinute = start, end
 	plan.Enabled = values["enabled"] != false
@@ -166,7 +166,7 @@ func (s *server) changeTaskSchedule(w http.ResponseWriter, r *http.Request, acti
 		serverError(w, err)
 	} else {
 		if stoppedRun > 0 {
-			w.Header().Set("X-Qihang-Stopped-Schedule-Run", strconv.FormatInt(stoppedRun, 10))
+			w.Header().Set("X-Zhisuan-Stopped-Schedule-Run", strconv.FormatInt(stoppedRun, 10))
 		}
 		s.listTaskSchedules(w, r)
 	}
@@ -307,22 +307,45 @@ func supportsScheduledTemplate(template taskTemplate) bool {
 	return kind == "lottery" || kind == "redBag"
 }
 
+func scheduleIntervalsOverlap(aStart, aEnd, bStart, bEnd int) bool {
+	expand := func(s, e int) [][2]int {
+		if e > s {
+			return [][2]int{{s, e}}
+		}
+		return [][2]int{{s, 1440}, {0, e}}
+	}
+	for _, a := range expand(aStart, aEnd) {
+		for _, b := range expand(bStart, bEnd) {
+			if a[0] < b[1] && b[0] < a[1] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func checkTaskScheduleOverlap(ctx context.Context, tx pgx.Tx, plan taskSchedule) error {
 	if !plan.Enabled {
 		return nil
 	}
-	var conflict string
-	err := tx.QueryRow(ctx, `select name from local_task_schedules where user_id=$1 and enabled and id<>$2
-        and (group_ids && $3::text[] or browser_group_ids && $6::bigint[])
-        and start_minute<$5 and end_minute>$4 order by id limit 1`,
-		plan.UserID, plan.ID, plan.GroupIDs, plan.StartMinute, plan.EndMinute, plan.BrowserGroupIDs).Scan(&conflict)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+	rows, err := tx.Query(ctx, `select name,start_minute,end_minute from local_task_schedules where user_id=$1 and enabled and id<>$2
+        and (group_ids && $3::text[] or browser_group_ids && $4::bigint[]) order by id`,
+		plan.UserID, plan.ID, plan.GroupIDs, plan.BrowserGroupIDs)
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		return taskScheduleError{409, fmt.Sprintf("与“%s”的分组运行时段重叠", conflict)}
+	defer rows.Close()
+	for rows.Next() {
+		var conflict string
+		var start, end int
+		if err := rows.Scan(&conflict, &start, &end); err != nil {
+			return err
+		}
+		if scheduleIntervalsOverlap(plan.StartMinute, plan.EndMinute, start, end) {
+			return taskScheduleError{409, fmt.Sprintf("与“%s”的分组运行时段重叠", conflict)}
+		}
 	}
-	return err
+	return rows.Err()
 }
 
 func readScheduledTemplate(ctx context.Context, db templateReferenceReader, username string, plan taskSchedule) (taskTemplate, error) {

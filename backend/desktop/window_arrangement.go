@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"math"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -127,12 +129,98 @@ func (workspace *Workspace) ArrangeAccountWindows(ctx context.Context, input win
 		return apiResponse{Code: 403, Message: "只允许从本地工作台排列窗口"}
 	}
 	mode := strings.ToLower(strings.TrimSpace(input.Mode))
-	if mode != "box" && mode != "diagonal" {
+	if mode != "box" && mode != "diagonal" && mode != "flexable" {
 		return apiResponse{Code: 400, Message: "不支持的窗口排列方式"}
 	}
-	arranged := workspace.browsers.applyWindowArrangement(mode, input.arrangement(), input.IDs)
+	arr := input.arrangement()
+	bitIDs, seqs := workspace.browsers.bitBrowserArrangementTargets(input.IDs, arr.descending)
+	if len(bitIDs) == 0 && len(input.IDs) > 0 {
+		if token := workspace.sessionToken(); token != "" {
+			if reply := workspace.requestWithToken(ctx, "POST", "/api/manager/getGroupList", "application/json", bytes.NewReader([]byte("{}")), 5*time.Second, token); reply.Code == http.StatusOK {
+				workspace.cacheBrowserWindowMeta(reply.Data)
+				bitIDs, seqs = workspace.browsers.bitBrowserArrangementTargets(input.IDs, arr.descending)
+			}
+		}
+	}
+	if len(bitIDs) > 0 {
+		manager := workspace.ensureBitBrowserManager()
+		if _, _, ok := manager.endpoint(); !ok {
+			if token := workspace.sessionToken(); token != "" {
+				manager.probe(ctx, workspace.loadSavedBitBrowserConfig(ctx, token))
+			}
+		}
+		if _, _, ok := manager.endpoint(); ok {
+			if err := manager.arrangeWindows(ctx, mode, arr, bitIDs, seqs); err != nil {
+				log.Printf("bitbrowser arrange account windows (%s): %v", mode, err)
+				return apiResponse{Code: 502, Message: "比特浏览器窗口排列失败：" + err.Error()}
+			}
+			data, _ := json.Marshal(map[string]any{"mode": mode, "arranged": len(bitIDs), "provider": "bitbrowser"})
+			return apiResponse{Code: 200, Data: data}
+		}
+	}
+	arranged := workspace.browsers.applyWindowArrangement(mode, arr, input.IDs)
 	data, _ := json.Marshal(map[string]any{"mode": mode, "arranged": arranged})
 	return apiResponse{Code: 200, Data: data}
+}
+
+func (browsers *workspaceBrowsers) bitBrowserArrangementTargets(selectedIDs []int64, descending bool) ([]string, []int) {
+	browsers.mu.Lock()
+	defer browsers.mu.Unlock()
+	if len(browsers.bitWindows) == 0 {
+		return nil, nil
+	}
+	type item struct {
+		id         int64
+		externalID string
+		seq        int
+	}
+	var list []item
+	if len(selectedIDs) > 0 {
+		seen := make(map[int64]bool, len(selectedIDs))
+		for _, id := range selectedIDs {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			if meta, ok := browsers.bitWindows[id]; ok && meta.ExternalID != "" {
+				list = append(list, item{id: id, externalID: meta.ExternalID, seq: meta.Seq})
+			}
+		}
+	} else {
+		for dir, id := range browsers.accountWindowIDs {
+			profile := browsers.profiles[dir]
+			if profile == nil || profile.browser == nil || profile.browser.closed.Load() {
+				continue
+			}
+			if meta, ok := browsers.bitWindows[id]; ok && meta.ExternalID != "" {
+				list = append(list, item{id: id, externalID: meta.ExternalID, seq: meta.Seq})
+			}
+		}
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	slices.SortFunc(list, func(a, b item) int {
+		if a.seq != b.seq && a.seq > 0 && b.seq > 0 {
+			if descending {
+				return cmp.Compare(b.seq, a.seq)
+			}
+			return cmp.Compare(a.seq, b.seq)
+		}
+		if descending {
+			return cmp.Compare(b.id, a.id)
+		}
+		return cmp.Compare(a.id, b.id)
+	})
+	ids := make([]string, 0, len(list))
+	seqs := make([]int, 0, len(list))
+	for _, entry := range list {
+		ids = append(ids, entry.externalID)
+		if entry.seq > 0 {
+			seqs = append(seqs, entry.seq)
+		}
+	}
+	return ids, seqs
 }
 
 func (browsers *workspaceBrowsers) setWindowArrangement(arrangement windowArrangement, reset bool) {
@@ -185,7 +273,21 @@ func (browsers *workspaceBrowsers) scheduleWindowArrangementLocked() {
 }
 
 func (browsers *workspaceBrowsers) arrangeAccountWindows(revision uint64) {
-	browsers.arrangeWindows("box", browsers.windowArrangement, nil, revision, true, false)
+	browsers.mu.Lock()
+	arrangement := browsers.windowArrangement
+	bitAPI := browsers.bitAPI
+	browsers.mu.Unlock()
+	if bitAPI != nil {
+		if _, _, ok := bitAPI.endpoint(); ok {
+			if bitIDs, seqs := browsers.bitBrowserArrangementTargets(nil, arrangement.descending); len(bitIDs) > 0 {
+				if err := bitAPI.arrangeWindows(context.Background(), "box", arrangement, bitIDs, seqs); err != nil {
+					log.Printf("auto arrange bitbrowser windows: %v", err)
+				}
+				return
+			}
+		}
+	}
+	browsers.arrangeWindows("box", arrangement, nil, revision, true, false)
 }
 
 func (browsers *workspaceBrowsers) applyWindowArrangement(mode string, arrangement windowArrangement, ids []int64) int {
@@ -240,12 +342,12 @@ func (browsers *workspaceBrowsers) arrangeWindows(mode string, arrangement windo
 				return arranged
 			}
 		}
-		if mode == "diagonal" {
-			left, top = diagonalWindowPosition(arrangement, arranged)
-		}
 		width, height := arrangement.width, arrangement.height
 		if mode == "diagonal" {
+			left, top = diagonalWindowPosition(arrangement, arranged)
 			width, height = 800, 600
+		} else if mode == "flexable" {
+			left, top, width, height = flexableWindowBounds(arrangement, len(targets), arranged)
 		}
 		if browser := item.profile.browser; browser != nil && !browser.closed.Load() {
 			for _, page := range browser.context.Pages() {
@@ -284,6 +386,22 @@ func windowArrangementSelected(selected map[int64]struct{}, id int64, restrict b
 
 func diagonalWindowPosition(arrangement windowArrangement, index int) (int, int) {
 	return arrangement.x + index*arrangement.offsetX, arrangement.y + index*arrangement.offsetY
+}
+
+func flexableWindowBounds(arrangement windowArrangement, total, index int) (int, int, int, int) {
+	if total <= 0 {
+		total = 1
+	}
+	cols := max(1, int(math.Ceil(math.Sqrt(float64(total)))))
+	rows := max(1, (total+cols-1)/cols)
+	workW, workH := 1920, 1040
+	cellW := max(100, (workW-(cols-1)*arrangement.spacingX)/cols)
+	cellH := max(100, (workH-(rows-1)*arrangement.spacingY)/rows)
+	colIdx := index % cols
+	rowIdx := index / cols
+	return arrangement.x + colIdx*(cellW+arrangement.spacingX),
+		arrangement.y + rowIdx*(cellH+arrangement.spacingY),
+		cellW, cellH
 }
 
 type accountWindowSize struct {

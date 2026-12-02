@@ -113,22 +113,24 @@ func (room *collectedBagRoom) readDetails(fields map[string]any) error {
 		}
 		room.RoomID = &id
 	}
+	if value := fields["onlineTotal"]; value != nil {
+		count, ok := collectedNonnegativeCount(value)
+		if !ok {
+			return errors.New("onlineTotal 必须是非负整数")
+		}
+		room.OnlineTotal = &count
+	}
 	if room.Kind == "redBag" {
 		details, err := readCollectedRedBagDetails(fields)
 		room.RedBag = details
 		return err
 	}
-	for _, item := range []struct {
-		name        string
-		destination **int64
-	}{{"onlineTotal", &room.OnlineTotal}, {"luckyCount", &room.LuckyCount}} {
-		if value := fields[item.name]; value != nil {
-			count, ok := collectedNonnegativeCount(value)
-			if !ok {
-				return errors.New(item.name + " 必须是非负整数")
-			}
-			*item.destination = &count
+	if value := fields["luckyCount"]; value != nil {
+		count, ok := collectedNonnegativeCount(value)
+		if !ok {
+			return errors.New("luckyCount 必须是非负整数")
 		}
+		room.LuckyCount = &count
 	}
 	if value := fields["type"]; value != nil {
 		kind := bagJSONNumber(value)

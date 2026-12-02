@@ -29,13 +29,52 @@ const roomVerificationStatus = "verification"
 const activityIconClickFailed = "activityIconClickFailed"
 const activityPanelOpenFailed = "activityPanelOpenFailed"
 
+const earlyLiveOptimizationScript = `(() => {
+	if (window.__zhisuanEarlyLiveOptInstalled) return;
+	window.__zhisuanEarlyLiveOptInstalled = true;
+	const proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+	if (proto && !proto.__zhisuanOrigPlay) {
+		proto.__zhisuanOrigPlay = proto.play;
+		proto.play = function () {
+			if (window.__zhisuanAutoPauseLive) {
+				try { this.muted = true; if (!this.paused) this.pause(); } catch {}
+				return Promise.resolve();
+			}
+			return proto.__zhisuanOrigPlay.apply(this, arguments);
+		};
+	}
+	const applyStyle = () => {
+		if (!window.__zhisuanAutoPauseLive || document.getElementById('__zhisuan-live-opt-style')) return;
+		const style = document.createElement('style');
+		style.id = '__zhisuan-live-opt-style';
+		style.textContent = '#GiftTrayLayout,#BottomLayout,#TipsLayout,.danmaku-container,xg-danmu,[data-e2e="danmaku"]{display:none!important;visibility:hidden!important;}';
+		(document.head || document.documentElement)?.appendChild(style);
+	};
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', applyStyle, { once: true });
+	} else {
+		applyStyle();
+	}
+})();`
+
+func installEarlyTaskVideoOptimization(page playwright.Page, pause bool) {
+	if page == nil {
+		return
+	}
+	flag := "window.__zhisuanAutoPauseLive = false;"
+	if pause {
+		flag = "window.__zhisuanAutoPauseLive = true;\n" + earlyLiveOptimizationScript
+	}
+	_ = page.AddInitScript(playwright.Script{Content: playwright.String(flag)})
+}
+
 func configureTaskVideoPlayback(page playwright.Page, destination string, pause bool) {
 	if current, valid := officialLiveURL(page.URL()); !valid || current != destination {
 		return
 	}
 	_, _ = page.Evaluate(`pause => {
-		const timerKey = '__qihangLocalPauseVideoTimer';
-		const playbackKey = '__qihangLocalPausedPlayback';
+		const timerKey = '__zhisuanLocalPauseVideoTimer';
+		const playbackKey = '__zhisuanLocalPausedPlayback';
 		const playback = window[playbackKey] ?? new Map();
 		const restoreVideo = (video, original) => {
 			try {

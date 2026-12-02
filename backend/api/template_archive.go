@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const templateArchiveFormat = "qihang-local.templates"
+const templateArchiveFormat = "zhisuan-local.templates"
 const legacyTemplateKey = "douyin_lottery_task_templates"
 const templateArchiveVersion = 2
 const maxTemplateArchiveEntries = 100

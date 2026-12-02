@@ -4,8 +4,9 @@ import "testing"
 
 func TestAPIRouteTablePolicy(t *testing.T) {
 	wantPublic := map[string]bool{
-		"user/register": true,
-		"user/login":    true,
+		"user/register":            true,
+		"user/login":               true,
+		"user/unbindByCredentials": true,
 	}
 	wantRaw := map[string]bool{
 		"history/importSQLite": true,

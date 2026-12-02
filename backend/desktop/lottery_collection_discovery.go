@@ -57,7 +57,7 @@ func discoverCollectionRooms(ctx context.Context, page playwright.Page, readFeed
 	defer page.RemoveListener("request", onStarted)
 	defer page.RemoveListener("requestfinished", onFinished)
 	defer page.RemoveListener("requestfailed", onFailed)
-	if err := openBrowserPage(page, liveHome); err != nil {
+	if err := loadBackgroundBrowserPage(page, liveHome); err != nil {
 		var status roomHTTPError
 		if errors.As(err, &status) && status == http.StatusTooManyRequests {
 			return collectionRoomIDs{}, errCollectionRateLimited

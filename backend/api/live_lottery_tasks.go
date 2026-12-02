@@ -152,7 +152,7 @@ func applyLiveLotteryInsufficientBalance(ctx context.Context, tx pgx.Tx, usernam
 		return pgx.ErrNoRows
 	}
 	actionField := "insufficientBalanceAction"
-	reason := "参与付费福袋时钻石余额不足"
+	reason := "参与付费福袋余额不足"
 	if kind == "redBag" {
 		actionField, reason = "redBagInsufficientBalanceAction", "参与付费红包余额不足"
 	}
@@ -175,7 +175,7 @@ func applyLiveLotteryInsufficientBalance(ctx context.Context, tx pgx.Tx, usernam
 	task.matchAssignment = nil
 	task.releaseActivity()
 	switch mode {
-	case "ignore":
+	case "ignore", "off":
 		task.Message = reason + "，已按「不处理」继续任务"
 		if kind == "redBag" {
 			task.Message = "钻石余额不足，更换红包直播间"
@@ -202,6 +202,38 @@ func readLiveExceptionAction(ctx context.Context, tx pgx.Tx, username, field str
 		return "", nil
 	}
 	return action, err
+}
+
+const liveLotteryMissingLottery = "missingLottery"
+
+func applyLiveMissingLottery(ctx context.Context, tx pgx.Tx, username string, task *liveLotteryTask, activity string, now time.Time) error {
+	mode, err := readLiveExceptionAction(ctx, tx, username, "missingLotteryAction")
+	if err != nil {
+		return err
+	}
+	if task.Status != "waiting" {
+		if task.ActivityID == nil || *task.ActivityID != activity || (task.Status != "prepared" && task.Status != "joined") {
+			return pgx.ErrNoRows
+		}
+		if err := task.abandonLiveAttempt(ctx, tx, now); err != nil {
+			return err
+		}
+	}
+	switch mode {
+	case "ignore":
+		task.releaseActivity()
+		task.Message = "直播间看不到福袋图标，跳过当前活动并继续分房"
+		return nil
+	case "stop":
+		task.Message = "直播间看不到福袋图标，已停止任务并保留窗口"
+	default:
+		task.Message = "直播间看不到福袋图标，已停止任务并关闭窗口"
+		task.CloseBrowser = true
+	}
+	task.Status = "failed"
+	task.activeRest, task.pendingSync = nil, nil
+	task.finishRest(now)
+	return nil
 }
 
 func applyLiveVerification(ctx context.Context, tx pgx.Tx, username string, task *liveLotteryTask, activity string, now time.Time) error {

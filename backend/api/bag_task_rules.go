@@ -34,11 +34,30 @@ func testLotterySkipReason(config map[string]any, metrics *localLotteryMetrics) 
 			continue
 		}
 		bound := lotteryMatchNumber(field)
+		if limit.field == "smallMiniMumPackageSize" {
+			bound = minimumPackageSizeNumber(field, false)
+		}
 		if (limit.lower && limit.metric < bound) || (!limit.lower && limit.metric > bound) {
 			return limit.reason
 		}
 	}
 	return ""
+}
+
+func minimumPackageSizeNumber(field map[string]any, paid bool) float64 {
+	key := "free"
+	if paid {
+		key = "paid"
+	}
+	if value, exists := field[key]; exists && value != nil && value != "" {
+		if number := bagJSONNumber(value); !math.IsNaN(number) && !math.IsInf(number, 0) {
+			return max(0, math.Floor(number))
+		}
+	}
+	if number := lotteryMatchNumber(field); !math.IsNaN(number) {
+		return max(0, math.Floor(number))
+	}
+	return 2
 }
 
 func lotteryMatchNumber(field map[string]any) float64 {

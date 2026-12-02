@@ -20,8 +20,8 @@ func TestChangePasswordRejectsInvalidPayloadBeforeDatabaseAccess(t *testing.T) {
 		error string
 	}{
 		{name: "missing old password", body: `{"newPassword":"12345678"}`, error: "旧密码不能为空"},
-		{name: "short new password", body: `{"oldPassword":"12345678","newPassword":"short"}`, error: "新密码须为 8–72 字节"},
-		{name: "long new password", body: `{"oldPassword":"12345678","newPassword":"` + strings.Repeat("x", 73) + `"}`, error: "新密码须为 8–72 字节"},
+		{name: "short new password", body: `{"oldPassword":"12345678","newPassword":"short"}`, error: "新密码须为 6–20 个字符"},
+		{name: "long new password", body: `{"oldPassword":"12345678","newPassword":"` + strings.Repeat("x", 73) + `"}`, error: "新密码须为 6–20 个字符"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

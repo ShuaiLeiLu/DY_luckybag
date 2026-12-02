@@ -51,7 +51,7 @@ C:\workspace\dy\
 ## 3. 依赖规则
 
 1. 依赖方向只能是：`frontend → desktop → api → PostgreSQL`，以及 `desktop → Playwright → 抖音页面`。
-2. `backend/api` 不得导入 `qihang.local/desktop/...`；`backend/desktop` 不得导入 `qihang.local/server`。
+2. `backend/api` 不得导入 `zhisuan.local/desktop/...`；`backend/desktop` 不得导入 `zhisuan.local/server`。
 3. 前端不得直接调用 API 的 HTTP 路径；所有调用必须经过 `invoke(action, payload)`。
 4. 桌面端不保存可恢复的业务真相。模板、计划、历史、采集房间和直播任务以 PostgreSQL 为准。
 5. 桌面端只保存执行期状态和本机文件状态，例如 Playwright 资料目录、窗口置顶和当前页面。
@@ -91,9 +91,9 @@ handler → PostgreSQL
 | 层 | 技术 | 版本/位置 |
 | --- | --- | --- |
 | 桌面壳 | MyGo + WebView2 | `github.com/egoist/mygo v0.10.0` |
-| 桌面 Go | Go | `go 1.27.3`，根模块 `qihang.local/desktop` |
+| 桌面 Go | Go | `go 1.27.3`，根模块 `zhisuan.local/desktop` |
 | 浏览器自动化 | Playwright Go | `v0.6100.0`，Chromium 运行时 1.61.1 |
-| API | Go | `go 1.23`，模块 `qihang.local/server` |
+| API | Go | `go 1.23`，模块 `zhisuan.local/server` |
 | 数据库 | PostgreSQL | 16-alpine，Docker Compose |
 | 数据访问 | pgx v5 | `backend/api` |
 | 旧库导入 | modernc sqlite | `backend/api` |

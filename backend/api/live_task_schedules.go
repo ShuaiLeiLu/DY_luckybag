@@ -82,18 +82,21 @@ func startLiveTaskScheduleRun(ctx context.Context, tx pgx.Tx, plan taskSchedule,
 }
 
 type liveScheduleDispatchTask struct {
-	ID                   int64     `json:"id"`
-	ScheduleID           int64     `json:"scheduleId"`
-	ScheduleRunID        int64     `json:"scheduleRunId"`
-	WindowID             int64     `json:"windowId"`
-	TemplateID           int64     `json:"templateId"`
-	BatchID              *int64    `json:"batchId,omitempty"`
-	ProfileID            string    `json:"profileId"`
-	Status               string    `json:"status"`
-	TaskType             string    `json:"taskType"`
-	RestTaskType         string    `json:"restTaskType,omitempty"`
-	ScheduleDeadline     time.Time `json:"scheduleDeadline"`
-	CollectionProfileIDs *[]string `json:"collectionProfileIds,omitempty"`
+	ID                    int64     `json:"id"`
+	ScheduleID            int64     `json:"scheduleId"`
+	ScheduleRunID         int64     `json:"scheduleRunId"`
+	WindowID              int64     `json:"windowId"`
+	TemplateID            int64     `json:"templateId"`
+	BatchID               *int64    `json:"batchId,omitempty"`
+	ProfileID             string    `json:"profileId"`
+	ExternalID            string    `json:"externalId,omitempty"`
+	Seq                   int       `json:"seq,omitempty"`
+	Status                string    `json:"status"`
+	TaskType              string    `json:"taskType"`
+	RestTaskType          string    `json:"restTaskType,omitempty"`
+	ScheduleDeadline      time.Time `json:"scheduleDeadline"`
+	CollectionProfileIDs  *[]string `json:"collectionProfileIds,omitempty"`
+	CollectionExternalIDs *[]string `json:"collectionExternalIds,omitempty"`
 }
 
 func (s *server) claimLiveScheduleTasks(w http.ResponseWriter, r *http.Request) {
@@ -188,10 +191,16 @@ func (s *server) claimLiveScheduleTasks(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	rows, err := tx.Query(ctx, `select l.id,r.schedule_id,r.id,l.window_id,l.template_id,l.batch_id,b.profile_id::text,l.status,r.deadline_at,
+	rows, err := tx.Query(ctx, `select l.id,r.schedule_id,r.id,l.window_id,l.template_id,l.batch_id,b.profile_id::text,coalesce(b.external_id,''),coalesce(b.seq,0),l.status,r.deadline_at,
 		l.task_type,coalesce(l.rest_template#>>'{config,taskType,value}',''),
 		case when row_number() over (partition by r.id order by l.id)=1 then array(
 			select source.profile_id::text
+			from unnest(plan.browser_group_ids) with ordinality as selected(id,position)
+			join browser_windows source on source.user_id=l.user_id and source.group_id=selected.id
+			order by selected.position,source.id
+		) end,
+		case when row_number() over (partition by r.id order by l.id)=1 then array(
+			select coalesce(source.external_id,'')
 			from unnest(plan.browser_group_ids) with ordinality as selected(id,position)
 			join browser_windows source on source.user_id=l.user_id and source.group_id=selected.id
 			order by selected.position,source.id
@@ -209,10 +218,14 @@ func (s *server) claimLiveScheduleTasks(w http.ResponseWriter, r *http.Request) 
 	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (liveScheduleDispatchTask, error) {
 		var task liveScheduleDispatchTask
 		var collectionProfiles []string
-		err := row.Scan(&task.ID, &task.ScheduleID, &task.ScheduleRunID, &task.WindowID, &task.TemplateID, &task.BatchID, &task.ProfileID,
-			&task.Status, &task.ScheduleDeadline, &task.TaskType, &task.RestTaskType, &collectionProfiles)
+		var collectionExternals []string
+		err := row.Scan(&task.ID, &task.ScheduleID, &task.ScheduleRunID, &task.WindowID, &task.TemplateID, &task.BatchID, &task.ProfileID, &task.ExternalID, &task.Seq,
+			&task.Status, &task.ScheduleDeadline, &task.TaskType, &task.RestTaskType, &collectionProfiles, &collectionExternals)
 		if collectionProfiles != nil {
 			task.CollectionProfileIDs = &collectionProfiles
+		}
+		if collectionExternals != nil {
+			task.CollectionExternalIDs = &collectionExternals
 		}
 		return task, err
 	})

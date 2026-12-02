@@ -5,7 +5,7 @@
 
 ## 背景
 
-桌面端模块 `qihang.local/desktop` 和 API 模块 `qihang.local/server` 是独立 Go module，通过本机 HTTP 通信。两边都需要表达活动时间范围、账号观察结果和响应 envelope。可选方案有：
+桌面端模块 `zhisuan.local/desktop` 和 API 模块 `zhisuan.local/server` 是独立 Go module，通过本机 HTTP 通信。两边都需要表达活动时间范围、账号观察结果和响应 envelope。可选方案有：
 
 1. 新建共享 `contracts` Go module，两端共同依赖。
 2. 在两端各自保留显式 DTO，用契约测试约束 JSON 字段。

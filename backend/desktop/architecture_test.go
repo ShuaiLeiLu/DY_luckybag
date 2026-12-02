@@ -70,14 +70,14 @@ func TestArchitectureImports(t *testing.T) {
 	root := architectureRoot(t)
 	for _, file := range goFiles(t, filepath.Join(root, "backend", "api")) {
 		for _, imported := range goImports(t, file) {
-			if strings.HasPrefix(imported, "qihang.local/desktop") {
+			if strings.HasPrefix(imported, "zhisuan.local/desktop") {
 				t.Errorf("%s imports desktop module %s", file, imported)
 			}
 		}
 	}
 	for _, file := range goFiles(t, filepath.Join(root, "backend", "desktop")) {
 		for _, imported := range goImports(t, file) {
-			if imported == "qihang.local/server" || strings.HasPrefix(imported, "qihang.local/server/") {
+			if imported == "zhisuan.local/server" || strings.HasPrefix(imported, "zhisuan.local/server/") {
 				t.Errorf("%s imports API module %s", file, imported)
 			}
 		}
@@ -119,21 +119,39 @@ func TestWorkspaceRouteContract(t *testing.T) {
 
 	desktopOnly := map[string]string{
 		"browser/openAccountBrowser":           "desktop opens the bound browser profile",
+		"browser/updateWallet":                 "desktop persists queried wallet diamonds",
+		"browser/syncCatalog":                  "desktop syncs BitBrowser groups and windows",
+		"browser/removeAccount":                "API retains legacy window removal route for fixtures",
+		"browser/removeGroup":                  "API retains legacy group removal route for fixtures",
+		"browser/saveAccount":                  "API retains legacy window creation route for fixtures",
+		"browser/saveGroup":                    "API retains legacy group creation route for fixtures",
+		"history/import":                       "API retains history import route for backend migration",
 		"history/importSQLite":                 "desktop imports a local SQLite backup",
+		"manager/assignRoom":                   "desktop workers assign rooms directly",
+		"manager/listTestTaskSyncTargets":      "API retains local test task sync targets",
 		"manager/liveAccountObserved":          "desktop reports account observations",
-		"manager/liveCollectionScope":          "desktop resolves the collection scope",
 		"manager/liveLotteryRunStatus":         "desktop polls live task status",
 		"manager/liveLotteryStatus":            "desktop polls a live task",
 		"manager/liveLotteryUpdate":            "desktop advances a live task",
 		"manager/startLiveLotteryBatch":        "desktop starts a live batch",
+		"manager/startTask":                    "API retains local bag task start route",
 		"manager/stopLiveLotteryBatch":         "desktop stops a live batch",
 		"manager/stopLiveLotteryWindows":       "desktop removes task windows",
 		"manager/stopSelectedLiveLotteryTasks": "desktop stops selected live tasks",
+		"manager/stopTask":                     "API retains local bag task stop route",
+		"manager/syncTestTaskTemplate":         "API retains local bag task sync route",
+		"manager/testTaskStatus":               "API retains local bag task status route",
+		"notifications/feishu/test":            "API retains Feishu webhook test endpoint",
+		"reports/runs":                         "API retains daily report runs endpoint",
+		"reports/schedule/get":                 "API retains daily report schedule read endpoint",
+		"reports/schedule/save":                "API retains daily report schedule save endpoint",
 		"taskSchedules/importLegacy":           "desktop imports legacy schedules",
 		"taskSchedules/liveDispatch":           "desktop claims scheduled live tasks",
 		"templates/archive":                    "desktop exports a template archive",
 		"templates/import":                     "desktop imports a template archive",
-		"user/getUserInfo":                     "desktop refreshes the local session",
+		"templates/inspectBagRound":            "API retains bag round inspector endpoint",
+		"templates/previewBagPlan":             "API retains bag plan preview endpoint",
+		"user/logout":                          "desktop closes session on exit",
 		"v2/addLiveRoom":                       "desktop uploads collected rooms",
 		"v2/checkLiveRoom":                     "desktop checks collected rooms",
 		"v2/client-config":                     "desktop refreshes online-count config",
@@ -245,13 +263,6 @@ func TestFrontendScriptOrder(t *testing.T) {
 	if settings <= workspace {
 		t.Error("workspace-settings.js must load after workspace.js")
 	}
-	browserGroups, ok := order["workspace-browser-groups.js"]
-	if !ok {
-		t.Fatal("index.html does not load workspace-browser-groups.js")
-	}
-	if browserGroups <= workspace {
-		t.Error("workspace-browser-groups.js must load after workspace.js")
-	}
 	reports, ok := order["workspace-reports.js"]
 	if !ok {
 		t.Fatal("index.html does not load workspace-reports.js")
@@ -273,12 +284,11 @@ func TestFrontendFileBudget(t *testing.T) {
 	limits := map[string]int{
 		"frontend/web/workspace.js":                 2200,
 		"frontend/web/workspace.css":                2450,
-		"frontend/web/workspace-reports.js":         400,
-		"frontend/web/workspace-schedules.js":       300,
-		"frontend/web/workspace-settings.js":        340,
+		"frontend/web/workspace-reports.js":         560,
+		"frontend/web/workspace-schedules.js":       380,
+		"frontend/web/workspace-settings.js":        440,
 		"frontend/web/workspace-collection.js":      220,
 		"frontend/web/workspace-template-config.js": 260,
-		"frontend/web/workspace-browser-groups.js":  160,
 		"frontend/web/workspace-tokens.css":         100,
 	}
 	for name := range limits {

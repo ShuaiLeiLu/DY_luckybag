@@ -15,7 +15,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"qihang.local/desktop/frontend"
+	"zhisuan.local/desktop/frontend"
 )
 
 func localPage(rawURL string) bool {
@@ -48,7 +48,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mygo.App.SetName("QihangLocal")
+	mygo.App.SetName("ZhisuanLocal")
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -59,7 +59,7 @@ func main() {
 	var window *mygo.Window
 	mygo.App.WhenReady(func() {
 		window = mygo.NewWindow(mygo.WindowOptions{
-			Title: "智算 · 本地工作台", Width: 1070, Height: 740, MinWidth: 480, MinHeight: 520,
+			Title: "智算", Width: 1280, Height: 800, MinWidth: 960, MinHeight: 620,
 			AlwaysOnTop: loadWindowPin(),
 			Page:        mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		})

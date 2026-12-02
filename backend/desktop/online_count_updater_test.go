@@ -25,6 +25,16 @@ func TestParseOnlineDisplayValue(t *testing.T) {
 		{`"3.4w"`, 34000, true},
 		{`"10万+"`, 100000, true},
 		{`"1.2亿"`, 120000000, true},
+		{`128.9`, 129, true},
+		{`"1.5"`, 2, true},
+		{`"1.23456万"`, 12346, true},
+		{`"1 .2 万+"`, 12000, true},
+		{`"3.4W"`, 34000, true},
+		{`"1e3"`, 0, false},
+		{`"1.2e2w"`, 0, false},
+		{`".5"`, 0, false},
+		{`"1."`, 0, false},
+		{`"-0"`, 0, false},
 		{`""`, 0, false},
 		{`"abc"`, 0, false},
 		{`false`, 0, false},
@@ -69,6 +79,8 @@ func TestOnlineCountUpdaterRejectsHiddenAndInvalidSamples(t *testing.T) {
 		`{"status_code":0,"data":{"data":[{"status":3,"room_view_stats":{"display_value":"12"}}]}}`,
 		`{"status_code":0,"data":{"data":[]}}`,
 		`{"status_code":0,"data":{"data":[{"status":2,"room_view_stats":{"display_value":"abc"}}]}}`,
+		`{"status_code":0,"data":{"data":[{"status":2,"room_view_stats":{"display_value":128}}]}}unexpected`,
+		`{"status_code":0,"data":{"data":[{"status":2,"room_view_stats":{"display_value":128}}]}}{}`,
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(body))
@@ -94,12 +106,12 @@ func TestOnlineCountUpdaterTickReportsSamples(t *testing.T) {
 			w.Header().Add("Set-Cookie", "ttwid=ttwid-test; Path=/")
 			_, _ = w.Write([]byte(`ok`))
 		case "/enter":
-			_, _ = w.Write([]byte(`{"status_code":0,"data":{"data":[{"status":2,"room_view_stats":{"display_value":"12"}}]}}`))
+			_, _ = w.Write([]byte(`{"status_code":0,"data":{"data":[{"status":2,"room_view_stats":{"display_value":128.9}}]}}`))
 		case "/api/v2/live-room/online/report":
 			var body struct {
 				Items []onlineCountSample `json:"items"`
 			}
-			if json.NewDecoder(r.Body).Decode(&body) == nil && len(body.Items) == 1 && body.Items[0].OnlineTotal == 12 {
+			if json.NewDecoder(r.Body).Decode(&body) == nil && len(body.Items) == 1 && body.Items[0].OnlineTotal == 129 {
 				reported.Store(true)
 			}
 			_, _ = w.Write([]byte(`{"code":200}`))

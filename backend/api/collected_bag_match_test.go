@@ -227,3 +227,65 @@ func TestAssignTaskRoomSmartNoCandidateHasReason(t *testing.T) {
 		t.Fatalf("smart task-room no-candidate result = %+v", result)
 	}
 }
+
+func TestMatchOrderingSelectsFromMultipleCandidatesAndDerivesHitRate(t *testing.T) {
+	now := int64(1_900_000_000)
+	roomID1, roomID2 := "1000001", "1000011"
+	freeType := 3.0
+	luckySmall, joinSmall, prizeSmall, avgSmall := int64(5), int64(50), int64(50), int64(10)
+	luckyThousand, joinThousand, prizeThousand, avgThousand := int64(10), int64(100), int64(1200), int64(120)
+	rooms := []collectedMatchRoom{
+		{
+			kind: "lottery", WebRID: "1000002", RoomID: &roomID1, LotteryID: "1000003", EndTime: now + 100,
+			Type: &freeType, LuckyCount: &luckySmall, JoinTotal: &joinSmall, Average: &avgSmall,
+			collectedRedBagMetrics: collectedRedBagMetrics{PrizeCount: &prizeSmall},
+		},
+		{
+			kind: "lottery", WebRID: "1000012", RoomID: &roomID2, LotteryID: "1000013", EndTime: now + 110,
+			Type: &freeType, LuckyCount: &luckyThousand, JoinTotal: &joinThousand, Average: &avgThousand,
+			collectedRedBagMetrics: collectedRedBagMetrics{PrizeCount: &prizeThousand},
+		},
+		// Incomplete row must not poison valid candidates.
+		{
+			kind: "lottery", WebRID: "1000099", LotteryID: "1000098", EndTime: now + 90, Type: &freeType,
+		},
+	}
+
+	input := matchTestDecode(t, `{
+		"requests":[
+			{"requestId":"first","taskType":"lottery","order":{"mode":"totalValue","preferThousand":true},"filters":{"minHitRate":0.05,"maxAccountsPerRoom":1}},
+			{"requestId":"second","taskType":"lottery","order":{"mode":"totalValue","preferThousand":false},"filters":{"minHitRate":0.05,"maxAccountsPerRoom":1}}
+		]
+	}`)
+	results, criteria, limit, err := parseCollectedBagMatchRequests(input)
+	if err != nil {
+		t.Fatalf("parse batch: %v", err)
+	}
+	assignCollectedBagMatches(results, criteria, rooms, now, limit)
+	if results[0].Status != "STRICT_MATCH" || results[0].Room == nil || results[0].Room.LotteryID != "1000013" {
+		t.Fatalf("first request (preferThousand) = %+v, want 1000013", results[0])
+	}
+	if results[1].Status != "STRICT_MATCH" || results[1].Room == nil || results[1].Room.LotteryID != "1000003" {
+		t.Fatalf("second request (remaining room) = %+v, want 1000003", results[1])
+	}
+
+	// Built-in small/large range & free/paid package size criteria
+	smallCfg := matchTestDecode(t, `{"taskType":{"value":"lottery"},"lotteryBagScope":{"value":"freeOnly"},"lotteryRange":{"value":"small"},"hitRate":{"enabled":true,"value":0.05},"smallMiniMumPackageSize":{"enabled":true,"free":4,"paid":9}}`)
+	smallCriteria, ok := templateMatchCriteria(smallCfg, "freeOnly")
+	if !ok {
+		t.Fatal("small preset criteria rejected")
+	}
+	if got := matchTaskRoom(smallCriteria, rooms, nil, now); got.Status != "STRICT_MATCH" || got.Room == nil || got.Room.LotteryID != "1000003" {
+		t.Fatalf("small lotteryRange match = %+v, want 1000003", got)
+	}
+
+	// Adjustment fallback when strict average filter excludes candidates
+	adjCfg := matchTestDecode(t, `{"taskType":{"value":"lottery"},"lotteryBagScope":{"value":"freeOnly"},"lotteryRange":{"value":"custom"},"minAverageDiamond":{"value":500},"maxAverageDiamond":{"value":900},"allowAdjustment":{"enabled":true}}`)
+	adjCriteria, ok := templateMatchCriteria(adjCfg, "freeOnly")
+	if !ok {
+		t.Fatal("adjustment criteria rejected")
+	}
+	if got := matchTaskRoom(adjCriteria, rooms[:2], nil, now); got.Status != "ADJUSTED_MATCH" || got.Room == nil {
+		t.Fatalf("adjusted match = %+v, want ADJUSTED_MATCH", got)
+	}
+}

@@ -11,7 +11,7 @@ func TestRedBagStringSendTime(t *testing.T) {
 	const end = 1700000180
 	rows := []json.RawMessage{json.RawMessage(`{"box_id_str":"90071992547409931509","send_time":"1700000000123","delay_time":180,"diamond_count":108,"title":"钻石红包","business_type":2,"biz_extra":"{\"tags\":[\"first\",\"second\",\"18份\"]}"}`)}
 
-	collected := collectBrowserRedBagRows(rows, "1001", "1002", 1700000060)
+	collected := collectBrowserRedBagRows(rows, "1001", "1002", 1700000060, nil)
 	if len(collected) != 1 || collected[0].RedBagID != id || collected[0].EndTime != end {
 		t.Fatalf("integer string was not retained as the same red packet: %+v", collected)
 	}
@@ -64,7 +64,7 @@ func TestRedBagNumericActivityIdentity(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			rows := []json.RawMessage{row(sample.wire, 98)}
-			collected := collectBrowserRedBagRows(rows, "1001", "1002", minimum)
+			collected := collectBrowserRedBagRows(rows, "1001", "1002", minimum, nil)
 			if sample.id == "" {
 				if len(collected) != 0 {
 					t.Fatalf("unexpected activity from %s: %+v", sample.wire, collected)
@@ -87,7 +87,7 @@ func TestRedBagNumericActivityIdentity(t *testing.T) {
 	}
 
 	both := []json.RawMessage{row("9007199254740711", 98), row(`"9007199254740711"`, 104)}
-	collected := collectBrowserRedBagRows(both, "1001", "1002", minimum)
+	collected := collectBrowserRedBagRows(both, "1001", "1002", minimum, nil)
 	if len(collected) != 1 || collected[0].PrizeCount != 98 {
 		t.Fatalf("expected one activity with the first record's values, got %+v", collected)
 	}
@@ -117,7 +117,7 @@ func TestRedBagCollectionUsesCalculatedDeadline(t *testing.T) {
 			const tags = `{"tags":["first","second","13份"]}`
 			wire := fmt.Sprintf(`{"box_id_str":%q,"send_time":%d,"title":"钻石红包","business_type":2,"diamond_count":98,"biz_extra":%q%s}`, id, sample.sentMillis, tags, sample.delay)
 			rows := []json.RawMessage{json.RawMessage(wire)}
-			captured := collectBrowserRedBagRows(rows, "1001", "1002", minimumEnd)
+			captured := collectBrowserRedBagRows(rows, "1001", "1002", minimumEnd, nil)
 			if sample.wantEnd == 0 {
 				if len(captured) != 0 {
 					t.Fatalf("unexpected collection record: %+v", captured)
@@ -165,7 +165,7 @@ func TestRedBagCollectionPrizeCountWireFormat(t *testing.T) {
 				id, tags, sample.field,
 			)
 			rows := []json.RawMessage{json.RawMessage(raw)}
-			got := collectBrowserRedBagRows(rows, "1001", "1002", 1700000060)
+			got := collectBrowserRedBagRows(rows, "1001", "1002", 1700000060, nil)
 			if !sample.valid {
 				if len(got) != 0 {
 					t.Fatalf("expected no record, got %+v", got)
@@ -216,7 +216,7 @@ func TestRedBagCollectionRejectsMalformedDetailResponse(t *testing.T) {
 				test.row,
 				row("1021", "钻石红包", normal, 180),
 			}
-			if got := collectBrowserRedBagRows(rows, "1001", "1002", 1700000060); len(got) != test.want {
+			if got := collectBrowserRedBagRows(rows, "1001", "1002", 1700000060, nil); len(got) != test.want {
 				t.Fatalf("got %d records, want %d", len(got), test.want)
 			}
 		})
@@ -282,7 +282,7 @@ func TestRedBagCollectionCopyTagShapes(t *testing.T) {
 		t.Run(sample.name, func(t *testing.T) {
 			extra := `{"tags":["first","second",` + sample.tag + `]}`
 			wire := fmt.Sprintf(`{"box_id_str":"1003","send_time":1700000000000,"delay_time":180,"diamond_count":98,"title":"钻石红包","business_type":2,"biz_extra":%q}`, extra)
-			records := collectBrowserRedBagRows([]json.RawMessage{json.RawMessage(wire)}, "1001", "1002", 1700000060)
+			records := collectBrowserRedBagRows([]json.RawMessage{json.RawMessage(wire)}, "1001", "1002", 1700000060, nil)
 			if len(records) != 1 || records[0].RedBagID != "1003" {
 				t.Fatalf("expected the original activity, got %+v", records)
 			}

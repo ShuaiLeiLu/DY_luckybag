@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -47,11 +49,44 @@ func readAccountInventoryResponse(request playwright.APIRequestContext, endpoint
 	return body, nil
 }
 
-func readWalletBalance(request playwright.APIRequestContext, endpoint string, includeBackpack bool) (string, error) {
-	body, err := readAccountInventoryResponse(request, endpoint, 64<<10)
-	if err != nil {
-		return "", err
+func readAccountInventoryHTTP(ctx context.Context, cookieHeader, endpoint string, maxBytes int64) ([]byte, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
+	if strings.TrimSpace(cookieHeader) == "" {
+		return nil, errWalletSession
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(callCtx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, errWalletUnavailable
+	}
+	for name, value := range collectionCookieAccountHeaders(cookieHeader) {
+		request.Header.Set(name, value)
+	}
+	response, err := collectionCookieHTTPClient.Do(request)
+	if err != nil {
+		return nil, errWalletUnavailable
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, errWalletSession
+	case http.StatusTooManyRequests:
+		return nil, errBrowserRequestRateLimited
+	case http.StatusOK:
+	default:
+		return nil, errWalletUnavailable
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
+	if err != nil || int64(len(body)) > maxBytes {
+		return nil, errWalletUnavailable
+	}
+	return body, nil
+}
+
+func decodeWalletBalance(body []byte, includeBackpack bool) (string, error) {
 	var reply struct {
 		StatusCode json.RawMessage `json:"status_code"`
 		Data       struct {
@@ -94,6 +129,33 @@ func readWalletBalance(request playwright.APIRequestContext, endpoint string, in
 		return "0", nil
 	}
 	return number.String(), nil
+}
+
+func readWalletBalance(request playwright.APIRequestContext, endpoint string, includeBackpack bool) (string, error) {
+	body, err := readAccountInventoryResponse(request, endpoint, 64<<10)
+	if err != nil {
+		return "", err
+	}
+	return decodeWalletBalance(body, includeBackpack)
+}
+
+func readWalletBalanceHTTP(ctx context.Context, cookieHeader, endpoint string, includeBackpack bool) (string, error) {
+	body, err := readAccountInventoryHTTP(ctx, cookieHeader, endpoint, 64<<10)
+	if err != nil {
+		return "", err
+	}
+	return decodeWalletBalance(body, includeBackpack)
+}
+
+func readBackpackGiftsHTTP(ctx context.Context, cookieHeader, endpoint string) ([]accountBackpackGift, error) {
+	body, err := readAccountInventoryHTTP(ctx, cookieHeader, endpoint, 1<<20)
+	if errors.Is(err, errWalletSession) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, errBackpackUnavailable
+	}
+	return decodeBackpackGifts(body, time.Now().Unix())
 }
 
 type accountBackpackGift struct {
@@ -238,25 +300,52 @@ func (workspace *Workspace) readAccountInventory(ctx context.Context, windowID i
 	check := workspace.browserSessionCheck(ctx, token)
 	var balance string
 	var gifts []accountBackpackGift
-	err := workspace.browsers.useProfile(directory, true, check, func(profile *browserProfile) error {
-		browser, _, err := workspace.browsers.browserForProfile(directory, profile, check)
-		if err != nil {
-			return err
+	var err error
+	if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
+		// 1:1 with 2.0.10: read cookie via BitBrowser /browser/detail and query Douyin via pure HTTP (zero browser windows opened).
+		cookieHeader, empty, malformed, detailErr := workspace.ensureBitBrowserManager().windowDetailCookie(ctx, bitID)
+		switch {
+		case detailErr != nil:
+			err = detailErr
+		case empty || malformed || strings.TrimSpace(cookieHeader) == "":
+			err = errWalletSession
+		default:
+			balance, err = readWalletBalanceHTTP(ctx, cookieHeader, accountWalletURL, includeGifts)
+			if sessionErr := check(); sessionErr != nil {
+				err = sessionErr
+			}
+			if err == nil && includeGifts {
+				gifts, err = readBackpackGiftsHTTP(ctx, cookieHeader, accountBackpackURL)
+				if sessionErr := check(); sessionErr != nil {
+					err = sessionErr
+				}
+			}
 		}
-		balance, err = readWalletBalance(browser.context.Request(), accountWalletURL, includeGifts)
-		if sessionErr := check(); sessionErr != nil {
-			return sessionErr
-		}
-		if err == nil && includeGifts {
-			gifts, err = readBackpackGifts(browser.context.Request(), accountBackpackURL)
+	} else {
+		err = workspace.browsers.useProfile(directory, true, check, func(profile *browserProfile) error {
+			browser, _, err := workspace.browsers.browserForProfile(directory, profile, check)
+			if err != nil {
+				return err
+			}
+			balance, err = readWalletBalance(browser.context.Request(), accountWalletURL, includeGifts)
 			if sessionErr := check(); sessionErr != nil {
 				return sessionErr
 			}
-		}
-		return err
-	})
+			if err == nil && includeGifts {
+				gifts, err = readBackpackGifts(browser.context.Request(), accountBackpackURL)
+				if sessionErr := check(); sessionErr != nil {
+					return sessionErr
+				}
+			}
+			return err
+		})
+	}
 	switch {
 	case err == nil:
+		if balance != "" {
+			raw, _ := json.Marshal(map[string]any{"windowId": windowID, "diamonds": balance})
+			_ = workspace.requestWithToken(ctx, "POST", "/api/browser/updateWallet", "application/json", bytes.NewReader(raw), 3*time.Second, token)
+		}
 		response := map[string]any{"diamonds": balance}
 		if includeGifts {
 			response["gifts"] = gifts

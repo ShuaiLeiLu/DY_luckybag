@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mxschmitt/playwright-go"
@@ -25,6 +26,10 @@ func (workspace *Workspace) browserSessionCheck(ctx context.Context, token strin
 		}
 		return nil
 	}
+}
+
+func (workspace *Workspace) CheckBrowserRuntime(ctx context.Context) apiResponse {
+	return workspace.CheckBrowserApiStatus(ctx, bitBrowserConfig{})
 }
 
 func (workspace *Workspace) ownedBrowserDirectory(ctx context.Context, windowID int64) (string, string, apiResponse) {
@@ -48,9 +53,33 @@ func (workspace *Workspace) browserDirectoryForWindow(ctx context.Context, token
 		return "", result
 	}
 	var account struct {
-		ProfileID string `json:"profileId"`
+		ProfileID  string `json:"profileId"`
+		ExternalID string `json:"externalId"`
+		Seq        int    `json:"seq"`
 	}
-	if json.Unmarshal(result.Data, &account) != nil || !browserProfileID.MatchString(account.ProfileID) {
+	if json.Unmarshal(result.Data, &account) != nil {
+		return "", apiResponse{Code: 502, Message: "本地服务返回了无效的浏览器资料编号"}
+	}
+	if extID := strings.TrimSpace(account.ExternalID); extID != "" {
+		manager := workspace.ensureBitBrowserManager()
+		if _, _, ok := manager.endpoint(); !ok {
+			manager.probe(ctx, workspace.loadSavedBitBrowserConfig(ctx, token))
+		}
+		directory := bitBrowserDirectory(extID)
+		workspace.mu.Lock()
+		if workspace.token == token {
+			workspace.browsers.mu.Lock()
+			if workspace.browsers.bitWindows == nil {
+				workspace.browsers.bitWindows = make(map[int64]bitBrowserWindowMeta)
+			}
+			workspace.browsers.bitWindows[windowID] = bitBrowserWindowMeta{ExternalID: extID, Seq: account.Seq}
+			workspace.browsers.mu.Unlock()
+			workspace.browsers.rememberAccountWindow(directory, windowID)
+		}
+		workspace.mu.Unlock()
+		return directory, apiResponse{Code: 200}
+	}
+	if !browserProfileID.MatchString(account.ProfileID) {
 		return "", apiResponse{Code: 502, Message: "本地服务返回了无效的浏览器资料编号"}
 	}
 	home, err := localBrowserHome()
@@ -111,6 +140,7 @@ type taskRoom struct {
 	RedBagSubType             string   `json:"redBagSubType"`
 	LotteryType               *float64 `json:"type"`
 	autoPauseLive             bool
+	disableBalanceCheck       bool
 	lotteryFindTimeoutSeconds int64
 	redBagFindTimeoutSeconds  int64
 	redBagPanelMaxRemaining   *float64
@@ -158,6 +188,8 @@ type taskRoomAssignment struct {
 	RedBagFindTimeoutSeconds  int64                `json:"redBagFindTimeoutSeconds"`
 	AutoPauseLive             bool                 `json:"autoPauseLive"`
 	CloseBrowserAfterBagOpen  bool                 `json:"closeBrowserAfterBagOpen"`
+	CloseBrowserWhenNoMatch   bool                 `json:"closeBrowserWhenNoMatch"`
+	DisableBalanceCheck       bool                 `json:"disableBalanceCheck"`
 	BeforeJoinWait            *activityTimingRange `json:"beforeJoinWait"`
 	PreciseSecondJoin         *activityTimingRange `json:"preciseSecondJoin"`
 	SecondInspectMinimum      *float64             `json:"secondInspectMinimum"`
@@ -244,6 +276,7 @@ func (workspace *Workspace) requestTaskRoom(ctx context.Context, token string, w
 		}
 	}
 	room.autoPauseLive = assignment.AutoPauseLive
+	room.disableBalanceCheck = assignment.DisableBalanceCheck
 	room.lotteryFindTimeoutSeconds = assignment.LotteryFindTimeoutSeconds
 	room.redBagFindTimeoutSeconds = assignment.RedBagFindTimeoutSeconds
 	room.redBagPanelMaxRemaining = assignment.RedBagPanelMaxRemaining
@@ -288,8 +321,12 @@ func browserOpenResponse(err error) apiResponse {
 		return apiResponse{Code: 409, Message: "本地会话已变更，请重试"}
 	case errors.As(err, &pageStatus):
 		return apiResponse{Code: 502, Message: fmt.Sprintf("直播间返回 HTTP %d，未加载到有效页面", pageStatus)}
+	case errors.Is(err, errBitBrowserUnavailable):
+		return apiResponse{Code: 503, Message: "比特浏览器 Local API 未连接，请先启动比特浏览器并在「浏览器 API 配置」中检查连接"}
+	case errors.Is(err, errBitBrowserOpenFailed):
+		return apiResponse{Code: 502, Message: err.Error()}
 	case errors.Is(err, errPlaywrightNotReady):
-		return apiResponse{Code: 503, Message: "Playwright Chromium 未就绪，请运行离线包中的 start-offline.ps1 安装运行时"}
+		return apiResponse{Code: 503, Message: "Playwright 运行时未就绪，请运行离线包中的 start-offline.ps1 安装运行时"}
 	case errors.Is(err, errPlaywrightPage):
 		return apiResponse{Code: 502, Message: "Playwright 已打开浏览器，但直播页面暂未加载"}
 	case errors.Is(err, errBrowserFocus):

@@ -101,6 +101,16 @@ type lotteryPanelSample struct {
 	readAt time.Time
 }
 
+func (sample lotteryPanelSample) drawReadTime(confirmedAt time.Time) time.Time {
+	const gracePeriod = 5 * time.Second
+	const expiredCountdownWait = 5 * time.Minute
+	drawAt := sample.readAt.Add(time.Duration(*sample.CountdownSeconds) * time.Second)
+	if !drawAt.After(confirmedAt) {
+		drawAt = confirmedAt.Add(expiredCountdownWait)
+	}
+	return drawAt.Add(gracePeriod)
+}
+
 func inspectLotteryPanel(ctx context.Context, panel playwright.Locator, deadline time.Time) (lotteryPanelSample, bool) {
 	samples := make([]lotteryPanelSample, 0, 3)
 	for i := 0; i < 3; i++ {
@@ -154,6 +164,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = 30
 	}
+	installEarlyTaskVideoOptimization(page, room.autoPauseLive)
 	if err := navigatePlaywrightPage(page, destination, playwright.PageGotoOptions{
 		WaitUntil: playwright.WaitUntilStateLoad,
 		Timeout:   playwright.Float(max(1, min(remaining.Seconds(), float64(timeoutSeconds))*1000)),
@@ -204,7 +215,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 	case roomVerificationStatus:
 		return roomVerificationOutcome()
 	case activityIconClickFailed:
-		return lotteryBrowserResult{status: "skip", message: "无法确认福袋信息，更换直播间", reportMatchMessage: true}
+		return lotteryBrowserResult{status: "missingLottery", message: "直播间看不到福袋图标"}
 	case activityPanelOpenFailed:
 		return lotteryBrowserResult{status: "skip", message: "多次点击福袋后容器仍未出现，更换直播间", reportMatchMessage: true}
 	case "visible":
@@ -216,7 +227,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 	if !valid {
 		return skip("卡秒参与的时间范围无效")
 	}
-	panelInspected := room.preciseSecondJoin == nil && room.secondInspectMinimum == nil
+	var panelClock lotteryPanelSample
 	already := false
 	var spendDiamonds int64
 	for {
@@ -235,7 +246,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 			}
 			if liveType == expectedType {
 				already, _ = badge.IsVisible()
-				if !panelInspected && !already {
+				if panelClock.CountdownSeconds == nil {
 					if visible, _ := panel.IsVisible(); visible {
 						stats, read := inspectLotteryPanel(ctx, panel, readyUntil)
 						if !read {
@@ -247,16 +258,17 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 						if roomRequiresVerification(page) {
 							return roomVerificationOutcome()
 						}
-						if belowLotterySecondInspectMinimum(stats.lotteryPanelStats, room.secondInspectMinimum) {
+						if !already && belowLotterySecondInspectMinimum(stats.lotteryPanelStats, room.secondInspectMinimum) {
 							return skip("福袋面板概率低于二次筛选阈值")
 						}
-						panelInspected = true
-						if room.preciseSecondJoin != nil {
+						panelClock = stats
+						if !already && room.preciseSecondJoin != nil {
 							ageSeconds := int64(time.Since(stats.readAt) / time.Second)
 							delay := max(0, int64(*stats.CountdownSeconds)-ageSeconds-preciseTarget-1)
 							if delay > 0 && !waitLotteryTick(ctx, min(time.Duration(delay)*time.Second, time.Until(expires))) {
 								return skip("已停止等待卡秒参与")
 							}
+							_ = focusBrowserPage(page, false)
 							readyUntil = minTime(expires, time.Now().Add(lotteryCommentWait))
 						}
 						continue
@@ -299,6 +311,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 		return unconfirmed("参与前未能确认当前福袋类型")
 	}
 	if spendDiamonds != 0 {
+		_ = focusBrowserPage(page, false)
 		joinedBeforeClick, _ := badge.IsVisible()
 		commentBeforeClick, _ := button.IsVisible()
 		if joinedBeforeClick || commentBeforeClick || !clickLotteryButton(enroll, deadline(expires)) {
@@ -311,7 +324,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 		if roomRequiresVerification(page) {
 			return roomVerificationOutcome()
 		}
-		if roomShowsInsufficientBalance(page) && inRoom() && sameActivity() && liveType == expectedType {
+		if !room.disableBalanceCheck && roomShowsInsufficientBalance(page) && inRoom() && sameActivity() && liveType == expectedType {
 			return lotteryBrowserResult{status: lotteryInsufficientBalanceStatus}
 		}
 		for {
@@ -335,8 +348,6 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 		}
 	}
 	already, _ = badge.IsVisible()
-	var platformJoinedHash string
-	var platformJoinedAt time.Time
 	var participationClickAt time.Time
 	if !already {
 		commentUntil := minTime(expires, time.Now().Add(lotteryCommentWait))
@@ -353,13 +364,7 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 			return ""
 		}
 		switch waitForActivityControl(ctx, deadline(commentUntil), unavailable, func() bool {
-			if locatorVisible(badge) {
-				return true
-			}
-			remaining := min(250*time.Millisecond, time.Until(deadline(commentUntil)))
-			return remaining > 0 && button.Click(playwright.LocatorClickOptions{
-				Trial: playwright.Bool(true), Timeout: playwright.Float(max(1, float64(remaining.Milliseconds()))),
-			}) == nil
+			return locatorVisible(badge) || locatorVisible(button)
 		}) {
 		case roomVerificationStatus:
 			return roomVerificationOutcome()
@@ -378,76 +383,58 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 			return unconfirmed("点击参与福袋失败")
 		}
 		already = locatorVisible(badge)
-		var clickedAt time.Time
 		if !already {
-			clickedAt = time.Now()
-			participationClickAt = clickedAt
+			_ = focusBrowserPage(page, false)
+			participationClickAt = time.Now()
 			if !clickActivityControl(button, deadline(commentUntil), 2500*time.Millisecond, lotteryCommentClickDelay) {
 				return unconfirmed("点击参与福袋失败")
 			}
-		}
-		ackUntil := minTime(expires, time.Now().Add(8*time.Second))
-		refreshAt := time.Now().Add(lotteryCommentRefreshDelay)
-		refreshVisiblePanel := true
-		for time.Now().Before(deadline(ackUntil)) && inRoom() && sameActivity() {
+			reopenAt := time.Now().Add(lotteryCommentRefreshDelay)
+			confirmationUntil := reopenAt.Add(2 * lotteryCommentRefreshWait)
+			if !reopenAt.Before(deadline(confirmationUntil)) || !waitLotteryTick(ctx, time.Until(reopenAt)) || !inRoom() || !sameActivity() || liveType != expectedType {
+				return unconfirmed("检查参与状态失败")
+			}
 			if roomRequiresVerification(page) {
 				return roomVerificationOutcome()
 			}
-			if !clickedAt.IsZero() {
-				if hash, at, ok := platform.joinedSince(clickedAt); ok {
-					platformJoinedHash, platformJoinedAt = hash, at
-					break
-				}
+			selector, _ := activityPanelSelectors("lottery")
+			if !clickActivityControl(page.Locator(selector), deadline(confirmationUntil), lotteryCommentRefreshWait, lotteryCommentClickDelay) {
+				return unconfirmed("检查参与状态失败")
 			}
-			if visible, _ := badge.IsVisible(); visible {
-				already = true
-				break
-			}
-			if visible, _ := panel.IsVisible(); !visible {
-				refreshVisiblePanel = false
-				if result := openRoomActivityPanel(page, destination, "lottery", deadline(ackUntil)); result.Status == roomVerificationStatus {
-					return roomVerificationOutcome()
+			ackUntil := minTime(confirmationUntil, time.Now().Add(lotteryCommentRefreshWait))
+			switch waitForActivityControl(ctx, deadline(ackUntil), func() string {
+				if !inRoom() || !sameActivity() || liveType != expectedType {
+					return "roomChanged"
 				}
-			} else if refreshVisiblePanel && !time.Now().Before(refreshAt) {
-				selector, _ := activityPanelSelectors("lottery")
-				icon := page.Locator(selector)
-				if count, err := icon.Count(); err == nil && count == 1 && locatorVisible(icon) && inRoom() && sameActivity() && liveType == expectedType {
-					refreshVisiblePanel = false
-					if roomRequiresVerification(page) {
-						return roomVerificationOutcome()
-					}
-					if !locatorVisible(badge) {
-						clickActivityControl(icon, deadline(expires), lotteryCommentRefreshWait, lotteryCommentClickDelay)
-						ackUntil = minTime(expires, time.Now().Add(lotteryCommentRefreshWait))
-					}
+				if !time.Now().Before(deadline(ackUntil)) {
+					return "unavailable"
 				}
-			}
-			if !waitLotteryTick(ctx, 150*time.Millisecond) {
-				break
+				if roomRequiresVerification(page) {
+					return roomVerificationStatus
+				}
+				return ""
+			}, func() bool { return locatorVisible(badge) }) {
+			case roomVerificationStatus:
+				return roomVerificationOutcome()
+			case "visible":
+			default:
+				return unconfirmed("检查参与状态失败")
 			}
 		}
 	}
 	if !inRoom() || !sameActivity() {
 		return unconfirmed("未看到当前福袋的已参与标记")
 	}
-	if !already && platformJoinedHash == "" {
-		return unconfirmed("检查参与状态失败")
-	}
-	joinedAt := time.Now()
-	if !platformJoinedAt.IsZero() {
-		joinedAt = platformJoinedAt
-	}
+	confirmedAt := time.Now()
+	joinedAt := confirmedAt
 	joinedSource, joinedPlatformHash := "dom", ""
-	if platformJoinedHash != "" {
-		joinedSource, joinedPlatformHash = "platform", platformJoinedHash
-	} else {
-		waitAfter := joinedAt
-		if !participationClickAt.IsZero() {
-			waitAfter = participationClickAt
-		}
-		if hash, at, ok := platform.waitJoined(ctx, waitAfter, minTime(expires, time.Now().Add(8*time.Second))); ok {
+	if !participationClickAt.IsZero() {
+		if hash, at, ok := platform.waitJoined(ctx, participationClickAt, deadline(minTime(expires, confirmedAt.Add(8*time.Second)))); ok && at.Before(expires) {
 			joinedSource, joinedPlatformHash, joinedAt = "platform", hash, at
 		}
+	}
+	if !joinedAt.Before(expires) {
+		return unconfirmed("福袋截止后出现参与标记，缺少截止前的参与回执")
 	}
 	joinedPanel := confirmedRoomPanel(frame, lotteryPanelSelector, joinedSelector)
 	defer func() {
@@ -482,16 +469,30 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 			return info != nil && info.ID == room.LotteryID && info.DrawTime == room.EndTime, empty
 		},
 	}
-	drawUntil := expires.Add(20 * time.Second)
+	drawReadAt := panelClock.drawReadTime(confirmedAt)
+	if drawReadAt.Before(expires) {
+		drawReadAt = expires
+	}
+	drawUntil := drawReadAt.Add(20 * time.Second)
 	var lossCheckUntil time.Time
 	reopened := false
+	activeDrawQueried := false
 	var reopenedAt float64
 	var lastBeforeReopen playwright.Request
 	for time.Now().Before(deadline(drawUntil)) && inRoom() && draw.mayRead() {
 		if roomRequiresVerification(page) {
 			return roomVerificationOutcome()
 		}
-		if !time.Now().Before(expires) {
+		if !time.Now().Before(drawReadAt) {
+			if result, ok := platform.settledSince(joinedAt); ok {
+				return result
+			}
+			if !activeDrawQueried && !time.Now().Before(drawReadAt.Add(1500*time.Millisecond)) {
+				activeDrawQueried = true
+				if result, ok := platform.queryDrawRight(ctx, page, inRoom, joinedAt, minTime(deadline(drawUntil), time.Now().Add(8*time.Second))); ok {
+					return result
+				}
+			}
 			current := roomPanelStillCurrent(joinedPanel, lotteryPanelSelector)
 			// Reopening may create a new panel. Bind it only after a fresh detail for the same activity.
 			if !current && reopenedAt != 0 && !draw.cleared {
@@ -501,7 +502,9 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 					candidate, err := panel.ElementHandle(playwright.LocatorElementHandleOptions{Timeout: playwright.Float(250)})
 					if err == nil && candidate != nil {
 						if roomPanelStillCurrent(candidate, lotteryPanelSelector) && inRoom() && draw.mayRead() && !draw.cleared {
-							_ = joinedPanel.Dispose()
+							if joinedPanel != nil {
+								_ = joinedPanel.Dispose()
+							}
 							joinedPanel, draw.joinedPanel = candidate, candidate
 							lossCheckUntil = time.Time{}
 							reopenedAt, current = 0, true
@@ -540,13 +543,10 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 				if !stillCurrent() {
 					break
 				}
-				settledSource, settledPlatformHash := "dom", ""
-				if hash, _, ok := platform.waitSettled(ctx, joinedAt, minTime(drawUntil, time.Now().Add(5*time.Second))); ok {
-					settledSource, settledPlatformHash = "platform", hash
+				if platformResult, ok := platform.waitSettled(ctx, joinedAt, minTime(deadline(drawUntil), time.Now().Add(5*time.Second))); ok && inRoom() {
+					return platformResult
 				}
-				return lotteryBrowserResult{
-					status: result, prize: prize, receiptSource: settledSource, platformReceiptHash: settledPlatformHash,
-				}
+				return lotteryBrowserResult{status: result, prize: prize, receiptSource: "dom"}
 			}
 			if visible, _ := panel.IsVisible(); !visible && !reopened && !draw.cleared {
 				icon := page.Locator(".dVxrjT_h")
@@ -564,10 +564,9 @@ func runBrowserLottery(ctx context.Context, page playwright.Page, room taskRoom,
 			break
 		}
 	}
-	if hash, _, ok := platform.waitSettled(ctx, joinedAt, minTime(drawUntil, time.Now().Add(5*time.Second))); ok {
-		return lotteryBrowserResult{
-			status: "unconfirmed", message: "平台已确认开奖，未确认本机开奖结果",
-			receiptSource: "platform", platformReceiptHash: hash,
+	if inRoom() && !time.Now().Before(drawReadAt) {
+		if result, ok := platform.waitSettled(ctx, joinedAt, minTime(deadline(drawUntil), time.Now().Add(5*time.Second))); ok && inRoom() {
+			return result
 		}
 	}
 	return unconfirmed("未在当前福袋面板确认开奖")

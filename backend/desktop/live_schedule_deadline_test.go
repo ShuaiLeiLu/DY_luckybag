@@ -53,7 +53,7 @@ func (transport *scheduleEditTransport) RoundTrip(r *http.Request) (*http.Respon
 	case "/api/taskSchedules/save", "/api/taskSchedules/setEnabled", "/api/taskSchedules/remove":
 		transport.saved.Store(true)
 		if transport.stoppedRun != "" {
-			header.Set("X-Qihang-Stopped-Schedule-Run", transport.stoppedRun)
+			header.Set("X-Zhisuan-Stopped-Schedule-Run", transport.stoppedRun)
 		}
 	case "/api/taskSchedules/liveDispatch":
 		active := transport.initial

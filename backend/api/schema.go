@@ -99,6 +99,8 @@ create table if not exists local_task_schedules (
     revision integer not null default 1
 );
 create index if not exists local_task_schedules_user on local_task_schedules(user_id);
+alter table local_task_schedules drop constraint if exists local_task_schedules_end_minute_check;
+alter table local_task_schedules add constraint local_task_schedules_end_minute_check check (end_minute between 0 and 1439 and end_minute <> start_minute);
 alter table local_task_schedules add column if not exists template_ref text not null default '';
 alter table local_task_schedules add column if not exists legacy_id text;
 alter table local_task_schedules add column if not exists browser_group_ids bigint[] not null default '{}';
@@ -171,6 +173,11 @@ create table if not exists browser_windows (
 );
 alter table browser_windows add column if not exists task_template_id bigint references task_templates(id) on delete set null;
 alter table browser_windows add column if not exists wallet_diamonds numeric(20,2) not null default 0;
+alter table browser_groups add column if not exists external_id text;
+create unique index if not exists browser_groups_user_external on browser_groups(user_id,external_id) where external_id is not null and external_id <> '';
+alter table browser_windows add column if not exists external_id text;
+alter table browser_windows add column if not exists seq integer not null default 0;
+create unique index if not exists browser_windows_user_external on browser_windows(user_id,external_id) where external_id is not null and external_id <> '';
 create table if not exists live_lottery_tasks (
     id bigint generated always as identity primary key,
     user_id bigint not null references users(id) on delete cascade,

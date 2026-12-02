@@ -156,6 +156,19 @@ func (s *server) runTaskSchedules(ctx context.Context, last time.Time) {
 	}
 }
 
+func scheduleWindowBounds(now time.Time, startMinute, endMinute int) (time.Time, time.Time) {
+	start := reportSlot(now, startMinute)
+	if endMinute > startMinute {
+		return start, reportSlot(now, endMinute)
+	}
+	local := now.In(legacyZone)
+	todayEnd := reportSlot(now, endMinute)
+	if local.Hour()*60+local.Minute() < endMinute {
+		return reportSlot(local.AddDate(0, 0, -1), startMinute), todayEnd
+	}
+	return start, reportSlot(local.AddDate(0, 0, 1), endMinute)
+}
+
 func (s *server) tickTaskSchedules(ctx context.Context, last, now time.Time) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -189,7 +202,7 @@ func (s *server) tickTaskSchedules(ctx context.Context, last, now time.Time) err
 		return err
 	}
 	for _, plan := range plans {
-		start, deadline := reportSlot(now, plan.StartMinute), reportSlot(now, plan.EndMinute)
+		start, deadline := scheduleWindowBounds(now, plan.StartMinute, plan.EndMinute)
 		if !last.IsZero() && !last.After(start) && now.Sub(last) <= scheduleClockGap && now.Before(deadline) {
 			if err := startTaskScheduleRun(ctx, tx, plan, now); err != nil {
 				return err
@@ -291,7 +304,7 @@ func prepareTaskScheduleGroups(ctx context.Context, tx pgx.Tx, plan taskSchedule
 
 func startTaskScheduleRun(ctx context.Context, tx pgx.Tx, plan taskSchedule, now time.Time) error {
 	day := taskScheduleDay(now)
-	deadline := reportSlot(now, plan.EndMinute)
+	_, deadline := scheduleWindowBounds(now, plan.StartMinute, plan.EndMinute)
 	user := localUser{UserID: plan.UserID}
 	if err := tx.QueryRow(ctx, "select username from users where id=$1", plan.UserID).Scan(&user.UserName); err != nil {
 		return err
@@ -339,7 +352,7 @@ func startTaskScheduleRun(ctx context.Context, tx pgx.Tx, plan taskSchedule, now
 }
 
 func applyTaskScheduleChange(ctx context.Context, tx pgx.Tx, original, plan taskSchedule, now time.Time) (int64, error) {
-	start, deadline := reportSlot(now, plan.StartMinute), reportSlot(now, plan.EndMinute)
+	start, deadline := scheduleWindowBounds(now, plan.StartMinute, plan.EndMinute)
 	inWindow := !now.Before(start) && now.Before(deadline)
 	windowChanged := original.ID != 0 && (original.StartMinute != plan.StartMinute || original.EndMinute != plan.EndMinute)
 	day := taskScheduleDay(now)

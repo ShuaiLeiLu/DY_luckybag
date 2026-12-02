@@ -34,7 +34,7 @@ func rememberedPasswordDPAPI(user string, input []byte, decrypt bool) ([]byte, e
 	if len(input) == 0 || len(input) > 4096 {
 		return nil, errRememberedPassword
 	}
-	scope := []byte("QihangLocal remembered login\x00" + user)
+	scope := []byte("ZhisuanLocal remembered login\x00" + user)
 	data := windows.DataBlob{Size: uint32(len(input)), Data: &input[0]}
 	entropy := windows.DataBlob{Size: uint32(len(scope)), Data: &scope[0]}
 	var output windows.DataBlob

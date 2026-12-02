@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-var feishuHookPath = regexp.MustCompile(`^/open-apis/bot/v2/hook/[A-Za-z0-9_-]{1,256}$`)
+var feishuHookPath = regexp.MustCompile(`^/open-apis/bot/v2/hook/[A-Za-z0-9_-]{1,512}$`)
 
 var feishuHTTPClient = &http.Client{
 	Timeout: 4 * time.Second,
@@ -32,7 +32,7 @@ func readFeishuWebhook(raw any) (string, bool) {
 	if address == "" {
 		return "", true
 	}
-	if len(address) > 512 {
+	if len(address) > 2048 {
 		return "", false
 	}
 	u, err := url.Parse(address)

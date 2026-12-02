@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -82,8 +83,9 @@ func TestCollectionReleasesBrowserPagesAfterBatch(t *testing.T) {
 	if got := activities.Lotteries[0]; got.LotteryID != lotteryID || got.WebRID != webRID || got.RoomID != roomID || got.EndTime != end {
 		t.Fatalf("lottery identity = %+v", got)
 	}
-	if got := activities.RedBags[0]; got.RedBagID != redBagID || got.WebRID != webRID || got.RoomID != roomID || got.EndTime != end {
-		t.Fatalf("red bag identity = %+v", got)
+	if got := activities.RedBags[0]; got.RedBagID != redBagID || got.WebRID != webRID || got.RoomID != roomID || got.EndTime != end ||
+		got.OnlineTotal == nil || *got.OnlineTotal != 20 {
+		t.Fatalf("red bag identity and online total = %+v", got)
 	}
 	if pageCount.Load() != 3 || len(isolated.Pages()) != 2 || listing.IsClosed() || account.IsClosed() {
 		t.Fatalf("pages during collection = %d, after = %d; account/listing must remain open", pageCount.Load(), len(isolated.Pages()))
@@ -136,7 +138,7 @@ func TestCollectionFeedAcceptsNumericRoomIdentifiers(t *testing.T) {
 			if !known || entry.RoomID != room || !slices.Equal(rooms.RedBag, []string{web}) {
 				t.Fatalf("red bag candidate did not retain its room mapping: %+v", rooms)
 			}
-			if viewers := entry.viewerCount(); viewers == nil || *viewers != 360 {
+			if viewers := entry.viewerCount(nil); viewers == nil || *viewers != 360 {
 				t.Fatalf("original numeric viewer count was lost: %v", viewers)
 			}
 		})
@@ -145,7 +147,7 @@ func TestCollectionFeedAcceptsNumericRoomIdentifiers(t *testing.T) {
 
 func TestCollectionDetailsUsesOriginalFeedRoomIdentity(t *testing.T) {
 	const web = "8080"
-	entry := browserRoomEntry{RoomID: "91001111222233334444"}
+	entry := browserRoomEntry{RoomID: "91001111222233334444", OnlineTotal: json.RawMessage(`"83"`)}
 	now := time.Now().Unix()
 	draw := now + 180
 	lottery := fmt.Sprintf(`{"status_code":0,"data":{"lottery_info":{"lottery_id_str":91001111222233334445,"draw_time":%d,"lucky_count":3,"conditions":[{"type":3},{"type":6}]}}}`, draw)
@@ -179,6 +181,10 @@ func TestCollectionDetailsUsesOriginalFeedRoomIdentity(t *testing.T) {
 	if bag.WebRID != web || packet.WebRID != web || bag.RoomID != entry.RoomID || packet.RoomID != entry.RoomID ||
 		bag.LotteryID != "91001111222233334445" || packet.RedBagID != "91001111222233334446" || bag.EndTime != draw || packet.EndTime != draw {
 		t.Fatalf("activity identity was not preserved: %+v", activities)
+	}
+	uploaded, err := json.Marshal(activities)
+	if err != nil || strings.Count(string(uploaded), `"onlineTotal":83`) != 2 {
+		t.Fatalf("the original room's online total must be included in both collected activities: %s, %v", uploaded, err)
 	}
 
 	lottery = `{"status_code":10001,"data":{"lottery_info":null}}`

@@ -35,6 +35,7 @@ func runBrowserRedBag(ctx context.Context, page playwright.Page, room taskRoom, 
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = 30
 	}
+	installEarlyTaskVideoOptimization(page, room.autoPauseLive)
 	if err := navigatePlaywrightPage(page, destination, playwright.PageGotoOptions{
 		WaitUntil: playwright.WaitUntilStateLoad,
 		Timeout:   playwright.Float(max(1, min(expires.Sub(started).Seconds(), float64(timeoutSeconds))*1000)),
@@ -189,7 +190,7 @@ func runBrowserRedBag(ctx context.Context, page playwright.Page, room taskRoom, 
 	}
 	panel = frame.Locator(redBagContentSelector)
 	button = panel.Locator(claimSelector)
-	countdown := panel.Locator(countdownSelector)
+	countdown := panel.Locator(countdownSelector).Filter(playwright.LocatorFilterOptions{HasText: redBagCountdownDigit}).First()
 	current, err := readRedBagParticipation(panel, room.RedBagSubType, room.redBagPanelMaxRemaining)
 	if err != nil || current != participation || !inRoom() || !detailsCurrent() || liveSubtype != room.RedBagSubType || !locatorVisible(button) {
 		return skip("领取前红包或面板已更换")
@@ -246,66 +247,82 @@ func runBrowserRedBag(ctx context.Context, page playwright.Page, room taskRoom, 
 		count, err := page.Locator(redBagFansClubFrameSelector).Count()
 		useFansClubPanel = err == nil && count == 0
 	}
+	_ = focusBrowserPage(page, false)
 	if !inRoom() || !sameActivity() || liveSubtype != room.RedBagSubType || locatorVisible(countdown) ||
 		!clickRedBagPanelControl(assignedPanel, claimSelector, deadline(expires), 2500*time.Millisecond) {
 		return unconfirmed("红包领取控件未完成点击")
 	}
-	if participation.spendDiamonds == 1 {
-		if !waitLotteryTick(ctx, min(time.Second, time.Until(deadline(expires)))) ||
-			!inRoom() || !sameActivity() || !samePanel() || !time.Now().Before(deadline(expires)) {
+	confirmationUnavailable := func() string {
+		if !inRoom() || !sameActivity() || !samePanel() || liveSubtype != room.RedBagSubType || !time.Now().Before(deadline(expires)) {
+			return "unavailable"
+		}
+		if roomRequiresVerification(page) {
+			return roomVerificationStatus
+		}
+		return ""
+	}
+	checkAfterClick := func(delay time.Duration, checkBalance bool) lotteryBrowserResult {
+		if !waitLotteryTick(ctx, min(delay, time.Until(deadline(expires)))) {
 			return unconfirmed("抢包后未能核对当前红包")
 		}
-		if roomRequiresVerification(page) {
+		switch confirmationUnavailable() {
+		case roomVerificationStatus:
 			return roomVerificationOutcome()
+		case "unavailable":
+			return unconfirmed("抢包后未能核对当前红包")
 		}
-		if roomShowsInsufficientBalance(page) {
+		if checkBalance && !room.disableBalanceCheck && roomShowsInsufficientBalance(page) {
 			return lotteryBrowserResult{status: lotteryInsufficientBalanceStatus}
 		}
+		return lotteryBrowserResult{}
 	}
-	ackUntil := minTime(expires, time.Now().Add(8*time.Second))
-	confirmUntil := minTime(ackUntil, time.Now().Add(2*time.Second))
-	confirmed := false
-	confirmAttempted := false
-	clubTaskAttempted, clubGiftSent, clubClaimRetried := false, false, false
-	canContinueClaim := func() bool {
-		return inRoom() && sameActivity() && samePanel() && liveSubtype == room.RedBagSubType &&
-			!roomRequiresVerification(page) && !locatorVisible(countdown)
+	if outcome := checkAfterClick(time.Second, participation.spendDiamonds == 1); outcome.status != "" {
+		return outcome
 	}
-	for time.Now().Before(deadline(ackUntil)) && inRoom() && sameActivity() && samePanel() {
-		if roomRequiresVerification(page) {
+	paymentDeadline := minTime(expires, time.Now().Add(8*time.Second))
+	paymentLookupUntil := paymentDeadline
+	if confirmGift != "" {
+		paymentLookupUntil = minTime(paymentDeadline, time.Now().Add(2*time.Second))
+	}
+	clubTaskAttempted, clubGiftSent := false, false
+	for (confirmGift != "" || useFansClubPanel) && time.Now().Before(deadline(paymentLookupUntil)) && !locatorVisible(countdown) {
+		switch confirmationUnavailable() {
+		case roomVerificationStatus:
 			return roomVerificationOutcome()
+		case "unavailable":
+			return unconfirmed("抢包后未能核对当前红包")
 		}
-		if locatorVisible(countdown) {
-			confirmed = true
+		if confirmGift != "" && redBagGiftConfirmationMatches(dialog, confirmButton, confirmGift) {
+			if confirmationUnavailable() == "" && !locatorVisible(countdown) &&
+				clickRedBagPanelControl(assignedPanel, "lynx-wrapper "+visibleConfirm, deadline(paymentDeadline), 2*time.Second) {
+				if outcome := checkAfterClick(2*time.Second, true); outcome.status != "" {
+					return outcome
+				}
+			}
 			break
 		}
-		if confirmGift != "" && !confirmAttempted && time.Now().Before(deadline(confirmUntil)) && liveSubtype == room.RedBagSubType &&
-			redBagGiftConfirmationMatches(dialog, confirmButton, confirmGift) {
-			if !inRoom() || !sameActivity() || liveSubtype != room.RedBagSubType {
-				break
-			}
-			if roomRequiresVerification(page) {
-				return roomVerificationOutcome()
-			}
-			if !locatorVisible(countdown) {
-				confirmAttempted = true
-				clickRedBagPanelControl(assignedPanel, "lynx-wrapper "+visibleConfirm, deadline(ackUntil), 2*time.Second)
-			}
-		}
-		if useFansClubPanel && liveSubtype == room.RedBagSubType && !locatorVisible(countdown) {
+		if useFansClubPanel {
 			switch {
 			case !clubTaskAttempted:
 				if gift := redBagFansClubGiftControl(page); gift != nil {
 					clubTaskAttempted = true
-					clubGiftSent = canContinueClaim() && clickActivityControl(gift, deadline(ackUntil), 5*time.Second, 0)
+					clubGiftSent = confirmationUnavailable() == "" && !locatorVisible(countdown) && clickActivityControl(gift, deadline(paymentDeadline), 5*time.Second, 0)
+					if clubGiftSent {
+						if outcome := checkAfterClick(2*time.Second, true); outcome.status != "" {
+							return outcome
+						}
+					}
 				}
-			case clubGiftSent && !clubClaimRetried && locatorVisible(button):
+			case clubGiftSent && locatorVisible(button):
 				current, err := readRedBagParticipation(panel, room.RedBagSubType, room.redBagPanelMaxRemaining)
 				if err == nil && current.spendDiamonds == 0 && current.subtype == participation.subtype && current.prizeCount == participation.prizeCount {
-					clubClaimRetried = true
-					if canContinueClaim() {
-						clickRedBagPanelControl(assignedPanel, claimSelector, deadline(ackUntil), 2*time.Second)
+					if confirmationUnavailable() == "" && !locatorVisible(countdown) &&
+						clickRedBagPanelControl(assignedPanel, claimSelector, deadline(paymentDeadline), 2*time.Second) {
+						if outcome := checkAfterClick(time.Second, false); outcome.status != "" {
+							return outcome
+						}
 					}
+					useFansClubPanel = false
 				}
 			}
 		}
@@ -313,14 +330,7 @@ func runBrowserRedBag(ctx context.Context, page playwright.Page, room taskRoom, 
 			break
 		}
 	}
-	if !confirmed || !inRoom() || !sameActivity() || !samePanel() {
-		return unconfirmed("未在当前红包看到抢包后的倒计时")
-	}
-	joinedAt := time.Now()
 	observation.watchDrawReplies()
-	if result := advance("joined", browserTaskPreparation{joinedAt: joinedAt}); result.Code != 200 {
-		return unconfirmed("本机未能保存红包参与确认")
-	}
 	draw := roomDrawObservation{
 		activity: observation, expires: expires, joinedPanel: assignedPanel, panelSelector: redBagContentSelector,
 		matchResponse: func(reply playwright.Request) (bool, bool) {
@@ -329,14 +339,64 @@ func runBrowserRedBag(ctx context.Context, page playwright.Page, room taskRoom, 
 			return matches, rows != nil && len(rows) == 0
 		},
 	}
+	drawAvailable := func() bool { return inRoom() && samePanel() && draw.mayRead() }
 	drawUntil := expires.Add(20 * time.Second)
-	for time.Now().Before(deadline(drawUntil)) && inRoom() && samePanel() && draw.mayRead() {
+	for _, ready := range []func() bool{
+		func() bool {
+			count, err := countdown.Count()
+			return err == nil && count == 1
+		},
+		func() bool { return locatorVisible(countdown) },
+	} {
+		until := minTime(expires, time.Now().Add(3*time.Second))
+		switch waitForActivityControl(ctx, deadline(until), confirmationUnavailable, ready) {
+		case roomVerificationStatus:
+			return roomVerificationOutcome()
+		case "visible":
+		default:
+			// The original worker waits five seconds before reading the draw after a countdown timeout.
+			// Without a participation marker the page result remains an unconfirmed observation.
+			readAt := time.Now().Add(5 * time.Second)
+			if drawAvailable() && !deadline(readAt).Before(readAt) &&
+				waitLotteryTick(ctx, time.Until(readAt)) && drawAvailable() &&
+				!time.Now().Before(expires) && time.Now().Before(deadline(drawUntil)) {
+				if roomRequiresVerification(page) {
+					return roomVerificationOutcome()
+				}
+				outcome := readRedBagDraw(panel, assignedPanel)
+				if drawAvailable() {
+					switch outcome.status {
+					case "won":
+						return unconfirmed("未看到抢包后的倒计时，当前红包面板显示中奖")
+					case "lost":
+						return unconfirmed("未看到抢包后的倒计时，当前红包面板显示未中奖")
+					}
+				}
+			}
+			return unconfirmed("未在当前红包看到抢包后的倒计时")
+		}
+	}
+	if !inRoom() || !sameActivity() || !samePanel() || liveSubtype != room.RedBagSubType || !time.Now().Before(deadline(expires)) {
+		return unconfirmed("确认参与时红包或面板已更换")
+	}
+	joinedAt := time.Now()
+	// The original worker reads the result after the visible clock plus five seconds.
+	clock, _ := countdown.TextContent(playwright.LocatorTextContentOptions{Timeout: playwright.Float(250)})
+	drawDelay := min(redBagDrawDelaySeconds(clock), drawUntil.Sub(joinedAt).Seconds())
+	readAt := joinedAt.Add(time.Duration(drawDelay * float64(time.Second)))
+	if readAt.Before(expires) {
+		readAt = expires
+	}
+	if result := advance("joined", browserTaskPreparation{joinedAt: joinedAt}); result.Code != 200 {
+		return unconfirmed("本机未能保存红包参与确认")
+	}
+	for time.Now().Before(deadline(drawUntil)) && drawAvailable() {
 		if roomRequiresVerification(page) {
 			return roomVerificationOutcome()
 		}
-		if !time.Now().Before(expires) {
+		if !time.Now().Before(readAt) {
 			if outcome := readRedBagDraw(panel, assignedPanel); outcome.status != "" {
-				if !inRoom() || !samePanel() || !draw.mayRead() {
+				if !drawAvailable() {
 					break
 				}
 				return outcome
@@ -347,6 +407,27 @@ func runBrowserRedBag(ctx context.Context, page playwright.Page, room taskRoom, 
 		}
 	}
 	return unconfirmed("未在当前红包面板确认开奖")
+}
+
+var redBagDrawClockPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`([0-9]+)[\s\p{Z}]*分[\s\p{Z}]*([0-9]+)[\s\p{Z}]*秒`),
+	regexp.MustCompile(`([0-9]{1,2}):([0-9]{2})`),
+	regexp.MustCompile(`([0-9]+)[\s\p{Z}]*秒`),
+	regexp.MustCompile(`^[\s\p{Z}]*([0-9]+)[\s\p{Z}]*$`),
+}
+
+func redBagDrawDelaySeconds(clock string) float64 {
+	for _, pattern := range redBagDrawClockPatterns {
+		if parts := pattern.FindStringSubmatch(clock); parts != nil {
+			value, _ := strconv.ParseFloat(parts[1], 64)
+			if len(parts) == 3 {
+				seconds, _ := strconv.ParseFloat(parts[2], 64)
+				return value*60 + seconds + 5
+			}
+			return value + 5
+		}
+	}
+	return 5
 }
 
 func clickRedBagPanelControl(panel playwright.ElementHandle, selector string, deadline time.Time, timeout time.Duration) bool {
@@ -389,15 +470,19 @@ func redBagGiftConfirmationMatches(dialog, button playwright.Locator, gift strin
 		return false
 	}
 	text, err := dialog.InnerText(playwright.LocatorInnerTextOptions{Timeout: playwright.Float(250)})
-	if err != nil || !strings.Contains(text, gift) || strings.Contains(text, "红包已过期") {
+	if err != nil || strings.Contains(text, "红包已过期") {
 		return false
 	}
 	for _, other := range []string{"送小心心", "送人气票", "送灯牌"} {
-		if other != gift && strings.Contains(text, other) {
+		if other != gift && strings.Contains(text, strings.TrimPrefix(other, "送")) {
 			return false
 		}
 	}
-	return redBagOneDiamondQuote(redBagDiamondCost.FindAllStringSubmatch(text, -1))
+	quotes := redBagDiamondCost.FindAllStringSubmatch(text, -1)
+	if gift != "送灯牌" && strings.Contains(text, "需要支付") {
+		return redBagPaymentConfirmation.MatchString(text) && (len(quotes) == 0 || redBagOneDiamondQuote(quotes))
+	}
+	return strings.Contains(text, gift) && redBagOneDiamondQuote(quotes)
 }
 
 func redBagOneDiamondQuote(quotes [][]string) bool {
@@ -414,6 +499,8 @@ func redBagOneDiamondQuote(quotes [][]string) bool {
 
 var (
 	redBagDiamondCost             = regexp.MustCompile(`(?:花费|消耗)\s*([0-9]+)\s*钻(?:石)?`)
+	redBagPaymentConfirmation     = regexp.MustCompile(`送出\s*1\s*个[\s\S]*?需要支付\s*1\s*钻[，,]\s*确定支付吗[？?]`)
+	redBagCountdownDigit          = regexp.MustCompile(`[0-9]`)
 	redBagRequiredLikes           = regexp.MustCompile(`点赞0*[1-9][0-9]*次抢红包`)
 	redBagPanelSender             = regexp.MustCompile(`^【.*?】的`)
 	redBagPanelPrizeCount         = regexp.MustCompile(`红包([0-9]+)`)
@@ -498,18 +585,21 @@ func readRedBagParticipation(panel playwright.Locator, subtype string, maxRemain
 		}
 	}
 	quotes := redBagDiamondCost.FindAllStringSubmatch(text, -1)
+	const ticketAlreadySent = "本小时已送人气票"
 	var required, already string
 	switch subtype {
 	case "heart_diamond":
 		required = "送小心心"
 	case "popular_gift":
-		required, already = "送人气票", "本小时已送人气票"
+		required, already = "送人气票", ticketAlreadySent
 	case "fansclub_gift":
 		required, already = "送灯牌", "今日已送过灯牌"
 	}
 	conditions := text
 	if already != "" {
 		conditions = strings.ReplaceAll(conditions, already, "")
+	} else if required == "" {
+		conditions = strings.ReplaceAll(conditions, ticketAlreadySent, "")
 	}
 	for _, gift := range []string{"送小心心", "送人气票", "送灯牌"} {
 		if gift != required && strings.Contains(conditions, gift) {
@@ -560,9 +650,18 @@ func matchBrowserRedBag(rows []json.RawMessage, id string, end, since int64) (bo
 	return matched, subtype
 }
 
-var redBagDiamondReceipt = regexp.MustCompile(`^(?:恭喜中奖[\s\p{Z}]*)?获得[\s\p{Z}]*([0-9]+)[\s\p{Z}]*钻(?:石)?$`)
-var redBagAccountReceipt = regexp.MustCompile(`^(?:恭喜中奖[\s\p{Z}]*)?([0-9]+)[\s\p{Z}]*钻[\s\p{Z}]*已放入[账帐]户$`)
-var redBagGiftReceipt = regexp.MustCompile(`^(?:恭喜中奖)?已抢到(?:([0-9]+)个)?([^奖励\n]+?)奖励已放入礼物背包$`)
+const (
+	redBagReceiptSpacing = `[\s\p{Z}]*`
+	redBagAwardPrefix    = `获得` + redBagReceiptSpacing
+	redBagAwardUnit      = redBagReceiptSpacing + `钻(?:石)?`
+	redBagAwardText      = redBagAwardPrefix + `[0-9]+` + redBagAwardUnit
+	redBagCreditText     = `([0-9]+)` + redBagReceiptSpacing + `钻` + redBagReceiptSpacing + `已放入[账帐]户`
+)
+
+var redBagDiamondReceipt = regexp.MustCompile(`^` + redBagAwardPrefix + `([0-9]+)` + redBagAwardUnit + `$`)
+var redBagAccountReceipt = regexp.MustCompile(`^(?:` + redBagAwardText + redBagReceiptSpacing + `|` + redBagAwardPrefix +
+	`)?` + redBagCreditText + `(?:` + redBagReceiptSpacing + redBagAwardText + `)?$`)
+var redBagGiftReceipt = regexp.MustCompile(`^已抢到(?:([0-9]+)个)?([^奖励\n]+?)奖励已放入礼物背包$`)
 
 func readRedBagDraw(panel playwright.Locator, joinedPanel playwright.ElementHandle) lotteryBrowserResult {
 	const selector = "raw-text:visible"
@@ -609,9 +708,11 @@ func parseRedBagDrawText(text string) lotteryBrowserResult {
 	if text == "未中奖" || text == "感谢参与未中奖" {
 		return lotteryBrowserResult{status: "lost"}
 	}
-	match := redBagDiamondReceipt.FindStringSubmatch(text)
+	text = strings.TrimSpace(strings.TrimPrefix(text, "恭喜中奖"))
+	// The original uses the explicit account credit when both diamond messages are present.
+	match := redBagAccountReceipt.FindStringSubmatch(text)
 	if match == nil {
-		match = redBagAccountReceipt.FindStringSubmatch(text)
+		match = redBagDiamondReceipt.FindStringSubmatch(text)
 	}
 	if match != nil {
 		if number, err := strconv.ParseInt(match[1], 10, 64); err == nil && number > 0 && number <= 1_000_000_000 {
@@ -629,6 +730,9 @@ func parseRedBagDrawText(text string) lotteryBrowserResult {
 			}
 		}
 		if name != "" && len([]rune(name)) <= 160 && !strings.ContainsRune(name, 0) {
+			if name == "钻石" {
+				return lotteryBrowserResult{status: "won", prize: &lotteryBrowserPrize{Kind: "diamond", Quantity: quantity}}
+			}
 			return lotteryBrowserResult{status: "won", prize: &lotteryBrowserPrize{Kind: "gift", Name: name, Quantity: quantity}}
 		}
 	}

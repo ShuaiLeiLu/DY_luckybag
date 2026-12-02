@@ -39,7 +39,7 @@ func (s *server) importSQLite(w http.ResponseWriter, request *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 25*time.Second)
 	defer cancel()
-	file, err := os.CreateTemp("", "qihang-migration-*.db")
+	file, err := os.CreateTemp("", "zhisuan-migration-*.db")
 	if err != nil {
 		serverError(w, err)
 		return

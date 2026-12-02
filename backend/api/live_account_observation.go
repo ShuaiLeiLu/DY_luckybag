@@ -152,11 +152,16 @@ func (s *server) notifyFeishuAccountAlert(user localUser, windowID int64, kind s
 			return
 		}
 		title, status = "账号禁言提醒", "账号已禁言"
+	case exceptionTagMissingLottery:
+		if !settings.NotifyMissingLottery {
+			return
+		}
+		title, status = "看不到福袋提醒", "直播间看不到福袋图标，请检查账号或窗口"
 	case liveLotteryInsufficientBalance:
 		if !settings.NotifyInsufficientBalance {
 			return
 		}
-		title, status = "钻石余额不足提醒", "参与付费福袋时钻石余额不足，请及时充值"
+		title, status = "钻石余额不足提醒", "参与付费福袋/红包时钻石余额不足，请及时充值"
 	default:
 		return
 	}

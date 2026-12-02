@@ -1,4 +1,4 @@
-module qihang.local/desktop
+module zhisuan.local/desktop
 
 go 1.27.3
 

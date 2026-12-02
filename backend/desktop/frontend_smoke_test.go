@@ -37,7 +37,7 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 	web := filepath.Join("..", "..", "frontend", "web")
 	if err := page.Route("**/*", func(route playwright.Route) {
 		requestURL, err := url.Parse(route.Request().URL())
-		if err != nil || requestURL.Host != "qihang.test" {
+		if err != nil || requestURL.Host != "zhisuan.test" {
 			_ = route.Abort()
 			return
 		}
@@ -60,7 +60,7 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := page.Goto("http://qihang.test/index.html", playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateLoad}); err != nil {
+	if _, err := page.Goto("http://zhisuan.test/index.html", playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateLoad}); err != nil {
 		t.Fatal(err)
 	}
 	if err := page.WaitForLoadState(); err != nil {
@@ -74,10 +74,8 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 	value, err := page.Evaluate(`async () => {
 		authenticated = true;
 		resetHistory();
-		await loadHistory({ kind: 'daily', page: 1 });
-		await loadDailyReports();
+		await loadHistory({ kind: 'daily', page: 1, pageSize: 20 });
 		syncHistoryModePills();
-		get('task-schedules').hidden = false;
 		editTaskSchedule();
 		renderTaskSchedules([{
 			id: 1, name: '测试计划', groupIds: [], browserGroupNames: [], templateName: '测试模板',
@@ -86,35 +84,42 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		}]);
 		await refreshTaskSchedules();
 		await refreshScheduleBrowserGroups();
-		renderBrowserGroups([{ id: 1, name: '测试分组', windows: [] }]);
-		renderBrowserWindows();
-		editBrowserGroup();
-		editBrowserWindow();
 		resetCollectionView();
 		await loadBoardCollectionSnapshot();
 		resetSettingsView();
 		await ensureDiagnosticsLoaded();
-		const settingsValue = get('diagnostics-value').value;
+		const settingsInitial = JSON.stringify(window.currentDiagnosticsSettings());
 		const retryControl = get('retry-on-start-browser-error');
 		const retryDefault = retryControl.checked;
 		retryControl.checked = true;
 		retryControl.dispatchEvent(new Event('change'));
+		const idleClose = get('close-browser-when-no-match');
+		const idleCloseDefault = idleClose.checked;
+		idleClose.checked = true;
+		idleClose.dispatchEvent(new Event('change'));
+		const currentDiag = window.currentDiagnosticsSettings();
 		return {
+			title: document.title,
 			config: typeof templateFilterDefaults,
 			workspace: typeof renderTaskAccounts,
 			collection: typeof resetCollectionView,
 			settings: typeof resetSettingsView,
-			browserGroups: typeof loadBrowserGroups,
 			reports: typeof loadHistory,
 			schedules: typeof editTaskSchedule,
-			settingsValue,
+			noBrowserAccountsView: get('browser-accounts') === null,
+			noReportsView: get('reports') === null,
+			noStorageView: get('storage') === null,
+			noProbeOnlyCheckbox: get('backpack-clean-probe-only') === null,
+			settingsInitial,
 			settingsEnabled: !document.querySelector('[data-auto-pause-live]').disabled,
 			retryDefault,
-			retrySaved: JSON.parse(get('diagnostics-value').value).retryOnStartBrowserError,
+			retrySaved: currentDiag.retryOnStartBrowserError,
+			idleCloseDefault,
+			idleCloseSaved: currentDiag.closeBrowserWhenNoMatch,
 			redBagBalanceAction: get('red-bag-insufficient-balance-action').value,
+			hasBalanceOffOption: [...get('red-bag-insufficient-balance-action').options].some(o => o.value === 'off'),
 			collectionDisabled: get('lottery-collection-toggle').disabled,
 			collectionAction: get('lottery-collection-toggle').textContent,
-			browserGroupOptions: get('browser-group-list').options.length,
 			range: templateRedRange({ redBagSubTypes: ['common_diamond'], redBagRange: 'diamond' }),
 			limit: templateRoomAccountLimit({ value: '5' }),
 		};
@@ -127,14 +132,16 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 		t.Fatalf("unexpected frontend result: %#v", value)
 	}
 	limitOK := result["limit"] == 5 || result["limit"] == float64(5)
-	browserGroupOK := result["browserGroupOptions"] == 1 || result["browserGroupOptions"] == float64(1)
-	if result["config"] != "object" || result["workspace"] != "function" || result["collection"] != "function" ||
-		result["settings"] != "function" || result["browserGroups"] != "function" || result["reports"] != "function" || result["schedules"] != "function" ||
-		result["settingsValue"] != "{}" || result["settingsEnabled"] != true ||
-		result["retryDefault"] != false || result["retrySaved"] != true ||
+	if result["title"] != "智算" ||
+		result["config"] != "object" || result["workspace"] != "function" || result["collection"] != "function" ||
+		result["settings"] != "function" || result["reports"] != "function" || result["schedules"] != "function" ||
+		result["noBrowserAccountsView"] != true || result["noReportsView"] != true || result["noStorageView"] != true ||
+		result["noProbeOnlyCheckbox"] != true || result["hasBalanceOffOption"] != true ||
+		result["settingsInitial"] != "{}" || result["settingsEnabled"] != true ||
+		result["retryDefault"] != true || result["retrySaved"] != true ||
+		result["idleCloseDefault"] != false || result["idleCloseSaved"] != true ||
 		result["redBagBalanceAction"] != "stop-close" || result["collectionDisabled"] != false ||
-		result["collectionAction"] != "开始采集" || !browserGroupOK ||
-		result["range"] != "diamond" || !limitOK {
+		result["collectionAction"] != "开始采集" || result["range"] != "diamond" || !limitOK {
 		t.Fatalf("frontend module contract = %#v", result)
 	}
 	if len(browserErrors) != 0 {
@@ -145,11 +152,7 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 const frontendSmokeBridge = `
 window.mygo = {
   call: async (method, action) => {
-    if (method === 'Workspace.WindowPin') return { code: 200, data: false };
-    if (action === 'getDailySchedule' || action === 'saveDailySchedule') {
-      return { code: 200, data: { enabled: false, time: '00:00', days: 1, group: '', nextRun: null } };
-    }
-    if (action === 'listDailyReports') return { code: 200, data: [] };
+    if (method === 'Workspace.WindowAlwaysOnTop') return { code: 200, data: false };
     if (action === 'listTaskSchedules' || action === 'listBrowserGroups' ||
         action === 'saveTaskSchedule' || action === 'setTaskScheduleEnabled' || action === 'removeTaskSchedule') {
       return { code: 200, data: [] };

@@ -61,7 +61,7 @@ func TestTaskVideoPauseReleasesReplacedPlayers(t *testing.T) {
 	}
 	values, err := page.Evaluate(`async () => {
 		const video = document.querySelector('video');
-		return [window.__qihangLocalPausedPlayback.size, video.paused, video.muted, await video.play() === undefined,
+		return [window.__zhisuanLocalPausedPlayback.size, video.paused, video.muted, await video.play() === undefined,
 			lastRemoved.play === originalPlay, lastRemoved.muted, !!document.querySelector('#GiftTrayLayout, #TipsLayout')];
 	}`)
 	if err != nil || fmt.Sprint(values) != "[1 true true true true false false]" {
@@ -70,7 +70,7 @@ func TestTaskVideoPauseReleasesReplacedPlayers(t *testing.T) {
 	configureTaskVideoPlayback(page, destination, false)
 	values, err = page.Evaluate(`async () => {
 		const video = document.querySelector('video');
-		return [await video.play(), video.muted, !!window.__qihangLocalPauseVideoTimer, !!window.__qihangLocalPausedPlayback];
+		return [await video.play(), video.muted, !!window.__zhisuanLocalPauseVideoTimer, !!window.__zhisuanLocalPausedPlayback];
 	}`)
 	if err != nil || fmt.Sprint(values) != "[started false false false]" {
 		t.Fatalf("player after disabling pause = %v, err = %v", values, err)

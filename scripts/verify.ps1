@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$BuildApi
 )
 
@@ -13,7 +13,7 @@ function Get-GoVersion([string]$ModuleFile) {
 
 function Invoke-GoModule([string]$Version, [string]$Directory, [string[]]$GoArgs) {
     $mount = (Resolve-Path -LiteralPath $Directory).Path
-    & docker run --rm -v "${mount}:/src" -v qihang-go-mod-cache:/go/pkg/mod -w /src "golang:$Version-alpine" go @GoArgs
+    & docker run --rm -v "${mount}:/src" -v zhisuan-go-mod-cache:/go/pkg/mod -w /src "golang:$Version-alpine" go @GoArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Go 命令失败：$Directory $($GoArgs -join ' ')"
     }

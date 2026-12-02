@@ -1,5 +1,7 @@
 'use strict';
 
+let removedTaskWindowIds = new Set();
+
 function selectedTaskAccounts() {
   return [...get('account-grid-rows').querySelectorAll('input[name="task-account-window"]:checked')];
 }
@@ -24,7 +26,7 @@ async function importCollectionCookiesForTask(checked) {
   if (groupIDs.length === 0) throw new Error('请选择有窗口的分组');
   const imported = await importCookies(groupIDs);
   if (!imported?.usable) throw new Error(imported?.message ?? '没有导入到可用的采集 CK。');
-  message('live-lottery-status', imported.message);
+  showToast(imported.message);
   return imported;
 }
 
@@ -32,9 +34,18 @@ function selectedTaskAccountGroups() {
   return [...get('task-account-groups').querySelectorAll('input[name="task-account-group"]:checked')];
 }
 
+function currentWorkspaceUserName() {
+  return currentUserInfo?.userName || '';
+}
+
 function taskAccountGroupLoadKey() {
-  const userName = get('account-name').textContent.trim();
-  return userName ? `qihang-task-account-groups:${userName}` : '';
+  const userName = currentWorkspaceUserName();
+  return userName ? `zhisuan-task-account-groups:${userName}` : '';
+}
+
+function taskAccountRemovedKey() {
+  const userName = currentWorkspaceUserName();
+  return userName ? `zhisuan-task-removed-windows:${userName}` : '';
 }
 
 function restoreTaskAccountLoadState() {
@@ -47,6 +58,12 @@ function restoreTaskAccountLoadState() {
   } catch {
     loadedTaskAccountGroupIds = [];
   }
+  try {
+    const removed = JSON.parse(localStorage.getItem(taskAccountRemovedKey()));
+    removedTaskWindowIds = new Set(Array.isArray(removed) ? removed.map(String) : []);
+  } catch {
+    removedTaskWindowIds = new Set();
+  }
 }
 
 function persistTaskAccountLoadState() {
@@ -55,8 +72,10 @@ function persistTaskAccountLoadState() {
   taskAccountLoadKey = key;
   try {
     localStorage.setItem(key, JSON.stringify(loadedTaskAccountGroupIds));
+    const removedKey = taskAccountRemovedKey();
+    if (removedKey) localStorage.setItem(removedKey, JSON.stringify([...removedTaskWindowIds]));
   } catch {
-    // The loaded rows remain usable when browser storage is unavailable.
+    // Keep in-memory state when storage is unavailable.
   }
 }
 
@@ -67,12 +86,15 @@ function loadedTaskAccountGroups() {
 
 function loadedTaskAccountWindows() {
   return loadedTaskAccountGroups().flatMap(group =>
-    group.windows.map(windowRecord => ({ group, window: windowRecord })));
+    (group.windows ?? [])
+      .filter(windowRecord => !removedTaskWindowIds.has(String(windowRecord.id)))
+      .map(windowRecord => ({ group, window: windowRecord }))
+  );
 }
 
 function taskWindowTemplateCacheKey() {
-  const userName = get('account-name').textContent.trim();
-  return userName ? `qihang-task-window-templates:${userName}` : '';
+  const userName = currentWorkspaceUserName();
+  return userName ? `zhisuan-task-window-templates:${userName}` : '';
 }
 
 function readTaskWindowTemplateCache() {
@@ -92,7 +114,7 @@ function writeTaskWindowTemplateCache(cache) {
   try {
     localStorage.setItem(key, JSON.stringify(cache));
   } catch {
-    // The resolved template still applies in this window when storage is unavailable.
+    // Keep resolved template in memory when storage is unavailable.
   }
 }
 
@@ -119,6 +141,7 @@ function replaceDeletedTaskWindowTemplate(deletedId, replacementId) {
   const cache = readTaskWindowTemplateCache();
   for (const { window: win } of loadedTaskAccountWindows()) {
     if (String(win.templateId) === String(deletedId) || String(cache[win.id]) === String(deletedId)) {
+      win.templateId = replacementId;
       cache[win.id] = replacementId;
     }
   }
@@ -128,30 +151,47 @@ function replaceDeletedTaskWindowTemplate(deletedId, replacementId) {
 function loadTaskAccountGroups({ append = false, groupIds = selectedTaskAccountGroups().map(input => input.value) } = {}) {
   const known = new Set(taskAccountCatalog.map(group => String(group.id)));
   const valid = [...new Set(groupIds.map(String))].filter(id => known.has(id));
+  if (!append && valid.length === 0) {
+    loadedTaskAccountGroupIds = [];
+    removedTaskWindowIds.clear();
+    persistTaskAccountLoadState();
+    updateTaskAccountControls();
+    void checkBrowserRuntime();
+    return true;
+  }
   if (valid.length === 0) {
-    message('task-account-status', '请先勾选要加载的窗口分组。', true);
+    showToast('请先选择窗口分组', true);
     return false;
   }
-  loadedTaskAccountGroupIds = append
-    ? [...new Set([...loadedTaskAccountGroupIds, ...valid])]
-    : valid;
+  if (append) {
+    loadedTaskAccountGroupIds = [...new Set([...loadedTaskAccountGroupIds, ...valid])];
+    for (const group of taskAccountCatalog) {
+      if (valid.includes(String(group.id))) {
+        for (const win of group.windows ?? []) removedTaskWindowIds.delete(String(win.id));
+      }
+    }
+  } else {
+    loadedTaskAccountGroupIds = valid;
+    removedTaskWindowIds.clear();
+  }
   persistTaskAccountLoadState();
   updateTaskAccountControls();
-  message('task-account-status', `已加载 ${valid.length} 个分组的窗口。`);
+  void checkBrowserRuntime();
   return true;
 }
 
 async function removeTaskAccountWindows(windows) {
-  if (windows.length === 0) return;
+  if (windows.length === 0) {
+    showToast('请勾选要移除的窗口', true);
+    return;
+  }
   const { cleanupFailed } = unwrap(await window.mygo.call('Workspace.RemoveTaskWindows', windows));
-  if (!authenticated || get('task-board').hidden) return;
-  taskAccountGeneration++;
-  const removed = new Set(windows);
-  renderTaskAccounts(taskAccountCatalog.map(group => ({
-    ...group,
-    windows: group.windows.filter(account => !removed.has(account.id)),
-  })));
-  message('task-account-status', `已移除 ${windows.length} 个窗口并停止任务。`, cleanupFailed);
+  if (!authenticated) return;
+  for (const id of windows) removedTaskWindowIds.add(String(id));
+  persistTaskAccountLoadState();
+  syncAccountWorkspaceView();
+  updateTaskAccountControls();
+  showToast(`已移除 ${windows.length} 个窗口并停止任务`, cleanupFailed);
   await refreshLiveLotteryTask();
 }
 
@@ -214,13 +254,12 @@ async function runTaskAccountContextAction(context, action) {
       const checkbox = [...get('task-account-groups').querySelectorAll('input[name="task-account-group"]')]
         .find(input => input.value === String(context.group.id));
       if (!checkbox) {
-        message('task-account-status', '分组已不存在，请刷新分组列表。', true);
+        showToast('分组已不存在，请刷新分组列表', true);
         return;
       }
       checkbox.checked = true;
-      updateTaskAccountControls();
       if (loadTaskAccountGroups({ append: true, groupIds: [context.group.id] })) {
-        message('task-account-status', `已加载分组「${context.group.name}」的窗口。`);
+        showToast(`已加载分组「${context.group.name}」的窗口`);
       }
       return;
     }
@@ -229,51 +268,41 @@ async function runTaskAccountContextAction(context, action) {
         .filter(entry => String(entry.group.id) === String(context.group.id))
         .map(entry => entry.window.id);
       if (windows.length === 0) {
-        message('task-account-status', '该分组未加载。', true);
+        showToast('该分组未加载', true);
         return;
       }
-      await run(null, 'task-account-status', () => removeTaskAccountWindows(windows));
+      await run(null, null, () => removeTaskAccountWindows(windows));
     }
     return;
   }
   if (action === 'open') {
-    await run(null, 'task-account-status', async () => {
+    await run(null, null, async () => {
       const result = unwrap(await window.mygo.call('Workspace.OpenAccountBrowser', context.window.id));
       if (result?.success !== true) throw new Error(result?.msg || result?.message || '打开窗口失败');
       if (result.focused === false) {
-        message('task-account-status', `窗口「${context.window.name}」已打开，但置前台失败：${result.focusError || '未知错误'}`, true);
+        showToast(`窗口 ${context.window.name} 已打开，但置前台失败：${result.focusError || '未知错误'}`, true);
         return;
       }
-      message('task-account-status', `窗口「${context.window.name}」已打开/唤醒并置前台。`);
+      showToast(`窗口 ${context.window.name} 已打开/唤醒并置前台`);
     });
     return;
   }
   if (action === 'start') {
     const checkbox = taskWindowCheckbox(context.window.id);
     if (!checkbox) {
-      message('task-account-status', '窗口已不存在，请重新加载窗口列表。', true);
-      return;
-    }
-    const template = Number(checkbox.dataset.templateId || get('test-bag-start-template').value);
-    if (!template) {
-      message('task-account-status', '请先为窗口分配任务模板。', true);
+      showToast('窗口已不存在，请重新加载窗口列表', true);
       return;
     }
     startLiveTaskSelection([checkbox]);
     return;
   }
   if (action === 'stop') {
-    const member = liveLotteryMembers(liveLotteryTask)
-      .find(entry => String(entry.windowId) === String(context.window.id) && liveLotteryMemberActive(entry));
-    if (!member) {
-      message('live-lottery-status', '该窗口没有正在执行的任务。', true);
-      return;
-    }
-    await run(null, 'live-lottery-status', () => stopLiveTask('StopLiveLotteryTask', member.id));
+    const checkbox = taskWindowCheckbox(context.window.id);
+    await stopLiveTaskSelection(checkbox ? [checkbox] : []);
     return;
   }
   if (action === 'remove') {
-    await run(null, 'task-account-status', () => removeTaskAccountWindows([context.window.id]));
+    await run(null, null, () => removeTaskAccountWindows([context.window.id]));
   }
 }
 

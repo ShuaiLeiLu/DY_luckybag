@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Destination,
     [string]$PlaywrightRuntimeArchive
 )
@@ -13,7 +13,7 @@ if (Test-Path -LiteralPath $Destination) { throw "目标目录已存在：$Desti
 
 $executable = Join-Path $release "$($metadata.name).exe"
 $installer = Join-Path $release "$($metadata.slug)-setup-$($metadata.version)-amd64.exe"
-$browserRuntime = Join-Path $env:LOCALAPPDATA 'QihangLocal\PlaywrightRuntime\1.61.1'
+$browserRuntime = Join-Path $env:LOCALAPPDATA 'ZhisuanLocal\PlaywrightRuntime\1.61.1'
 foreach ($file in $executable, $installer) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "请先构建 MyGo Windows 产物：$file" }
 }
@@ -63,7 +63,7 @@ Push-Location -LiteralPath $project
 try {
     $configuration = docker compose config --format json | ConvertFrom-Json -AsHashtable
     if ($LASTEXITCODE -ne 0) { throw '无法读取 Docker Compose 配置。' }
-    if ($configuration.services.api.image -ne "qihang-replica-api:$($metadata.version)") {
+    if ($configuration.services.api.image -ne "zhisuan-api:$($metadata.version)") {
         throw 'Compose 后端镜像版本与桌面版本不一致。'
     }
     $images = foreach ($name in 'api', 'postgres') {
@@ -120,7 +120,7 @@ docker load --input .\docker-images.tar
 docker compose -f .\compose.json up -d --no-build --pull never --wait
 ```
 
-首次使用浏览器功能前需运行 `./start-offline.ps1` 安装包内运行时。之后可双击 `QihangLocal.exe`，或运行安装程序。运行时包括 Playwright 自带的 Node.js 和 Chromium。
+首次使用浏览器功能前需运行 `./start-offline.ps1` 安装包内运行时。之后可双击 `ZhisuanLocal.exe`，或运行安装程序。运行时包括 Playwright 自带的 Node.js 和 Chromium。
 数据库使用 Docker 命名卷。此包只含软件和镜像，不含原机器的用户及数据库内容。
 停止服务并保留数据库：`docker compose -f .\compose.json stop`。
 '@ | Set-Content -LiteralPath (Join-Path $Destination '部署说明.md') -Encoding utf8

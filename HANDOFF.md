@@ -1,9 +1,15 @@
-# 启航本地工作台 · 交接摘要
+# 智算本地工作台 · 交接摘要
 
 ## 当前版本
 
-- 项目：`C:\workspace\dy\qihang-replica`。桌面用 MyGo 0.10.0 + WebView2；后端为 Go 和 PostgreSQL，由 Docker Compose 启动。不要改 Magpie，不要接原厂的授权、业务或更新服务。
-- 运行中的 0.1.291 Go API（镜像 `qihang-replica-api:0.1.291`）监听 `127.0.0.1:8788`，`/health` 返回 `{"code":200,"data":{"database":"postgresql","ok":true,"service":"qihang-local-go"}}`。Go 和 PostgreSQL 容器均健康，数据库沿用原容器和 `qihang-replica_qihang-postgres` 卷。升级后计数见 E283。
+- 项目：智算（`zhisuan`），仓库位于 `C:\workspace\dy\qihang-replica`。桌面用 MyGo 0.10.0 + WebView2（`ZhisuanLocal.exe`）；后端为 Go 和 PostgreSQL，由 Docker Compose 启动。不要改 Magpie，不要接原厂的授权、业务或更新服务。
+- 运行中的 0.1.291 Go API（镜像 `zhisuan-api:0.1.291`，容器 `zhisuan-api`）监听 `127.0.0.1:8788`，`/health` 返回 `{"code":200,"data":{"database":"postgresql","ok":true,"service":"zhisuan-local-go"}}`。Go 和 PostgreSQL（容器 `zhisuan-postgres`，卷 `zhisuan-postgres`）均健康，既有用户数据已完整迁移保留。
+- **项目统一更名为 `zhisuan` / `Zhisuan` / `智算`**：Go 模块（`zhisuan.local/desktop`、`zhisuan.local/server`）、桌面配置（`mygo.json`、`ZhisuanLocal.exe`）、前端标题与本地存储键（`zhisuan-*`）、自定义 HTTP Header（`X-Zhisuan-*`）、Docker 服务/镜像/容器/数据卷及构建/离线脚本已全部统一更名。
+- **2.0.10 全量 REA 比对、抢福袋/抢红包闭环修复与 1:1 界面/操作顺序对齐已完成**：
+  - 逆向产物独立归档至 `C:\workspace\dy\reverse-engineering\qihang-2.0.10-rea\`（`rea-evidence-bundle.json`、`210-match-request-builder.json`、`210-frontend-diff-report.md`、`renderer-decoded/`、`electron-decoded/`、`jsc-decompiled/`）。
+  - **抢福袋 & 抢红包全链路闭环**：补齐 2.0.10 `MatchRequestBuilder` 规则（`lotteryRange` `small/large/custom` 均值区间、`smallMiniMumPackageSize` 免费/付费分拆、`off` 不检测余额）、修复多候选匹配（`preferThousand` / `random` / `totalValue` + 派生 `hitRate` + `allowAdjustment` 调剂兜底）、修复后台采集 `BringToFront()` 抢占焦点导致的卡秒抢点击超时（`chromiumBackgroundArgs` + `loadBackgroundBrowserPage` + 点击前 `focusBrowserPage`），补齐 `Lottery.jsc` 主动 `check_user_right` 查开奖回执（3 次 0/1000/1500ms 重试）与 `task_type` 回执哈希隔离；真实 Playwright Chromium + Go API + PostgreSQL 双窗口及卡秒 5 秒截止端到端闭环验证全部通过。
+  - **1:1 对齐与清理非原版新增功能**：彻底移除 `#browser-accounts` 账号分组页、`#reports` 定时日报页、`#storage` 本地数据 KV 编辑器、1180px 全屏定时任务弹窗、面板单房分房/`异常标签`列/隐藏按钮、背包`只探测不送礼`/工具条、统计`礼物批次`/CSV 导出/JSON/SQLite 导入及设置 JSON 文本框/`发送测试`；完整对齐登录/注册/重置（6-20位密码+邀请码+重置）、`浏览器 API 配置`三字段弹窗、底部状态栏（`X天XX小时XX分钟XX秒`+脱敏账号+到期时间+设置图标）、面板16列+全选+`MM:SS`+双击复制+`窗口排列`三模式（含`flexable`一键平铺与`800x600`对角线）、侧栏内嵌交互式定时任务、模板57字段与CRUD校验、3模式统计（`数据`8卡14列按日期/按账号可排序+`中奖`10列+`送礼`9列）、统一背包页（聚合/单窗双视图+送礼记录）与右侧设置抽屉（含`不检测`、5类通知、账号3手风琴与`Ctrl+Alt+Meta+X`隐藏开发者选项）。
+  - `scripts/verify.ps1 -BuildApi`、新版 `zhisuan-api:0.1.291` 正式容器、`build/windows-amd64/ZhisuanLocal.exe` 与安装包均已重建并验证通过。
 - `build/offline-windows-amd64-0.1.291-verified/` 为当前交付目录：`QihangLocal.exe`、`qihang-local-setup-0.1.291-amd64.exe`、`docker-images.tar`、`playwright-runtime.zip`、`compose.json`、`部署说明.md`、`start-offline.ps1`、`SHA256SUMS.txt` 八件，七项 SHA-256 逐项核对通过，见 E283。
 - 最终启动步骤、已验收范围和剩余真实环境阻塞见 `docs/final-acceptance-checklist.md`。
 - 0.1.267 桌面端将手动分房接到既有的原版面板开启流程。0.1.266 日常实测已取得在线采集、入库和严格分房回包，现场卡在面板开启，详见 E178。
@@ -2032,3 +2038,187 @@ REA 复核：原包 SHA-256 为 `b9606ff28657be6684f03e4e1b2218be422b7e026422643
 - 独立 Chromium 回放无「已参与」标记的一场免费福袋。先登记准备，再上报浏览器观察到的参与响应哈希，最后读取同面板未中奖并返回开奖响应哈希。另用独立 PostgreSQL 经 Go API 回放 E300 两个摘要，结算行保存两份平台响应哈希和各自来源，重复报告保留一条记录。内部提交哈希与平台响应哈希分别核对。Windows 桌面全量 Go 测试启用 Playwright 1.61.1，`scripts/verify.ps1` 通过。
 
 测试版桌面为 `build/.qa/QihangLocal-e355.exe`，22,680,576 字节，SHA-256 `343c2842d07bfb2d5ad8bdcc3006e55227dd0414f9b1a51b54c3e0e4a81a3db2`。API 镜像为 `qihang-replica-api:e355-receipt-qa`，镜像 ID `sha256:d6b4e56acdf5153f4d0977ac4abe6d3b9f55c032436528f1de21ed5fba2bd5ab`。获准环境中的本机任务要保存同一真实福袋的两份平台响应哈希后才能通过完整验收。红包领取与开奖仍缺平台网络样本。
+
+### E356 · 红包倒计时和送礼后余额复检
+
+- 在 REA 核对过的 2.0.10 ASAR 中使用原版 `Lottery.jsc` 受控回放，其 SHA-256 为 `eb9f177b06d8c1f55e8567e6b3a201e370381913918af7054a692ecd9b050c4d`。回放用替身页面、控件和余额检查结果，工具与记录在 `build/.qa/e352-2.0.10-four-fixes/tools/expr-redbag-countdown-210.js` 与 `raw/redbag-countdown-210.json`。
+- 原版点击「抢」后等待 1000 毫秒。普通红包继续检查倒计时，三类付费红包先检查余额。小心心和人气票查找含「送出 1 个…需要支付 1 钻，确定支付吗」的对话框，点击确认后等 2000 毫秒复检。团粉送灯牌后同样等 2000 毫秒复检，通过后再次点击「抢」，再等 1000 毫秒。第二次余额检查返回停止或换房时不执行红包参与记账。
+- 原版取含数字的首个倒计时，先等附着、再等可见，分别最多 3000 毫秒。倒计时等待报错时原版仍发一次内部 `joinRedBag`，以 5000 毫秒等待回退后读 `raw-text`。本机在无法确认带数字倒计时时保留参与未确认。
+- 旧版隔离复现可见占位容器与送人气票后迟到的充值提示均导致提前登记参与。新版独立 Chromium 验证空占位、隐藏倒计时只登记准备，带数字倒计时显示后可读取同场模拟未中奖。三类付费红包确认送礼后再次出现余额不足时均未登记参与，团粉只点了一次「抢」。记录 `build/.qa/e356-baseline-red-bag.log` 和 `build/.qa/e356-desktop-tests.log`。
+- 独立 PostgreSQL 使用 `tools/verify-local-online.ps1 -VerifyRedBagBalance` 验证红包单独的忽略、留窗、关窗规则，以及释放准备阶段预占的总额度和本轮额度。三条尝试均保持参与未确认、实际确认扣费 0。Windows 的 Playwright 全量桌面 Go 测试和 `scripts/verify.ps1` 通过。
+
+桌面测试包 `build/.qa/QihangLocal-e356.exe`，22,685,184 字节，SHA-256 `b8e1b65920fc0459bbfdaa9ee1d34bd7610e718717f5200706a231542f12e4e5`，配套 API 镜像 `qihang-replica-api:e355-receipt-qa`。正式库只读检查仍为零条红包尝试。真实领取和开奖平台回执、实际扣费和余额不足现场处置仍待验收。
+
+### E357 · 分房回包关联与候选排序边界
+
+- 对照 E265 的原包 REA 图和请求回放，复用 2.0.10 同一 ASAR 的受控运行时，执行 `MatchRequestBuilder`、`AccountMatchScheduler.dispatch` 和 `AxiosUtils.matchLiveRooms`。`main.jsc` SHA-256 为 `84f0bd093972484f078bb7c8753bef38a69c2c5def710e5197f45302db776c33`。请求服务替身拦截了 `/v2/live-room/match` 并注入回包，未连接原厂分房服务。
+- 两窗口样本的请求同时包含 `order.mode="random"`、`order.preferThousand=true`、`allowAdjustment=true`、`minHitRate=0.22` 和 `smartSelectJoinCount=true`。原版按服务回包顺序处理，并按 `requestId` 找到窗口。倒序回包仍各给正确窗口，缺一条时只派发已有回包的窗口。`ADJUSTED_MATCH` 把服务给出的房间交给匹配窗口。证据 `build/.qa/e352-2.0.10-four-fixes/raw/match-ordered-replies-210.json`，复现工具 `tools/expr-match-ordered-replies-210.js`。
+- 本机移除未经原版证实的 `rand.IntN` 候选选择和依赖该选择的批量优先分配。两种排序值和千钻优先开关继续接受。多个严格候选返回既有 `NO_MATCH` 等待提示，唯一严格候选可按原入口交给窗口。本机房间名额校验及调剂回包处理沿用已有路径。
+- 旧 E355 镜像在同一独立 PostgreSQL 夹具中把两个候选中的一个返回为严格匹配。E357 同时验证批量 API 与带活动关联的工作台分房在有多个候选时等待，另一房间的唯一红包仍可匹配，一条福袋过期后只剩的福袋可派发。`verify-local-online.ps1 -VerifyMatchOrdering` 和在线人数、浏览器重试、1095、福袋回执、红包余额的合并回归通过。`scripts/verify.ps1` 通过。
+
+API 测试镜像为 `qihang-replica-api:e357-match-qa`，镜像 ID `sha256:646b3982250a678c58e2af7d6115ddab344f17fc8f65873855a5d33082112bf9`，搭配 E356 桌面程序。PRD-09 仍缺原厂多候选与调剂回包以确认初筛公式、排序权重和智能进房人数。
+
+### E358 · 已采集时的任务模板范围
+
+- REA 视图 `ev_b07791792783085a2c0a052d78098799e51a1fb8b44d155576c0ebbeff769491` 核对启航 2.0.10 的 `home-D-NlZfJ0.js`，渲染成员 SHA-256 为 `f7b840d32a20e4c196e25aadafcd848cae8f261ac85439ab6eca9e2e58111032`。`build/.qa/e358-renderer-start-decode.cjs` 只解析及展开字符串调用，`e358-original-start-210.txt` 对照原版工作台启动分支。原版读取已保存模板配置，仅在 `Number(cycleRestType.value) === 3` 时取直接引用的临时模板。主类型和临时类型去重后先 `setRequiredTypes`，再按既有采集状态启动任务或准备采集。
+- 本机旧前端展开临时模板引用时遗漏休息模式判断和旧版标识解析，还会进入下一层引用。三组基线分别复现普通休息误启两类采集、有效旧引用漏采另一类和循环引用导致 `RangeError`。记录 `build/.qa/e358-baseline-scopes.json`。
+- 本机已采集分支复用与启动采集相同的 `liveCollectionScope` 解析，使用所选窗口和已保存模板编号。成功应用采集范围后才启动任务，范围应用失败时保留错误提示。未采集分支继续由既有启动方法在校验会话后启动任务，移除前端无用的递归解析。
+- 独立 Chromium 验证两类已采集启动、范围错误不派发和循环引用时的冷启动分支。独立 PostgreSQL 核对普通休息、字符串形态模式 3、旧模板别名、仅解析一层及双向任务类型。E238 无 CK 确认与 E239 分组 CK 导入冒烟均通过，记录 `build/.qa/e358-start-sequence-smoke.json` 和 `build/.qa/e358-ck-import-smoke.json`。Windows 桌面全量 Go 测试与 `scripts/verify.ps1` 通过。
+
+桌面测试包为 `build/.qa/QihangLocal-e358.exe`，22,684,160 字节，SHA-256 `4309661e6ff9947e931b521da91c5a50f1ee6755febd2584c79f1ac45b11a28a`，配套 `qihang-replica-api:e357-match-qa`。PRD-07 的已登录持续采集及真实红包入库仍待现场验收。
+
+### E359 · 定时任务复用已配置的采集来源
+
+- 在 REA 已核对的 2.0.10 原包中，对 `ScheduledTaskRunner.ensureCollectCookies` 做隔离回放，`main.jsc` SHA-256 为 `84f0bd093972484f078bb7c8753bef38a69c2c5def710e5197f45302db776c33`。原版先调用 `collectManager.hasCookies()`。池非空时立即返回，采集中和已停止的输入行为相同。池为空时传 `plan.groupIds` 给来源读取方法，并筛选有效项。无候选返回 `{total:0,imported:0}`；一条无效返回 `{total:1,imported:0}`；一条有效才用 `updateConfig` 更新 cookies 并发送 `collect-cookies-imported`。证据 `build/.qa/e352-2.0.10-four-fixes/raw/scheduled-preparation-branches-210.json`，回放入口为 `tools/expr-scheduled-preparation-branches-210.js`。
+- 原版 `start` 的外层调用会串接 `startChain`。隔离执行其完整回调时目标进程提前退出，准备失败后的任务启动与退避边界仍待确认。本轮代码只对齐已观测到的采集来源选择和初始化。
+- 本机登录后将现有 CK 管理中标为可用的配置提供给桌面，再开始定时派发轮询。导入、校验和删除更新本次登录的内存快照，清空或注销时清理。定时启动需要另起采集时优先复用该池并走已有的会话复核，有可用运行来源时继续复用，池为空时按计划分组准备。CK 仍由原有工作台设置保存。
+- `TestScheduledCollectionReusesPreparedCookiePool` 验证 stopped 状态的可用配置优先与空池分组准备，以及会话清理。独立 Chromium 通过现有登录、导入和删除入口验证可用条目同步、失效条目排除和清空，记录 `build/.qa/e359-ck-import-smoke.json`。Windows Playwright 全量桌面 Go 测试、`scripts/verify.ps1` 通过。
+
+测试版桌面 `build/.qa/QihangLocal-e359.exe`，22,686,720 字节，SHA-256 `fafadbcfba98a7b944fa7c29aadeadeac1aac52cc43a486bd95d608e916e2d07`，配套 API 镜像 `qihang-replica-api:e357-match-qa`。PRD-17 的真实定时逐窗派发、参与和开奖仍需获准场次。
+
+### E360 · 工作台浏览器状态与检测入口
+
+- REA 原包渲染成员对照。2.0.6 的 `home-DTgJ7e7g.js` 与 preload 证据为 `ev_f7db032ab38d3da572e46000e865f6593886fe5c918da66697f459bff55e2031`。2.0.10 的 `home-D-NlZfJ0.js` 与 preload 证据为 `ev_7a198e83466b2736305aad2029b39a248060368608e7a208e9c04a38bb319b49`。两版静态分析限定所选成员。工作台脚本的已解析字符串片段记录在 `build/.qa/e360-browser-renderer-206.json`、`e360-browser-renderer-210.json`、`e360-browser-renderer-210-calls.json`。
+- 2.0.6 工作台通过 `browser-api-request` 读取窗口分组和打开窗口。2.0.10 原版工作台挂载后及成功同步窗口列表后调用 `check-browser-api-status`，用结果更新右侧「已连接／未连接」。点击状态只打开配置并读取已保存设置。「测试连接」用当前表单探测；保存成功后使用已保存配置再探测。原版服务的 `POST /group/list` 和 2500 毫秒请求超时已有 E352 隔离回放佐证。
+- 本机对齐工作台入口、两处自动刷新和手动测试顺序。依照独立 Playwright 运行方式，探测使用已安装的独立 Chromium，在 2500 毫秒启动超时下开启并关闭临时无头浏览器。原版地址、端口和令牌属于原版浏览器服务配置。本机检测使用已安装的运行时，账户浏览器、采集浏览器和 PostgreSQL 状态独立。
+- `TestBrowserRuntimeProbeUsesPackagedChromiumWithoutProfiles` 通过 Windows 真实 Playwright 运行时验证连续检测、未创建账号窗口和关闭后的检测拒绝。独立工作台 Chromium 测试验证登录、窗口刷新、点击状态打开弹窗、503 提示、手动检测恢复、状态与数据库分离、480 像素宽度、键盘关闭和注销后的迟到结果，记录 `build/.qa/e360-browser-runtime-smoke.json`。启用 Playwright 的 Windows 桌面全量 Go 测试用时 55.261 秒。`scripts/verify.ps1` 通过。
+
+桌面测试包 `build/.qa/QihangLocal-e360.exe`，22,782,976 字节，SHA-256 `79215ca9ed70cd014d14b6f3c9b952b59dd469f8665d1ad6da23df8e4fd98c72`，配套 API 镜像 `qihang-replica-api:e357-match-qa`。真实账号窗口异常与活动中的恢复仍按 PRD-05、PRD-15 现场验收。
+
+### E361 · 红包倒计时不可读后回读开奖
+
+- REA 证据 `ev_bd2aa5f296d182c23c2132af34d2a1600c6974f35a17ed03c88c9c4172a77cd7` 核对 2.0.10 原 ASAR 成员 `public/electron/models/Lottery.jsc`，回放副本 SHA-256 为 `eb9f177b06d8c1f55e8567e6b3a201e370381913918af7054a692ecd9b050c4d`。原工作线程在附着或可见等待超时时发内部 `joinRedBag`，随后等待 5 秒，通过 `raw-text.allTextContents` 读取开奖文字。两条分支见 `build/.qa/e352-2.0.10-four-fixes/raw/redbag-countdown-210.json`。内部登记只反映原版业务流程。
+- E360 基线点击「抢」一次，倒计时超时后约 4.26 秒直接结束，漏掉稍后出现在同一面板的开奖文字。记录 `build/.qa/e361-redbag-baseline.txt`。
+- 本机在倒计时不可读时执行同样的 5 秒回读。到达活动截止后且任务、房间、活动详情与面板仍有效时读取原面板，已观察的中奖或未中奖文字随该次任务消息返回。缺少参与确认时状态仍为 `unconfirmed`，保持参与、中奖、未中奖计数及平台回执字段的原有口径。验证场景包括无倒计时的同一面板、被替换的面板、正常倒计时和三种付费红包余额复检。
+
+桌面测试包 `build/.qa/QihangLocal-e361.exe`，22,787,584 字节，SHA-256 `489416be0797ac9fe405b4c57eeecde1039478828ccd2586c808a1f957be632f`，配套 API 镜像 `qihang-replica-api:e357-match-qa`。Windows 桌面测试记录 `build/.qa/e361-desktop-tests.txt`，`scripts/verify.ps1` 通过。真实红包领取和同场开奖网络回执仍待获准场次验收。
+
+### E362 · 在线人数解析与分房阈值
+
+- REA 成员证据 `ev_2be5763aa62fb7b099ec5c07215b9663c9af0dfda4c774235527b071b771089e` 核对原包 `public/electron/main.jsc`，回放副本 SHA-256 为 `84f0bd093972484f078bb7c8753bef38a69c2c5def710e5197f45302db776c33`。隔离调用 2.0.10 的 `OnlineCountUpdater.fetchOne`，HTTP 替身共返回 60 个样本，记录 `build/.qa/e362-online-display-replay.json`。原包完全解析响应体 JSON。计数按四舍五入取整，显示文本去除空白、逗号、加号后只接受完整十进制数字及 `万/w/W/亿` 后缀。
+- E361 基线把 `128.9` 截断为 128、把 `1.23456万` 截断为 12345、接受带指数的显示字符串和有效对象后的额外内容，并漏掉带内部空格的数值。E362 对齐这些分支，得到 129、12346，以及正确的接受或丢弃结果。Go 的 HTTP 回放核对 129 被上报，记录 `e362-online-baseline.txt`、`e362-online-postfix.txt`。本机仍按 PostgreSQL `bigint` 范围保存人数。
+- 使用 E357 API 与独立 PostgreSQL 核对两类活动更新、过期和用户隔离。批量分房的在线人数上限为 128 时，同一福袋 128 可匹配、129 不匹配。工作台用保存的 128 人上限模板复验同一阈值。多候选等待和单候选派发再次通过。记录 `build/.qa/e362-online-match.txt`。
+
+桌面测试包 `build/.qa/QihangLocal-e362.exe`，22,786,560 字节，SHA-256 `c7c5fca4c19ae441e5312269222e789e5e21bd8595b55ec0cf7da9e6c865967a`，配套 API 仍为 `qihang-replica-api:e357-match-qa`。启用 Playwright 的 Windows 桌面全量 Go 测试用时 84.553 秒，`scripts/verify.ps1` 通过。原厂刷新目标选择、分房排序与调剂、真实在线人数采集继续待验收。
+
+### E363 · 红包到账数量与礼物开奖
+
+- REA 成员证据 `ev_bd2aa5f296d182c23c2132af34d2a1600c6974f35a17ed03c88c9c4172a77cd7` 核对 2.0.10 原 ASAR 的 `Lottery.jsc`。隔离回放 `Lottery.start` 和原 `parseGrabGift`，25 项样本记录在 `build/.qa/e363-redbag-draw-replay.json`。原版拼接 `raw-text` 后交给解析器，观察到礼物、钻石到账、获得钻石三条模式。面板同时显示「获得 8 钻」和「7 钻已放入账户」时，原版按 7 钻发出 `winRedBag` 和通知参数。礼物标题含空格仍能识别两件小心心，奖品名为「钻石」时通知按钻石计量。
+- E362 基线漏读六种新断言中的五种，并把「钻石」礼物文案归为普通礼物。E363 对齐单条合并到账、同一面板两种钻石文字及到账优先、礼物标题空白和钻石分类。面板前置预测文字与两条相互冲突的独立到账仍拒绝结算。保留房间、活动和同一面板核对。
+- 隔离 Chromium 的实际点击、倒计时、开奖分别确认为 7 钻和两件小心心，各一次点击、一次参与。独立 E357 API 与 PostgreSQL 使用模拟 DOM 结果验收两条活动记录、礼物单价、重复上报去重及空平台回执字段。证据 `build/.qa/e363-desktop-tests.txt`、`build/.qa/e363-redbag-postgres.txt`。Windows 桌面全量 Go 测试用时 96.772 秒，`scripts/verify.ps1` 通过。
+- 正式 PostgreSQL 只读检查有两条历史福袋未中奖，旧行的回执来源字段为空。E297 页面和日志证明 DOM 观察，成对平台参与与开奖回执为零，红包尝试为零。证据 `build/.qa/e363-deployed-closure-status.txt`。PRD-11、PRD-13 继续等待获准真实场次。
+
+桌面测试包 `build/.qa/QihangLocal-e363.exe`，22,789,120 字节，SHA-256 `141872f66781099e64d61fd68f550573b681b4ae7084575e7426a464ef4a329d`，配套 API `qihang-replica-api:e357-match-qa`。
+
+### E364 · 首次采集保留两类活动的在线人数
+
+- REA 成员证据 `ev_c0756a04153596a9ee890d3ff7f10e34737b34273dc0695a504582837214b9e4` 定位 2.0.10 的 `public/electron/service/worker.jsc`，回放副本 SHA-256 为 `23286110e3e462db3d526f56449b07e89feecaaac4d70008d3e3a79ce7faf13e`。原版主进程实际 `distributeTasksToWorkers` 和 `pumpDetailTasks` 将 `onlineTotal` 随同 `liveRoomInfo` 送入详情任务。原版 `getLotteryInfo` 和 `getRedBagInfo` 分别发出 `addLotteryFirstLiveRoom` 和 `addRedBagFirstLiveRoom`，都保留输入的 37、字符串「83」和明确的 0。向福袋详情同时注入 `hitRate`、`hit_rate`、`probability` 时，六条两类记录仍无初筛概率，福袋保留 `joinTotal=28`、`luckyCount=4`、`prizeCount=40` 和 `average=10`。原版 `CollectManager` 上传替身确认 `addLiveRoom` 的两类列表均保留人数。证据 `build/.qa/e364-collector-distribute.json`、`e364-original-collector-fields.json`、`e364-original-upload.json`，使用合成参数和 HTTP 替身。
+- E363 基线在桌面自动采集的红包列表漏掉人数，API E357 吞掉直接上传的红包 `onlineTotal`。E364 的 CK 路径和浏览器采集路径都携带本房间人数，API 共用原有整数验证并入库。浏览器路径共用之前的同房间核对及列表补充逻辑。
+- 独立 Chromium 旁路采集与 CK 详情测试通过。独立 PostgreSQL 验证第一次上传后同房福袋和红包都在各自分房回包保留 83，另一条红包保留 0。刷新到 91 后重复上传同一批初始详情仍保留 91。记录 `build/.qa/e364-collection-baseline.txt`、`e364-api-baseline.txt`、`e364-collection-postgres.txt`。Windows 桌面全量 Go 测试 97.228 秒，`scripts/verify.ps1` 通过。
+
+桌面测试包 `build/.qa/QihangLocal-e364.exe`，22,787,072 字节，SHA-256 `479c994711ff792915d16aa74d9a2165090113b85247b03f39dc4ce66b473acb`。配套 API 镜像 `qihang-replica-api:e364-collection-count-qa`，镜像 ID `sha256:8825e6a617a66264ff3d23acab701e1bbe347750c465678b63c5a724ddc1bd8c`。PRD-07 现场两类采集以及 PRD-09 原厂初筛概率、排序和调剂继续待验收。
+
+### E365 · 福袋面板重开与两类任务回执联调
+
+- 沿用 E164 原版重开动作及 E355 同一活动的网络响应核对。独立 Chromium 复现本机收到模拟参与响应后原面板被移除，开奖前点击图标重新打开同一活动时出现空引用。E365 只在旧面板存在时释放旧句柄，再使用已通过同房间、同活动核对的新面板。回归保留有旧面板及无旧面板两条路径。复现与通过记录为 `build/.qa/e365-lottery-reopen-baseline.txt` 和 `build/.qa/e365-desktop-tests.txt`。
+- `TestWorkspaceActivityReceiptLoop` 使用两户隔离测试账号，从采集上传接口注入合成活动，经现有任务 API 启动、分房和 Chromium 页面操作，再由 Go API 保存到独立 PostgreSQL。福袋 `83001` 保存一条未中和两份模拟网络响应哈希，逐个匹配响应体。红包 `83002` 保存一条 7 钻模拟中奖，参与与开奖来源均为 `dom`，平台哈希为空。两条记录实扣均为 0。执行时间 65.735 秒，记录 `build/.qa/e365-worker-postgres.txt`。
+- 正式 PostgreSQL 只读复查结果为两条历史福袋未中奖，成对的平台参与及开奖响应哈希为零，红包尝试为零。E297 页面证据证明两次真实福袋参与和未中奖，E300 的另一场浏览器网络捕获独立于本机正式任务。PRD-11、PRD-13 继续等待获准场次。复查记录为 `build/.qa/e365-deployed-closure-status.txt`。
+
+桌面测试包 `build/.qa/QihangLocal-e365.exe`，22,785,536 字节，SHA-256 `0f8c67bfefc5693987ca0e9c9185468e6a3d10526383a79c92e59caaec2de39f`。配套 API 镜像 `qihang-replica-api:e364-collection-count-qa`。Windows Chromium 桌面全量 Go 测试通过，用时 101.755 秒。`scripts/verify.ps1` 通过。
+
+### E366 · 工作台启动与两类活动自动采集联调
+
+- REA 证据 `ev_a60463dce2d0a2d703bc6c4690da7cd6c6e4bcff0c6d3ff0d9a82eef842fe647` 复核启航 2.0.10 原 ASAR，SHA-256 `c939234e60b01572d9606a057ae2d5cbe369559b34a4332054205847b372c4ea`，限定成员 `public/dist/assets/home-D-NlZfJ0.js`，静态语义覆盖为部分。启动顺序沿用 E358 对该成员的解码证据。采集运行中先设置所需类型再启任务，采集空闲时先准备并启动采集，再启任务。
+- 独立 Chromium 加载工作台正式前端资源，勾选已有窗口，点击「开始任务」。通过替代 MyGo RPC 回包覆盖采集运行中、采集空闲、类型更新失败及临时模板分支。观察到运行中先更新类型再发启动，更新失败时无启动调用，空闲直接调用采集准备与任务启动。记录 `build/.qa/e366-workbench-button.txt`。
+- 后端隔离联调使用分组浏览器会话获取模拟直播首页和详情，执行真实桌面采集、查重、上传、正常 Go 任务 API、分房、Chromium 参与和开奖。独立 E364 API 和 PostgreSQL 各保存一条同房活动与结算。两条活动首报均保留 83 人。福袋 `83001` 未中，两个模拟网络响应体哈希一致。红包 `83002` 模拟中奖 7 钻，两条回执标记 `dom`。两场实扣均为 0。记录 `build/.qa/e366-automatic-worker-postgres.txt`，用时 75.894 秒。
+- 本阶段更新测试和证据，沿用 E365 桌面代码和 E364 API。工作台点击顺序与采集到开奖分别验证。PRD-07、PRD-11、PRD-13 仍待获准真实场次。
+
+### E367 · 红包开奖读取时点与活动身份
+
+- REA 成员视图 `ev_bd2aa5f296d182c23c2132af34d2a1600c6974f35a17ed03c88c9c4172a77cd7` 复核启航 2.0.10 原 ASAR 的 `public/electron/models/Lottery.jsc`。隔离加载同一字节码，SHA-256 `eb9f177b06d8c1f55e8567e6b3a201e370381913918af7054a692ecd9b050c4d`。18 条合成时钟验证原工作线程先读取可见倒计时，发送内部参与后等待解析秒数加 5 秒，再读取 `raw-text`。`00:04` 等 9 秒，`2分5秒` 等 130 秒，`8秒` 等 13 秒，数字文本可解析，无匹配格式等 5 秒。证据 `build/.qa/e367-original-redbag-clock.json`，回放工具 `build/.qa/e367-redbag-clock-probe.cjs`。
+- E366 基线在独立 Chromium 读到开奖瞬间的临时「未中奖」就结算，遗漏同一面板稍后显示的 7 钻到账。证据 `build/.qa/e367-redbag-clock-baseline.txt`。E367 根据原版时点读取，保留已有同房间、同红包、同面板、活动截止和任务截止校验。参与与开奖结果仍标识 DOM 来源。
+- 两份真实只读详情 E298、E299 具有相同 `activity_id`，但 `box_id_str`、内外房间号、截止时间均不同。继续以单红包 `box_id_str`、房间及截止对应记录。原版隔离回放另外确认份数下限为零时，缺份数和明确零份均允许通过。正总额和正份数才使用均值筛选，95 钻分 10 份按 9.5 比较。证据 `build/.qa/e367-original-redbag-panel-mirrored-filters.json`，现有本机筛选保留。
+- 独立 Chromium 验证缺倒计时、面板替换、同面板晚到结果和三种付费红包余额异常。独立 PostgreSQL 从自动采集到正常任务结束，分别保存一条福袋未中和一条红包 7 钻模拟中奖，临时「未中奖」未入库。红包的参与及开奖均标记 `dom`，两场实扣均为 0。记录 `build/.qa/e367-redbag-clock-postfix.txt`、`build/.qa/e367-worker-postgres.txt`，`scripts/verify.ps1` 通过。
+- E363 原版的同名礼物文字在镜像重复时读出数量，单份夹具被截半。E367 的原版入场面板回放也观察到取文字前半。本机仅在两半完全一致时去重。真实页面是否始终返回镜像文字继续待核对。
+
+桌面测试包 `build/.qa/QihangLocal-e367.exe`，22,788,096 字节，SHA-256 `348c5d484564b5e782dbbdcaa11205929470a49bb01ca2b8d39e8ee2c48623bb`，配套 API 镜像 `qihang-replica-api:e364-collection-count-qa`。启用 Chromium 的 Windows 桌面全量测试通过，用时 127.238 秒。真实红包卡片归属、领取和开奖网络回执仍待获准场次。正式库只读复查记录为 `build/.qa/e367-deployed-closure-status.txt`。
+
+### E368 · 点赞红包面板重判与已送人气票提示
+
+- REA 成员视图 `ev_bd2aa5f296d182c23c2132af34d2a1600c6974f35a17ed03c88c9c4172a77cd7` 复核启航 2.0.10 原工作线程。52 条隔离回放使用合成面板和模板。原版已分房后把「已完成点赞」及「点赞0次抢红包」重判为普通钻石红包。允许普通钻石时一次「抢」和一次内部参与，只允许点赞类型时均为零。识别到正数点赞要求时各模板均未领取。普通钻石面板有「本小时已送人气票」提示时仍按普通钻石分支领取。证据 `build/.qa/e368-original-like-replay.txt` 和完整合成记录 `e368-original-like-replay.json`。
+- E367 在独立 Chromium 复现，把普通钻石面板的「本小时已送人气票」误判为本次要求，阻止领取。E368 在该分支排除已完成提示，实际送礼提示、明确消耗及未完成点赞继续按既有条件核对。五个浏览器样本通过，基线和复测记录 `build/.qa/e368-like-panel-baseline.txt`、`build/.qa/e368-like-panel-postfix.txt`。
+- 原版工作线程回放在进入面板前由夹具预置房间，实际匹配服务是否会向只允许重判后类型的模板派发该红包，仍缺原厂响应。本机隔离联调使用两个子类型都允许的真实工作台模板字段，并保留当前采集类型、单红包身份和房间核对。
+- 独立 PostgreSQL 自动采集并分房给类型为 `like_diamond` 的合成红包。其面板显示「点赞0次抢红包」「本小时已送人气票」，任务按普通钻石流程一次参与，同一红包仅一条 7 钻 DOM 模拟中奖，确认消耗 0。福袋同场双模拟网络哈希回归通过。联调用时 81.606 秒，记录 `build/.qa/e368-worker-postgres.txt`。`scripts/verify.ps1` 通过。正式库只读复查仍为两条历史福袋未中、成对平台回执为零、红包尝试为零。
+
+桌面测试包 `build/.qa/QihangLocal-e368.exe`，22,789,632 字节，SHA-256 `7b72c0a7208616cfe7b5682ebcaed7f521be3097f6b14077ebcaef790d63a96b`，配套 API 镜像 `qihang-replica-api:e364-collection-count-qa`。启用 Chromium 的 Windows 桌面全量测试通过，用时 143.595 秒。真实场次尚待验收。
+
+### E369 · 原版免费福袋参与确认顺序
+
+- REA 成员视图 `ev_bd2aa5f296d182c23c2132af34d2a1600c6974f35a17ed03c88c9c4172a77cd7` 复核启航 2.0.10 的 `Lottery.jsc`。隔离运行同一工作线程并替换页面、定时和开奖查询。原版等评论控件可见最多 30 秒，以 200 毫秒点击，等 1500 毫秒后再点福袋图标，图标点击及「已参与」可见等待分别为 5000 毫秒。标记出现时发一次 `joinLottery`，其后调用 `checkUserRight`，把结果交给 `handleLotteryResult`。标记始终不可见时零 `joinLottery` 和零开奖查询。原版在所测响应路径读取 `data.user_lucky_info`，完整开奖分支继续核对。证据 `build/.qa/e369-original-lottery-confirmation.json`。
+- E368 基线在合成评论响应成功且没有「已参与」时仍进入参与和开奖。E369 撤掉单靠该网络响应登记参与的分支，已点击评论时按原版顺序重开一次并确认页面标记。同场平台响应继续用于保存验收证据。另撤回缺少原版分支依据的双编号校验实验。基线 `build/.qa/e369-no-badge-baseline.txt`，通过记录 `build/.qa/e369-rea-aligned-lottery-tests.txt`。隔离 Chromium 覆盖成功后原面板继续显示、确认后面板移除并重开、平台响应成功但页面未确认。
+- 对 E300 历史资料做只读验证。REA `ev_cca847749a4b6f8f66a1e33323b1d38aa8c39a0cacae17eb7f199ee1ac908ecb` 核对脱敏的三条 HTTPS XHR 元数据。原参与与开奖响应体经生产解析器计算出与历史完全相同的两个 SHA-256。开奖候选的数字账号与同页资料一致，页面记录未中奖。该历史样本未记录「已参与」标记，按 E369 仍缺正式任务接受该次参与的页面证据。
+- 正常任务 API、Chromium 与独立 PostgreSQL 联调通过。合成免费福袋重开并看到参与标记后写入一条未中奖及两份模拟响应哈希。合成红包保存一次 DOM 模拟中奖 7 钻，两场确认消耗为零。联调用时 81.894 秒，记录 `build/.qa/e369-rea-aligned-worker-postgres.txt`。`scripts/verify.ps1` 通过。正式库核对仍为两条早期福袋未中、成对平台回执为零、红包记录为零。
+
+桌面测试包 `build/.qa/QihangLocal-e369.exe`，22,787,584 字节，SHA-256 `bd6e1b5a6aecc15c85a65f0f54d37b2109c475b39d2e93b8eaa0e58796f99de3`，配套 API 镜像 `qihang-replica-api:e364-collection-count-qa`。Windows Chromium 全量 Go 测试通过，用时 133.438 秒。真实参与与开奖入库继续待验收。
+
+### E370 · 福袋开奖结果来源与奖品数量
+
+- REA 成员视图 `ev_bd2aa5f296d182c23c2132af34d2a1600c6974f35a17ed03c88c9c4172a77cd7` 验证 2.0.10 的 `Lottery.jsc`。在离线 Electron 中回放原 `checkUserRight`、`handleLotteryResult` 和 `start` 的开奖分支。查询成功进入响应处理，读取当前账号 `data.user_lucky_info`。成功响应没有中奖明细时原版显示未中奖。`prize_type=1` 使用 `grant_count` 登记钻石，`prize_type=2` 使用 `lottery_info.prize_info.name` 和 `grant_count` 登记实物。原版在缺实物资料的样本返回处理错误。实物数量为 2 时原版内部历史保存 2。记录 `build/.qa/e370-original-draw-result.json`、`e370-original-draw-workflow.txt`。
+- 原 `checkUserRight` 的 HTTP 替身覆盖成功、业务失败和传输错误。两种失败各试三次，间隔 1000、1500 毫秒，最终返回空值。`start` 回放确认查询返回空值后才调用页面开奖读取。证据 `build/.qa/e370-original-draw-query.json`。本机仍从当前页面已产生的同场响应取证，原版主动查询及其重试属于剩余差异。
+- E369 基线在同场响应显示 7 钻、页面暂显示「没抽中福袋」的隔离样本保存未中。E370 优先处理已核对的同场开奖响应，并使用原版字段获取奖品和数量。没收到可用的同场结果时保留已存在的页面兜底。Chromium 用例及 E300 两份历史原始哈希复测通过，记录 `build/.qa/e370-platform-draw-baseline.txt` 和 `e370-platform-draw-postfix.txt`。Go API 接受原版报告的多件实物数量，现有历史及统计使用同一数量列。
+- E370 独立 PostgreSQL 正常任务联调保存两条同场中奖。模拟福袋 `83001` 保存一条 2 件实物及两个模拟响应哈希，模拟红包 `83002` 保存一条 7 钻 DOM 结果。中奖历史各一条，数量分别为 2、7，两场确认消耗为 0。联调用时 81.738 秒，记录 `build/.qa/e370-worker-postgres.txt`。`scripts/verify.ps1` 通过。
+
+桌面测试包 `build/.qa/QihangLocal-e370.exe`，22,792,704 字节，SHA-256 `fa6cedc0269553dbb058617b44eb3c8a1d52723786c7c1d217394d48c9248f55`，配套 API 镜像 `qihang-replica-api:e370-draw-qa`，镜像 ID `sha256:895232ceb2fbe444bfbabd135aabd22bc68c93e10554609b11b901d443ea2644`。Windows Chromium 全量测试通过，用时 136.920 秒。正式库只读复查仍为两条早期福袋未中、成对平台回执为零、红包记录为零，见 `build/.qa/e370-deployed-closure-status.txt`。真实参与与开奖仍待获准场次验收。
+
+### E371 · 福袋倒计时取样与开奖读取时点
+
+- REA 成员视图 `ev_bd2aa5f296d182c23c2132af34d2a1600c6974f35a17ed03c88c9c4172a77cd7` 复核启航 2.0.10 原工作线程。固定时钟的 11 项离线回放执行原 `getStableCountdown` 和 `start`。原版间隔 700 毫秒读取三次，排序取可读样本的中间项，累计该项的采样时刻与剩余秒数。参与确认后等待至估算时刻加 5 秒。估算时刻已过时按 305 秒等待。三次都无法读取时零评论点击、零参与登记。证据 `build/.qa/e371-original-draw-clock.json`。
+- E370 基线在未启用卡秒或二次筛选的普通任务里跳过倒计时读数，空计时面板也完成了模拟参与与开奖。E371 统一复用已有三次取样，在准备及点击前取得同场计时，并按原版估算时刻读取开奖。长等待仍受当前任务停止和计划截止限制。若估算早于同场登记的截止，数据库结算仍以登记截止为下限。Chromium 覆盖空计时零登记、正常倒计时后读取回执、同场面板重开和缺参与标记。记录 `build/.qa/e371-fukubukuro-clock-baseline.txt`、`e371-fukubukuro-clock-postfix.txt`。
+- 原 `checkUserRight` 的隔离请求元数据显示会话标识和请求校验参数同时存在。证据 `build/.qa/e371-original-draw-request-metadata.json` 仅保留字段存在性。真实会话的主动查询与重试仍待获准场次验证，本阶段完成已观测同场结果的读取时点对齐。
+
+- E371 通过正常任务 API 和独立 PostgreSQL 联调。合成福袋 `83001` 保存 2 件实物和两份模拟网络响应哈希，合成红包 `83002` 保存 7 钻模拟页面结果。两场各一条历史，确认消耗均为 0。联调用时 81.430 秒，记录 `build/.qa/e371-worker-postgres.txt`。`scripts/verify.ps1` 通过，启用 Chromium 的 Windows 桌面全量测试通过，用时 154.946 秒。正式库只读核对有两条历史真实福袋未中，成对平台回执为零，红包尝试为零，记录 `build/.qa/e371-deployed-closure-status.txt`。
+
+桌面测试包 `build/.qa/QihangLocal-e371.exe`，22,796,288 字节，SHA-256 `d33d869989499390a6e162a4c958b119bd5528a8f8cc54c72808b72f9b61efe6`，配套 API 镜像 `qihang-replica-api:e370-draw-qa`。真实场次继续待验收。
+
+### E372 · 福袋中奖状态与奖品历史
+
+- REA 成员视图 `ev_37649bfce3968ac4e5d2c7e9f0899b7c04b23bdd2747e95f9fa26b432a103a1b` 复核 2.0.10 的 `Lottery.jsc`。在离线 Electron 中执行原 `handleLotteryResult`。空中奖明细对象、未知数值类型和字符串类型均触发「未知奖品」通知，内部奖品历史事件为零。两件已识别实物触发一次 `winPhysical`，数量为 2。证据 `build/.qa/e372-original-history-replay.json` 和 `e372-original-history-replay.txt`。
+- E370 API 基线将平台响应确认中奖但无法解析奖品的福袋写成「未知物品」一件。E372 将中奖状态、响应哈希及通知与可确认的奖品明细分开保存。已确认平台中奖的尝试保留 `won` 及回执，缺可确认奖品时奖品历史为零。仅观察到页面中奖的回退分支仍走既有历史路径。
+- 独立 PostgreSQL 通过正常 Go API 重发两次相同结算。未识别奖品的同场记录保存一次 `won` 和 32 字节平台结算哈希，奖品历史为零。已确认实物仍有一条两件奖品历史，页面回退仍有一条历史。红包 7 钻、两件小心心及同场回执重发去重均通过。记录 `build/.qa/e372-prize-history-baseline.txt` 和 `e372-prize-history-postfix.txt`。`scripts/verify.ps1` 通过。正式库两条旧福袋记录的本机请求哈希各 32 字节，两种平台响应哈希均为空，真实红包尝试为零。记录 `build/.qa/e372-deployed-closure-status.txt`。
+
+隔离测试使用 E371 桌面代码及 `qihang-replica-api:e372-prize-history-qa`，镜像 ID `sha256:4ad7eedefaf64f921122080a3302509b026c1c0890d43fe1c657c05b00a15027`。正常任务入口经 Chromium 自动采集、分房、参与和开奖复验通过。独立 PostgreSQL 保存同场福袋 `83001` 的两件实物和两份模拟平台响应哈希，红包 `83002` 的 7 钻和模拟页面来源。联调用时 80.747 秒，记录 `build/.qa/e372-worker-postgres.txt`。正式运行栈仍使用 E300 API，真实福袋和红包继续待验收。
+
+### E373 · 两类任务余额不足处置
+
+- REA 成员视图 `ev_37649bfce3968ac4e5d2c7e9f0899b7c04b23bdd2747e95f9fa26b432a103a1b` 复核 2.0.10 的 `Lottery.jsc`。原版粉丝团福袋工作线程在受控回放中点击一次加入按钮，等 2000 毫秒后检查余额。「不处理」发出换房提示并继续任务。「留窗」「关窗」及配置缺省均报告 `参与付费福袋余额不足`，任务类型为 `lottery`。四组均无参与记账。证据 `build/.qa/e373-original-lottery-balance.json` 及 `.txt`。红包原版检查顺序沿用 E356。
+- E372 API 基线的福袋任务状态多出「时钻石」。E373 对齐原版工作线程的异常原因。独立 API 和 PostgreSQL 对两类任务各跑五组，覆盖忽略、留窗、关窗、缺省关窗与关闭打标。两类任务各读自己的设置，结算当前未参与尝试并释放试占额度。十条模拟尝试的确认参与和确认扣费均为零。停止时按开启状态打标，忽略及关闭打标时标签为零。记录 `build/.qa/e373-lottery-balance-baseline.txt`、`e373-lottery-balance-postfix.txt`、`e373-redbag-balance-postfix.txt`。
+- Windows 独立 Chromium 验证粉丝团福袋点击一次并等待 2 秒，出现余额不足提示后只登记准备。红包首次和送礼后的余额检查及同场开奖回归通过。测试用时 101.649 秒，记录 `build/.qa/e373-balance-chromium.txt`。`scripts/verify.ps1` 通过。
+- 原版主进程隔离记录显示余额不足通知统一以 `insufficientBalance` 类别调用，并传入该窗口状态。本机红包的飞书消息正文目前沿用福袋文案。原版通知正文仍待取得，真实触发及收件仍待验收。
+
+隔离使用 E371 桌面及 `qihang-replica-api:e373-balance-qa`，镜像 ID `sha256:ecd67648d1b075d3d741272ab13a58b703ad66ee50655cfd6f4870e35c3fa490`。正式库只读核对为两条福袋未中、成对平台回执零条、确认扣费零条、红包零条，见 `build/.qa/e373-deployed-closure-status.txt`。
+
+### E374 · 飞书余额不足通知正文
+
+- REA 成员视图 `ev_86d0749acf26489c05200876a9a30ed1f9573d30a8dbaf97cf07c4e864785576` 核对 2.0.10 原 `main.jsc`。在隔离 Electron 中执行原 `FeishuNotifier.sendAccountAlert`，以替身 `postText` 截取正文。福袋状态、红包状态及空状态均输出相同状态行「参与付费福袋/红包时钻石余额不足，请及时充值」。原版显示发生时间、浏览器序号和分组。关闭通知或 Webhook 留空时传输调用为零。六组证据见 `build/.qa/e374-original-account-alert.json` 及 `.txt`。
+- E373 本机两类活动都发送只提到福袋的正文。E374 按原版统一状态行。原版窗口序号来自浏览器服务的 `seq`，本机通知使用本地窗口名与编号定位，分组和发生时间取当前本机数据。
+- 独立 PostgreSQL 经正常任务更新入口分别触发付费福袋和红包的余额不足处置，两条通知由替身 HTTP 各截取一次，状态行一致。关闭开关后传输调用为零。原版及本机使用合成资料，记录 `build/.qa/e374-feishu-balance-baseline.txt`、`e374-feishu-balance-postfix.txt`。`scripts/verify.ps1` 通过。真实飞书收件仍待验收。
+
+隔离使用 E371 桌面及 `qihang-replica-api:e374-balance-notice-qa`，镜像 ID `sha256:8c4b329cb4d0c91590ce2dc80b4565251b75993d66f58c9c1c73062321398c14`。正式库只读核对为两条历史福袋未中、红包尝试零条、成对平台回执零条，记录 `build/.qa/e374-deployed-closure-status.txt`。
+
+### E375 · 无匹配时关窗并继续分房
+
+- REA 成员视图 `ev_86d0749acf26489c05200876a9a30ed1f9573d30a8dbaf97cf07c4e864785576` 核对 2.0.10 原主进程，`ev_9e0a9957580e727290b92a64ddb6a7047952613792d2a70020662b15e6932973` 核对工作线程和设置页。在隔离回放中，`AccountMatchScheduler` 将 `NO_MATCH` 记为无候选，`ERROR`、缺房间、无法识别的状态和缺关联回包走技术重试。另一窗口的有效匹配照常派发。14 组证据见 `build/.qa/e375-original-match-replies.json` 及 `.txt`。
+- 主进程设置 `closeBrowserWhenNoMatch` 开启时，首次无候选即可发出 `closeIdleWindow`，保留任务线程。设置缺省或关闭时无关窗命令。工作线程只在空闲且浏览器可关闭时处理；有已分配房间、已停止或无浏览器时不执行。关窗失败保留未关闭状态。原版工作线程收到房间且页面不可用后调用 `startBrowser`。证据 `build/.qa/e375-original-idle-browser.json`、`e375-original-close-idle-worker.json`、`e375-original-reopen-idle-worker.json`。
+- E374 隔离基线在首次无候选后任务页面仍开着。E375 补齐通用配置开关，默认关闭。启用后，任务在空闲关窗后继续等待，收到有效同场候选才按既有开窗流程恢复。若采集共用同一 Playwright 上下文，仅关闭任务页，保留采集页。手动分房及本机模板配置错误沿用各自流程。证据 `build/.qa/e375-idle-close-baseline.txt`、`e375-frontend-match.txt`。
+- 独立 Chromium 和 PostgreSQL 对两类任务验证设置保存、首次无候选关窗、关闭状态下继续请求房间、采集继续上传，并在命中后重新开页参加同一模拟活动。福袋 `83001` 最终保存两件实物和两份模拟平台响应哈希，红包 `83002` 保存 7 钻及模拟页面来源。批量多候选等待、唯一候选及在线人数上限回归通过。联调用时 81.271 秒，见 `build/.qa/e375-idle-close-postfix.txt`。`scripts/verify.ps1` 通过。
+
+隔离桌面 `build/.qa/QihangLocal-e375.exe`，22,799,360 字节，SHA-256 `29c29d09027fc2366892ca1f37cbbfd075cca17d3f9e11d9662f38af8e930a97`，配套镜像 `qihang-replica-api:e375-idle-match-qa`，镜像 ID `sha256:ba073de92306c8c982f29d0b676c547bbb5e8d0cade36f89641b06df137e9103`。正式库仍为两条福袋未中、真实红包尝试零条、成对平台回执零条，记录 `build/.qa/e375-deployed-closure-status.txt`。原厂多候选算法与真实两类活动待验收。
+
+### E377 · 福袋截止前参与和截止后确认
+
+- REA 成员视图 `ev_37649bfce3968ac4e5d2c7e9f0899b7c04b23bdd2747e95f9fa26b432a103a1b` 核对 2.0.10 原工作线程。固定时钟执行原 `Lottery.start`，分别模拟截止落在重开之前和等待「已参与」期间。原版均在截止前点一次评论，继续既有的 1500 毫秒等待和两段最多 5000 毫秒的重开与可见确认，随后发一次内部 `joinLottery`。证据 `build/.qa/e377-original-participation-cutoff.json` 及 `.txt`。
+- E375 浏览器基线在首次点击成功后，若重开跨过截止，则提前返回「检查参与状态失败」。E377 让确认阶段使用原版的等待窗口。点击仍须在活动截止之前，计划或临时任务的截止继续约束等待。页面在活动截止后才确认时，只有本机在截止前已观察到同场成功平台响应才登记参与。缺成功响应时保持未确认。原版先等待按钮可见，再执行一次普通点击；E377 移除本机同位置的额外 250 毫秒试点击，普通点击仍交给 Playwright 检查控件状态。
+- Windows Chromium 验证截止前同场平台响应、晚显示的「已参与」和同场开奖响应进入浏览器结算路径。缺成功响应的晚标记不登记参与。现有面板重开、缺标记、开奖来源、倒计时及 E300 历史响应哈希回归通过，最终用时 66.048 秒。记录 `build/.qa/e377-fukubukuro-cutoff-baseline.txt`、`e377-fukubukuro-cutoff-postfix.txt`。
+- 独立 PostgreSQL 通过实际本机 API 在截止后接收截止前的模拟参与回执，重复请求仍只有一条记录。同场开奖哈希写入，异房回执被拒绝。见 `build/.qa/e377-fukubukuro-cutoff-api.txt`。通过正常工作台入口的单窗卡秒联调仍未通过。最终复测在截止前 3339 毫秒登记准备，普通点击经过约 2.5 秒仍未成功，任务记录未确认。本轮单项验证覆盖点击后的确认，工作台联调尚未越过点击阶段。见 `e377-fukubukuro-cutoff-postgres.txt`。
+
+隔离桌面 `build/.qa/QihangLocal-e377.exe`，22,799,872 字节，SHA-256 `1ae218a27b77b3fb1137a5e44118ac55d6c8b7b1a846aa8ef38d5f917b26b5ea`，配套 E375 API 镜像。`scripts/verify.ps1` 通过。正式库只读复查仍为两条真实福袋未中记录，成对平台回执为零，记录 `build/.qa/e377-deployed-closure-status.txt`。

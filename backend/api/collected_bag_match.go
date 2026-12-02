@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -15,11 +17,14 @@ type collectedMatchCriteria struct {
 	maxOnline            *float64
 	minLucky             *float64
 	minHitRate           *float64
+	minAverage           *float64
+	maxAverage           *float64
 	fansClubRequired     *bool
 	roomLimit            int64
-	random               bool
 	allowAdjustment      bool
 	smartSelectJoinCount bool
+	orderMode            string
+	preferThousand       bool
 	redBag               collectedRedBagCriteria
 }
 
@@ -45,8 +50,6 @@ type collectedMatchRoom struct {
 
 const fansClubLotteryType = 8
 const collectedMatchMissingDetails = "活动详情缺少本次筛选所需数据"
-const collectedMatchAmbiguous = "多个候选符合条件，房间排序规则待验证"
-const collectedMatchAdjustment = "暂无严格匹配，调剂规则待验证"
 const collectedMatchNoCandidate = "暂无符合条件的直播间"
 const collectedMatchSmartPending = "暂无严格匹配候选，智能进房人数规则待验证"
 
@@ -57,9 +60,44 @@ type collectedMatchResult struct {
 	Message   string              `json:"message,omitempty"`
 }
 
+func (room *collectedMatchRoom) effectiveHitRate() *float64 {
+	if room.HitRate != nil {
+		return room.HitRate
+	}
+	if room.LuckyCount == nil || room.JoinTotal == nil {
+		return nil
+	}
+	rate := 0.0
+	if *room.LuckyCount > 0 {
+		if *room.JoinTotal <= 0 {
+			rate = 1.0
+		} else {
+			rate = min(1.0, float64(*room.LuckyCount)/float64(*room.JoinTotal))
+		}
+	}
+	return &rate
+}
+
+func (room *collectedMatchRoom) effectiveLotteryAverage() *float64 {
+	if room.Average != nil {
+		avg := float64(*room.Average)
+		return &avg
+	}
+	if room.PrizeCount == nil || room.LuckyCount == nil {
+		return nil
+	}
+	avg := 0.0
+	if *room.PrizeCount > 0 && *room.LuckyCount > 0 {
+		avg = float64(*room.PrizeCount) / float64(*room.LuckyCount)
+	}
+	return &avg
+}
+
 func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool) {
 	kind, _ := request["taskType"].(string)
-	criteria := collectedMatchCriteria{kind: kind, minRemaining: 40, maxRemaining: 600, roomLimit: 1}
+	criteria := collectedMatchCriteria{
+		kind: kind, minRemaining: 40, maxRemaining: 600, roomLimit: 1, orderMode: "totalValue",
+	}
 	if kind != "lottery" && kind != "redBag" {
 		return criteria, false
 	}
@@ -77,24 +115,24 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 	if request["order"] != nil && !validOrder {
 		return criteria, false
 	}
-	preferThousand := false
 	for name, value := range order {
 		switch name {
 		case "mode":
-			if value != "random" && value != "totalValue" {
+			mode, ok := value.(string)
+			if !ok || (mode != "random" && mode != "totalValue") {
 				return criteria, false
 			}
+			criteria.orderMode = mode
 		case "preferThousand":
-			var ok bool
-			preferThousand, ok = value.(bool)
+			prefer, ok := value.(bool)
 			if !ok {
 				return criteria, false
 			}
+			criteria.preferThousand = prefer
 		default:
 			return criteria, false
 		}
 	}
-	criteria.random = order["mode"] == "random" && !preferThousand
 	filters, validFilters := request["filters"].(map[string]any)
 	if request["filters"] != nil && !validFilters {
 		return criteria, false
@@ -121,6 +159,22 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 				criteria.minLucky = &limit
 			case "minHitRate":
 				criteria.minHitRate = &limit
+			}
+		case "minAverageDiamond", "maxAverageDiamond":
+			if kind == "redBag" {
+				if !criteria.redBag.readFilter(name, value) {
+					return criteria, false
+				}
+				continue
+			}
+			limit, ok := collectedNonnegativeNumber(value)
+			if !ok {
+				return criteria, false
+			}
+			if name == "minAverageDiamond" {
+				criteria.minAverage = &limit
+			} else {
+				criteria.maxAverage = &limit
 			}
 		case "maxAccountsPerRoom":
 			limit, ok := readID(value)
@@ -158,24 +212,119 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 	if fansClubOnly || !allowFansClub {
 		criteria.fansClubRequired = &fansClubOnly
 	}
-	return criteria, criteria.minRemaining <= criteria.maxRemaining && (kind != "redBag" || criteria.redBag.valid())
+	avgValid := criteria.minAverage == nil || criteria.maxAverage == nil || *criteria.minAverage <= *criteria.maxAverage
+	return criteria, criteria.minRemaining <= criteria.maxRemaining && avgValid && (kind != "redBag" || criteria.redBag.valid())
 }
 
 func (criteria collectedMatchCriteria) includesLottery(room *collectedMatchRoom) (eligible, known bool) {
+	hitRate := room.effectiveHitRate()
+	avg := room.effectiveLotteryAverage()
 	if (criteria.maxOnline != nil && room.OnlineTotal != nil && float64(*room.OnlineTotal) > *criteria.maxOnline) ||
 		(criteria.minLucky != nil && room.LuckyCount != nil && float64(*room.LuckyCount) < *criteria.minLucky) ||
-		(criteria.minHitRate != nil && room.HitRate != nil && *room.HitRate < *criteria.minHitRate) ||
+		(criteria.minHitRate != nil && hitRate != nil && *hitRate < *criteria.minHitRate) ||
+		(criteria.minAverage != nil && avg != nil && *avg < *criteria.minAverage) ||
+		(criteria.maxAverage != nil && avg != nil && *avg > *criteria.maxAverage) ||
 		(criteria.fansClubRequired != nil && room.Type != nil && (*room.Type == fansClubLotteryType) != *criteria.fansClubRequired) {
 		return false, true
 	}
 	return true, (criteria.maxOnline == nil || room.OnlineTotal != nil) &&
-		(criteria.minLucky == nil || room.LuckyCount != nil) && (criteria.minHitRate == nil || room.HitRate != nil) &&
+		(criteria.minLucky == nil || room.LuckyCount != nil) &&
+		(criteria.minHitRate == nil || hitRate != nil) &&
+		((criteria.minAverage == nil && criteria.maxAverage == nil) || avg != nil) &&
 		(criteria.fansClubRequired == nil || room.Type != nil)
 }
 
-func (criteria collectedMatchCriteria) selectRoom(rooms []collectedMatchRoom, now int64) (*collectedMatchRoom, string) {
-	var selected *collectedMatchRoom
-	var candidates []*collectedMatchRoom
+func (criteria collectedMatchCriteria) includesAdjustedCore(room *collectedMatchRoom) bool {
+	if room.kind == "redBag" {
+		return room.Type != nil && room.SubType != "" &&
+			(criteria.redBag.kind == 0 || float64(criteria.redBag.kind) == *room.Type) &&
+			slices.Contains(criteria.redBag.subtypes, room.SubType)
+	}
+	if criteria.fansClubRequired != nil {
+		return room.Type != nil && (*room.Type == fansClubLotteryType) == *criteria.fansClubRequired
+	}
+	return true
+}
+
+func roomTotalValue(room *collectedMatchRoom) int64 {
+	if room.PrizeCount != nil {
+		return *room.PrizeCount
+	}
+	return 0
+}
+
+func roomSortHitRate(room *collectedMatchRoom) float64 {
+	if rate := room.effectiveHitRate(); rate != nil {
+		return *rate
+	}
+	return -1
+}
+
+func roomSortAverage(room *collectedMatchRoom) float64 {
+	if room.kind == "redBag" {
+		if room.AverageDiamond != nil {
+			return *room.AverageDiamond
+		}
+		return -1
+	}
+	if avg := room.effectiveLotteryAverage(); avg != nil {
+		return *avg
+	}
+	return -1
+}
+
+func roomActivityID(room *collectedMatchRoom) string {
+	if room.kind == "redBag" {
+		return room.RedBagID
+	}
+	return room.LotteryID
+}
+
+func (criteria collectedMatchCriteria) pickCandidate(candidates []*collectedMatchRoom) *collectedMatchRoom {
+	if len(candidates) == 0 {
+		return nil
+	}
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+	pool := slices.Clone(candidates)
+	if criteria.preferThousand {
+		thousand := make([]*collectedMatchRoom, 0, len(pool))
+		for _, room := range pool {
+			if roomTotalValue(room) >= 1000 {
+				thousand = append(thousand, room)
+			}
+		}
+		if len(thousand) > 0 {
+			pool = thousand
+		}
+	}
+	if len(pool) == 1 {
+		return pool[0]
+	}
+	if criteria.orderMode == "random" {
+		return pool[rand.IntN(len(pool))]
+	}
+	slices.SortStableFunc(pool, func(first, second *collectedMatchRoom) int {
+		if diff := cmp.Compare(roomTotalValue(second), roomTotalValue(first)); diff != 0 {
+			return diff
+		}
+		if diff := cmp.Compare(roomSortHitRate(second), roomSortHitRate(first)); diff != 0 {
+			return diff
+		}
+		if diff := cmp.Compare(roomSortAverage(second), roomSortAverage(first)); diff != 0 {
+			return diff
+		}
+		if diff := cmp.Compare(first.EndTime, second.EndTime); diff != 0 {
+			return diff
+		}
+		return cmp.Compare(roomActivityID(first), roomActivityID(second))
+	})
+	return pool[0]
+}
+
+func (criteria collectedMatchCriteria) matchResultWithUsage(rooms []collectedMatchRoom, now int64, canUse func(string) bool) collectedMatchResult {
+	var allStrict, available []*collectedMatchRoom
 	uncertain := false
 	for i := range rooms {
 		room := &rooms[i]
@@ -196,46 +345,47 @@ func (criteria collectedMatchCriteria) selectRoom(rooms []collectedMatchRoom, no
 			uncertain = true
 			continue
 		}
-		if criteria.random {
-			candidates = append(candidates, room)
-			continue
+		allStrict = append(allStrict, room)
+		if canUse == nil || canUse(room.WebRID) {
+			available = append(available, room)
 		}
-		if selected != nil {
-			return nil, collectedMatchAmbiguous
+	}
+	if len(available) > 0 {
+		return collectedMatchResult{Status: "STRICT_MATCH", Room: criteria.pickCandidate(available)}
+	}
+	if len(allStrict) == 0 && uncertain {
+		return collectedMatchResult{Status: "NO_MATCH", Message: collectedMatchMissingDetails}
+	}
+	if len(allStrict) == 0 && criteria.allowAdjustment {
+		minAdjusted := min(criteria.minRemaining, 25.0)
+		maxAdjusted := max(criteria.maxRemaining, 600.0)
+		var adjusted []*collectedMatchRoom
+		for i := range rooms {
+			room := &rooms[i]
+			remaining := float64(room.EndTime - now)
+			if room.kind != criteria.kind || remaining < minAdjusted || remaining > maxAdjusted {
+				continue
+			}
+			if !criteria.includesAdjustedCore(room) {
+				continue
+			}
+			if canUse == nil || canUse(room.WebRID) {
+				adjusted = append(adjusted, room)
+			}
 		}
-		selected = room
+		if len(adjusted) > 0 {
+			return collectedMatchResult{Status: "ADJUSTED_MATCH", Room: criteria.pickCandidate(adjusted)}
+		}
 	}
-	if uncertain {
-		return nil, collectedMatchMissingDetails
+	message := collectedMatchNoCandidate
+	if criteria.smartSelectJoinCount && len(allStrict) == 0 {
+		message = collectedMatchSmartPending
 	}
-	if len(candidates) > 0 {
-		return candidates[rand.IntN(len(candidates))], ""
-	}
-	if selected == nil && criteria.allowAdjustment {
-		return nil, collectedMatchAdjustment
-	}
-	return selected, ""
+	return collectedMatchResult{Status: "NO_MATCH", Message: message}
 }
 
 func (criteria collectedMatchCriteria) matchResult(rooms []collectedMatchRoom, now int64) collectedMatchResult {
-	result := collectedMatchResult{Status: "ERROR"}
-	room, reason := criteria.selectRoom(rooms, now)
-	switch {
-	case reason == collectedMatchMissingDetails || reason == collectedMatchAdjustment:
-		result.Status, result.Message = "NO_MATCH", reason
-	case reason == collectedMatchAmbiguous:
-		result.Status, result.Message = "NO_MATCH", "多个候选符合条件，正在等待候选变化"
-	case reason != "":
-		result.Message = reason
-	case room == nil:
-		result.Status, result.Message = "NO_MATCH", collectedMatchNoCandidate
-		if criteria.smartSelectJoinCount {
-			result.Message = collectedMatchSmartPending
-		}
-	default:
-		result.Status, result.Room = "STRICT_MATCH", room
-	}
-	return result
+	return criteria.matchResultWithUsage(rooms, now, nil)
 }
 
 func parseCollectedBagMatchRequests(input map[string]any) ([]collectedMatchResult, []collectedMatchCriteria, int64, error) {
@@ -272,47 +422,31 @@ func parseCollectedBagMatchRequests(input map[string]any) ([]collectedMatchResul
 func assignCollectedBagMatches(results []collectedMatchResult, criteria []collectedMatchCriteria, rooms []collectedMatchRoom, now, batchLimit int64) {
 	type roomUse struct{ count, limit int64 }
 	usage := make(map[string]roomUse)
-	// Keep strict matches in place before assigning capacity to requests that allow a random choice.
-	for _, random := range []bool{false, true} {
-		for i := range results {
-			result := &results[i]
-			if result.Status != "" || criteria[i].random != random {
-				continue
-			}
+	for i := range results {
+		result := &results[i]
+		if result.Status != "" {
+			continue
+		}
+		effectiveLimit := func(webRID string) int64 {
 			limit := criteria[i].roomLimit
 			if batchLimit > 0 {
 				limit = min(limit, batchLimit)
 			}
-			available := rooms
-			if random && len(usage) > 0 {
-				available = make([]collectedMatchRoom, 0, len(rooms))
-				for _, candidate := range rooms {
-					use := usage[candidate.WebRID]
-					if use.count < limit && (use.limit == 0 || use.count < use.limit) {
-						available = append(available, candidate)
-					}
-				}
+			if use := usage[webRID]; use.limit > 0 {
+				limit = min(limit, use.limit)
 			}
-			matched := criteria[i].matchResult(available, now)
-			matched.RequestID = result.RequestID
-			*result = matched
-			if result.Room != nil {
-				use := usage[result.Room.WebRID]
-				if use.limit > 0 {
-					limit = min(limit, use.limit)
-				}
-				usage[result.Room.WebRID] = roomUse{count: use.count + 1, limit: limit}
-			}
+			return limit
 		}
-	}
-	for i := range results {
-		result := &results[i]
-		if result.Room != nil {
-			use := usage[result.Room.WebRID]
-			if use.count > use.limit {
-				result.Status, result.Room, result.Message = "ERROR", nil, "同房间候选超过本批名额，分配顺序待验证"
-			}
+		matched := criteria[i].matchResultWithUsage(rooms, now, func(webRID string) bool {
+			return usage[webRID].count < effectiveLimit(webRID)
+		})
+		matched.RequestID = result.RequestID
+		*result = matched
+		if result.Room == nil {
+			continue
 		}
+		limit := effectiveLimit(result.Room.WebRID)
+		usage[result.Room.WebRID] = roomUse{count: usage[result.Room.WebRID].count + 1, limit: limit}
 	}
 }
 

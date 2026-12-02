@@ -1,6 +1,6 @@
 # 架构治理索引
 
-本目录是启航本地工作台的架构权威说明。代码和自动化检查优先于本文；文档与检查不一致时，先修正检查或文档，再继续重构。
+本目录是智算本地工作台的架构权威说明。代码和自动化检查优先于本文；文档与检查不一致时，先修正检查或文档，再继续重构。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -43,7 +43,7 @@ go test ./...
 前端加载冒烟测试需要 Windows 上的 Playwright 运行时：
 
 ```powershell
-$env:QIHANG_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\QihangLocal\PlaywrightRuntime\1.61.1"
+$env:ZHISUAN_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\ZhisuanLocal\PlaywrightRuntime\1.61.1"
 go test ./backend/desktop -run TestFrontendLoadsWithoutErrors
 ```
 

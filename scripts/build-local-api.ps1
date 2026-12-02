@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Go = 'go',
     [string]$Image
 )
@@ -7,9 +7,9 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 if (!$Image) {
     $metadata = Get-Content -LiteralPath (Join-Path $project 'mygo.json') -Raw | ConvertFrom-Json
-    $Image = "qihang-replica-api:$($metadata.version)"
+    $Image = "zhisuan-api:$($metadata.version)"
 }
-$context = Join-Path ([IO.Path]::GetTempPath()) ('qihang-local-api-' + [guid]::NewGuid().ToString('N'))
+$context = Join-Path ([IO.Path]::GetTempPath()) ('zhisuan-local-api-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $context | Out-Null
 $variables = @('GOOS', 'GOARCH', 'CGO_ENABLED', 'GOPROXY')
 $previous = @{}
@@ -24,7 +24,7 @@ try {
     try {
         & $Go mod verify
         if ($LASTEXITCODE -ne 0) { throw 'Go 模块未缓存或校验失败；请先下载已锁定的模块。' }
-        & $Go build -mod=readonly -trimpath '-ldflags=-s -w' -o (Join-Path $context 'qihang-api') .
+        & $Go build -mod=readonly -trimpath '-ldflags=-s -w' -o (Join-Path $context 'zhisuan-api') .
         if ($LASTEXITCODE -ne 0) { throw '本地 Go 后端编译失败。' }
     } finally { Pop-Location }
 
@@ -37,18 +37,18 @@ try {
 
     @'
 FROM scratch
-COPY qihang-api /qihang-api
+COPY zhisuan-api /zhisuan-api
 COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 USER 10001:10001
 EXPOSE 8788
-ENTRYPOINT ["/qihang-api"]
+ENTRYPOINT ["/zhisuan-api"]
 '@ | Set-Content -LiteralPath (Join-Path $context 'Dockerfile') -Encoding utf8
     docker build --network=none --pull=false --platform linux/amd64 --tag $Image $context
     if ($LASTEXITCODE -ne 0) { throw '本地 Docker 镜像打包失败。' }
 } finally {
     if ($certificateContainer) { docker rm $certificateContainer | Out-Null }
     foreach ($name in $variables) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
-    foreach ($file in 'qihang-api', 'ca-certificates.crt', 'Dockerfile') {
+    foreach ($file in 'zhisuan-api', 'ca-certificates.crt', 'Dockerfile') {
         $path = Join-Path $context $file
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
     }

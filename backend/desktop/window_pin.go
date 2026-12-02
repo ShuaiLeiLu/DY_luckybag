@@ -11,7 +11,7 @@ func windowPinPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "QihangLocal", "window-topmost"), nil
+	return filepath.Join(dir, "ZhisuanLocal", "window-topmost"), nil
 }
 
 func loadWindowPin() bool {

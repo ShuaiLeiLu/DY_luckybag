@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/mxschmitt/playwright-go"
+	"zhisuan.local/desktop/frontend"
 )
 
 func TestCollectionCookieHeaderParsing(t *testing.T) {
@@ -82,6 +85,7 @@ func TestSelectedCollectionCookieWindows(t *testing.T) {
 			Name: "B 组",
 			Windows: []struct {
 				ID   int64  `json:"id"`
+				Seq  int    `json:"seq"`
 				Name string `json:"name"`
 			}{{ID: 31, Name: "窗口三"}, {ID: 32, Name: "窗口四"}},
 		},
@@ -90,6 +94,7 @@ func TestSelectedCollectionCookieWindows(t *testing.T) {
 			Name: "A 组",
 			Windows: []struct {
 				ID   int64  `json:"id"`
+				Seq  int    `json:"seq"`
 				Name string `json:"name"`
 			}{{ID: 21, Name: "窗口二"}},
 		},
@@ -555,6 +560,81 @@ func TestTaskStartUsesOriginalNoCKCookiePrompt(t *testing.T) {
 	}
 }
 
+func TestTaskStartAppliesSavedCollectionScopeBeforeStarting(t *testing.T) {
+	assets, err := fs.Sub(frontend.Assets, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.FileServer(http.FS(assets)))
+	t.Cleanup(server.Close)
+	chromium := launchIsolatedChromium(t)
+	for _, test := range []struct {
+		name, status, scope string
+		setCode             int
+		want                []string
+	}{
+		{"running ignores disabled rest", "running", "lottery", 200, []string{"scope:101:7:bound", "set:lottery", "start"}},
+		{"running resolves saved rest reference", "running", "all", 200, []string{"scope:101:7:bound", "set:all", "start"}},
+		{"running scope update failed", "running", "all", 409, []string{"scope:101:7:bound", "set:all"}},
+		{"idle with nested template references", "idle", "", 200, []string{"prepare-and-start"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			page, err := chromium.NewPage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = page.Close() })
+			if err := page.AddInitScript(playwright.Script{Content: playwright.String(`window.mygo = { call: async () => ({code: 200, data: {}}) };`)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := page.Goto(server.URL + "/"); err != nil {
+				t.Fatal(err)
+			}
+			result, err := page.Evaluate(`async ({status, scope, setCode}) => {
+				const calls = [];
+				authenticated = true;
+				const cycleRestType = {value: scope === 'lottery' ? 1 : 3};
+				availableTemplates = [
+					{id: 7, payload: {taskType: {value: 'lottery'}, cycleRestType, cycleRestTaskTemplateId: {value: scope === 'all' ? 'template-legacy' : 8}}},
+					{id: 8, reference: 'template-legacy', payload: {taskType: {value: 'redBag'}, cycleRestType, cycleRestTaskTemplateId: {value: 7}}},
+				];
+				localStorage.setItem('cookieList', JSON.stringify([{ck: 'sessionid=fixture', status: 1}]));
+				window.mygo.call = async (method, ...args) => {
+					switch (method) {
+					case 'Workspace.LotteryCollectionStatus': return {code: 200, data: {status}};
+					case 'Workspace.Request':
+						if (args[0] === 'liveCollectionScope') {
+							const {accounts, taskType} = args[1];
+							calls.push('scope:' + accounts[0].windowId + ':' + accounts[0].templateId + ':' + taskType);
+							return {code: 200, data: {scope}};
+						}
+						break;
+					case 'Workspace.SetLotteryCollectionScope':
+						calls.push('set:' + args[0]);
+						return {code: setCode, data: {}, message: 'scope update failed'};
+					case 'Workspace.StartBoundLiveTasks': calls.push('start'); break;
+					case 'Workspace.StartLiveTasksUsingGroupCollection': calls.push('prepare-and-start'); break;
+					}
+					return {code: 200, data: {tasks: []}};
+				};
+				taskAccountCatalog = [{id: 1, name: 'Group', windows: [{id: 101, name: 'Window', templateId: 7}]}];
+				loadedTaskAccountGroupIds = ['1'];
+				syncAccountWorkspaceView();
+				get('account-grid-rows').querySelector('input[name="task-account-window"]').checked = true;
+				updateTaskAccountControls();
+				get('start-live-lottery').click();
+				for (let n = 0; busy && n < 100; n++) await new Promise(resolve => setTimeout(resolve, 10));
+				return JSON.stringify(calls);
+			}`, map[string]any{"status": test.status, "scope": test.scope, "setCode": test.setCode})
+			var calls []string
+			encoded, ok := result.(string)
+			if err != nil || !ok || json.Unmarshal([]byte(encoded), &calls) != nil || !slices.Equal(calls, test.want) {
+				t.Fatalf("start calls = %v, want %v, error = %v", result, test.want, err)
+			}
+		})
+	}
+}
+
 func TestGroupCKImportSummaryMatchesOriginal(t *testing.T) {
 	source := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "workspace-ck.js"))
 	for _, text := range []string{
@@ -698,12 +778,13 @@ func TestWindowArrangementUsesOriginalSelectedWindowIDs(t *testing.T) {
 	root := architectureRoot(t)
 	source := readFile(t, filepath.Join(root, "frontend", "web", "workspace-window-arrangement.js"))
 	for _, required := range []string{
-		"ids: selectedTaskAccounts().map(input => Number(input.value))",
-		"arrangementPayload('box')",
-		"arrangementPayload('diagonal')",
+		"ids: loadedTaskAccountWindows().map(entry => Number(entry.window.id))",
+		"['window-arrange-apply', 'box']",
+		"['window-arrange-one-key', 'flexable']",
+		"['window-arrange-diagonal', 'diagonal']",
 	} {
 		if !strings.Contains(source, required) {
-			t.Errorf("window arrangement is missing original selected-window payload %q", required)
+			t.Errorf("window arrangement is missing original loaded-window payload %q", required)
 		}
 	}
 	if strings.Contains(source, "已排列") {

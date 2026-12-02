@@ -24,26 +24,27 @@ type apiResponse struct {
 }
 
 type Workspace struct {
-	mu                   sync.Mutex
-	page                 *mygo.Page
-	desktopProfile       string
-	token                string
-	userID               int64
-	client               *http.Client
-	browsers             workspaceBrowsers
-	collection           *lotteryCollectionJob
-	collectionThreads    float64
-	collectionScope      string
-	onlineCount          *onlineCountUpdater
-	liveLottery          map[int64]*workspaceLiveLottery
-	liveLotteryPending   []*workspaceLiveLottery
-	liveLotteryRunning   int
-	taskConcurrency      float64
-	taskSettingsMu       sync.Mutex
-	windowPinMu          sync.Mutex
-	liveScheduleCancel   context.CancelFunc
-	liveScheduleChanged  chan struct{}
-	liveScheduleRevision uint64
+	mu                         sync.Mutex
+	page                       *mygo.Page
+	desktopProfile             string
+	token                      string
+	userID                     int64
+	client                     *http.Client
+	browsers                   workspaceBrowsers
+	collection                 *lotteryCollectionJob
+	collectionThreads          float64
+	collectionScope            string
+	onlineCount                *onlineCountUpdater
+	liveLottery                map[int64]*workspaceLiveLottery
+	liveLotteryPending         []*workspaceLiveLottery
+	liveLotteryRunning         int
+	taskConcurrency            float64
+	taskSettingsMu             sync.Mutex
+	windowPinMu                sync.Mutex
+	liveScheduleCancel         context.CancelFunc
+	liveScheduleChanged        chan struct{}
+	liveScheduleRevision       uint64
+	scheduledCollectionCookies []string
 }
 
 func newWorkspace() *Workspace {
@@ -128,7 +129,7 @@ func (workspace *Workspace) Request(ctx context.Context, action string, payload 
 		}
 		body = bytes.NewReader(data)
 	}
-	if action == "logout" {
+	if action == "logout" || action == "unbindDevice" || action == "changePassword" {
 		workspace.mu.Lock()
 		workspace.clearLiveScheduleDispatchLocked()
 		job, token := workspace.clearLiveLotteryLocked(), workspace.token
@@ -171,7 +172,7 @@ func (workspace *Workspace) requestWithToken(ctx context.Context, method, route,
 	}
 	request.Header.Set("Content-Type", contentType)
 	if route == "/api/user/login" && workspace.desktopProfile != "" {
-		request.Header.Set("X-Qihang-Desktop-Profile", workspace.desktopProfile)
+		request.Header.Set("X-Zhisuan-Desktop-Profile", workspace.desktopProfile)
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
@@ -188,7 +189,7 @@ func (workspace *Workspace) requestWithToken(ctx context.Context, method, route,
 	if result.Code == 200 {
 		switch route {
 		case workspaceRoutes["saveTaskSchedule"], workspaceRoutes["setTaskScheduleEnabled"], workspaceRoutes["removeTaskSchedule"]:
-			stoppedRun, _ := strconv.ParseInt(response.Header.Get("X-Qihang-Stopped-Schedule-Run"), 10, 64)
+			stoppedRun, _ := strconv.ParseInt(response.Header.Get("X-Zhisuan-Stopped-Schedule-Run"), 10, 64)
 			_ = response.Body.Close()
 			return workspace.completeLiveScheduleMutation(ctx, token, stoppedRun, result)
 		}
@@ -203,6 +204,7 @@ func (workspace *Workspace) requestWithToken(ctx context.Context, method, route,
 		var login struct {
 			UserID          int64           `json:"userId"`
 			UserName        string          `json:"userName"`
+			ExpireTime      int64           `json:"expireTime"`
 			Session         string          `json:"session"`
 			TaskConcurrency json.RawMessage `json:"taskConcurrency"`
 		}
@@ -218,11 +220,8 @@ func (workspace *Workspace) requestWithToken(ctx context.Context, method, route,
 		var concurrency float64
 		_ = json.Unmarshal(login.TaskConcurrency, &concurrency)
 		workspace.taskConcurrency = normalizeTaskConcurrency(concurrency)
-		if workspace.page != nil {
-			workspace.startLiveScheduleDispatchLocked(login.Session)
-		}
-		result.Data, _ = json.Marshal(map[string]string{"userName": login.UserName})
-	} else if (route == "/api/user/logout" && result.Code == 200) || (route != "/api/user/login" && result.Code == 401) {
+		result.Data, _ = json.Marshal(map[string]any{"userName": login.UserName, "expireTime": login.ExpireTime})
+	} else if (route == "/api/user/logout" && result.Code == 200) || (route == "/api/user/unbindDevice" && result.Code == 200) || (route == "/api/user/changePassword" && result.Code == 200) || (route != "/api/user/login" && result.Code == 401) {
 		workspace.clearLotteryCollectionLocked()
 		workspace.clearLiveScheduleDispatchLocked()
 		workspace.clearLiveLotteryLocked()

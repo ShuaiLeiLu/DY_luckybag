@@ -164,9 +164,9 @@ func TestRedBagPanelOpenKeepsSeparateFindAndClickDeadlines(t *testing.T) {
 
 func launchIsolatedChromium(t *testing.T) playwright.Browser {
 	t.Helper()
-	runtime := os.Getenv("QIHANG_TEST_PLAYWRIGHT_ROOT")
+	runtime := os.Getenv("ZHISUAN_TEST_PLAYWRIGHT_ROOT")
 	if runtime == "" {
-		t.Skip("set QIHANG_TEST_PLAYWRIGHT_ROOT to the packaged Playwright runtime")
+		t.Skip("set ZHISUAN_TEST_PLAYWRIGHT_ROOT to the packaged Playwright runtime")
 	}
 	pw, err := playwright.Run(&playwright.RunOptions{DriverDirectory: filepath.Join(runtime, "driver"), SkipInstallBrowsers: true})
 	if err != nil {
@@ -175,6 +175,7 @@ func launchIsolatedChromium(t *testing.T) playwright.Browser {
 	t.Cleanup(func() { _ = pw.Stop() })
 	chromium, err := pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
 		Headless:       playwright.Bool(true),
+		Args:           chromiumBackgroundArgs,
 		ExecutablePath: playwright.String(filepath.Join(runtime, "browsers", "chromium-1228", "chrome-win64", "chrome.exe")),
 	})
 	if err != nil {

@@ -69,11 +69,11 @@
   function arrangementPayload(mode) {
     return {
       mode,
-      ids: selectedTaskAccounts().map(input => Number(input.value)),
+      ids: loadedTaskAccountWindows().map(entry => Number(entry.window.id)),
       startX: config.startX,
       startY: config.startY,
-      width: config.width,
-      height: config.height,
+      width: mode === 'diagonal' ? 800 : config.width,
+      height: mode === 'diagonal' ? 600 : config.height,
       col: config.col,
       spaceX: config.spaceX,
       spaceY: config.spaceY,
@@ -129,7 +129,7 @@
   auto.addEventListener('change', () => run(auto, 'window-arrange-status', async () => {
     config.auto = auto.checked;
     await save();
-    message('window-arrange-status', '窗口排列设置已保存。');
+    message('window-arrange-status', '');
   }));
 
   for (const [input, key, label] of [
@@ -140,25 +140,25 @@
     input.addEventListener('change', () => run(input, 'window-arrange-status', async () => {
       readNumber(input, key, key === 'col' ? 1 : 0, 200, defaults[key], label);
       await save();
-      message('window-arrange-status', '窗口排列设置已保存。');
+      message('window-arrange-status', '');
     }));
   }
 
-  get('window-arrange-apply').addEventListener('click', event => run(event.currentTarget, 'window-arrange-status', async () => {
-    await save();
-    unwrap(await window.mygo.call('Workspace.ArrangeAccountWindows', arrangementPayload('box')));
-    message('window-arrange-status', '');
-  }));
-
-  get('window-arrange-diagonal').addEventListener('click', event => run(event.currentTarget, 'window-arrange-status', async () => {
-    await save();
-    unwrap(await window.mygo.call('Workspace.ArrangeAccountWindows', arrangementPayload('diagonal')));
-    message('window-arrange-status', '');
-  }));
-
-  get('window-arrange-one-key').addEventListener('click', () => {
-    message('window-arrange-status', '原版通过 /windowbounds/flexable 请求原厂浏览器服务；本机没有该服务及可核对回包，未执行。', true);
-  });
+  for (const [id, mode] of [
+    ['window-arrange-apply', 'box'],
+    ['window-arrange-one-key', 'flexable'],
+    ['window-arrange-diagonal', 'diagonal'],
+  ]) {
+    get(id).addEventListener('click', event => run(event.currentTarget, 'window-arrange-status', async () => {
+      if (loadedTaskAccountWindows().length === 0) {
+        showToast('请先加载窗口', true);
+        return;
+      }
+      await save();
+      unwrap(await window.mygo.call('Workspace.ArrangeAccountWindows', arrangementPayload(mode)));
+      message('window-arrange-status', '');
+    }));
+  }
 
   render();
 })();

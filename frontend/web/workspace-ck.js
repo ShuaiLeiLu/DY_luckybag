@@ -19,10 +19,13 @@
 
   function writeCookies() {
     localStorage.setItem('cookieList', JSON.stringify(cookies));
+    if (authenticated) {
+      void window.mygo.call('Workspace.SetScheduledCollectionCookies', availableCollectionCookies()).catch(() => {});
+    }
   }
 
   function statusLabel(status) {
-    return status === 1 ? '可用' : status === 2 ? '失效' : '未知';
+    return status === 1 ? '正常' : status === 2 ? '已失效' : '正常';
   }
 
   async function checkStatuses(entries) {
@@ -91,13 +94,24 @@
     };
   }
 
+  function syncImportButton() {
+    const selectedCount = [...get('ck-browser-groups').selectedOptions].length;
+    get('import-ck').disabled = selectedCount === 0;
+  }
+
   function updateSummary() {
     const available = cookies.filter(entry => entry.status === 1).length;
     const invalid = cookies.filter(entry => entry.status === 2).length;
-    const unknown = cookies.length - available - invalid;
-    get('ck-summary').textContent = `共 ${cookies.length} 个，可用 ${available}，失效 ${invalid}，未知 ${unknown}`;
+    get('ck-summary').textContent = `共 ${cookies.length} 条，正常 ${available}，已失效 ${invalid}`;
+    get('check-all-ck').disabled = cookies.length === 0;
     get('delete-selected-ck').disabled = selected.size === 0;
-    get('delete-selected-ck').textContent = selected.size ? `删除已选 (${selected.size})` : '删除已选';
+    get('delete-selected-ck').textContent = selected.size ? `批量删除 (${selected.size})` : '批量删除';
+    const selectAll = get('ck-select-all');
+    if (selectAll) {
+      selectAll.disabled = cookies.length === 0;
+      selectAll.checked = cookies.length > 0 && selected.size === cookies.length;
+      selectAll.indeterminate = selected.size > 0 && selected.size < cookies.length;
+    }
   }
 
   function renderCookies() {
@@ -118,14 +132,17 @@
       const sequence = document.createElement('td');
       sequence.textContent = String(entry.seq ?? '-');
       const group = document.createElement('td');
-      group.textContent = entry.groupName || '手动添加';
+      group.textContent = entry.groupName || '-';
       const value = document.createElement('td');
       const code = document.createElement('code');
       code.textContent = entry.ck;
       code.title = entry.ck;
       value.append(code);
       const status = document.createElement('td');
-      status.textContent = statusLabel(entry.status);
+      const badge = document.createElement('span');
+      badge.className = entry.status === 2 ? 'status-tag status-tag--error' : 'status-tag status-tag--running';
+      badge.textContent = statusLabel(entry.status);
+      status.append(badge);
       const actions = document.createElement('td');
       actions.className = 'browser-cookie-table__actions';
       const copy = document.createElement('button');
@@ -135,9 +152,9 @@
       copy.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(entry.ck);
-          message('ck-manager-status', '复制成功');
+          showToast('CK 已复制');
         } catch {
-          message('ck-manager-status', '复制失败', true);
+          showToast('复制失败', true);
         }
       });
       const remove = document.createElement('button');
@@ -149,7 +166,8 @@
         selected.delete(entry.key);
         writeCookies();
         renderCookies();
-        message('ck-manager-status', '删除CK成功');
+        if (typeof window.loadBoardCollectionSnapshot === 'function') void window.loadBoardCollectionSnapshot();
+        showToast('已删除');
       });
       actions.append(copy, remove);
       row.append(selectCell, sequence, group, value, status, actions);
@@ -160,7 +178,7 @@
       const cell = document.createElement('td');
       cell.colSpan = 6;
       cell.className = 'empty';
-      cell.textContent = '暂无 CK';
+      cell.textContent = '暂无数据';
       row.append(cell);
       rows.push(row);
     }
@@ -170,16 +188,24 @@
 
   async function loadGroups() {
     const select = get('ck-browser-groups');
-    if (select.options.length) return;
     try {
-      const groups = unwrap(await window.mygo.call('Workspace.Request', 'listBrowserGroups', {}));
+      let groups;
+      try {
+        const synced = unwrap(await window.mygo.call('Workspace.SyncBrowserCatalog'));
+        if (Array.isArray(synced?.groups)) groups = synced.groups;
+      } catch { /* fall back to local catalog */ }
+      if (!groups) {
+        groups = unwrap(await window.mygo.call('Workspace.Request', 'listBrowserGroups', {}));
+      }
+      const previous = new Set([...select.selectedOptions].map(opt => opt.value));
       select.replaceChildren(...groups.map(group => {
-        const option = new Option(`${group.name} (${group.windows?.length ?? 0})`, String(group.id));
+        const option = new Option(group.name, String(group.id), false, previous.has(String(group.id)));
         option.disabled = !group.windows?.length;
         return option;
       }));
+      syncImportButton();
     } catch (error) {
-      message('ck-manager-status', error.message || '获取分组列表失败', true);
+      showToast(error.message || '获取分组列表失败', true);
     }
   }
 
@@ -199,7 +225,6 @@
 
   function openManual() {
     get('ck-manual-value').value = '';
-    get('add-manual-ck').disabled = true;
     get('ck-manual-modal').hidden = false;
     get('ck-manual-value').focus();
   }
@@ -211,7 +236,7 @@
   async function addManual() {
     const values = [...new Set(get('ck-manual-value').value.split(/\r?\n/).map(value => value.trim()).filter(Boolean))];
     if (!values.length) {
-      message('ck-manager-status', '请输入 CK', true);
+      showToast('请输入至少一个 CK', true);
       return;
     }
     const existing = new Set(cookies.map(entry => entry.ck));
@@ -223,24 +248,27 @@
       status: 0,
     }));
     if (!added.length) {
-      message('ck-manager-status', '输入的 CK 已存在', true);
+      showToast('输入的 CK 已存在', true);
       return;
     }
-    cookies.push(...added);
     const button = get('add-manual-ck');
     button.disabled = true;
     try {
       await checkStatuses(added);
+      cookies.push(...added);
       writeCookies();
       renderCookies();
       closeManual();
-      const available = added.filter(entry => entry.status === 1).length;
-      message('ck-manager-status', `新增 ${added.length} 个 CK，可用 ${available} 个`);
+      get('ck-manual-value').value = '';
+      if (typeof window.loadBoardCollectionSnapshot === 'function') void window.loadBoardCollectionSnapshot();
+      showToast(`成功添加 ${added.length} 个 CK`);
     } catch (error) {
       added.forEach(entry => { entry.status = 2; });
+      cookies.push(...added);
       writeCookies();
       renderCookies();
-      message('ck-manager-status', error.message || '检查CK状态失败', true);
+      closeManual();
+      showToast(error.message || '检查CK状态失败', true);
     } finally {
       button.disabled = false;
     }
@@ -257,60 +285,67 @@
   get('ck-manual-modal').addEventListener('click', event => {
     if (event.target === event.currentTarget) closeManual();
   });
-  get('ck-manual-value').addEventListener('input', event => {
-    get('add-manual-ck').disabled = !event.currentTarget.value.trim();
+  get('ck-browser-groups').addEventListener('change', syncImportButton);
+  get('ck-browser-groups').addEventListener('focus', () => void loadGroups());
+  get('ck-select-all')?.addEventListener('change', event => {
+    if (event.currentTarget.checked) {
+      selected = new Set(cookies.map(entry => entry.key));
+    } else {
+      selected.clear();
+    }
+    renderCookies();
   });
   get('add-manual-ck').addEventListener('click', () => void addManual());
   get('import-ck').addEventListener('click', () => {
-    const groupIDs = [...get('ck-browser-groups').selectedOptions]
+    const select = get('ck-browser-groups');
+    const groupIDs = [...select.selectedOptions]
       .map(option => Number(option.value))
       .filter(id => Number.isInteger(id) && id > 0);
-    if (groupIDs.length === 0) {
-      message('ck-manager-status', '请选择分组', true);
-      return;
-    }
+    if (groupIDs.length === 0) return;
     const button = get('import-ck');
     button.disabled = true;
     void (async () => {
       try {
         const result = await importGroupCookies(groupIDs);
-        message('ck-manager-status', result.message, result.usable === 0);
+        for (const opt of select.options) opt.selected = false;
+        showToast(result.message, result.usable === 0);
         if (typeof window.loadBoardCollectionSnapshot === 'function') void window.loadBoardCollectionSnapshot();
       } catch (error) {
-        message('ck-manager-status', error.message || '导入失败', true);
+        showToast(error.message || '导入失败', true);
       } finally {
-        button.disabled = false;
+        syncImportButton();
       }
     })();
   });
   get('check-all-ck').addEventListener('click', () => void runCheckAll());
   async function runCheckAll() {
-    if (!cookies.length) {
-      message('ck-manager-status', '请先导入 CK', true);
-      return;
-    }
+    if (!cookies.length) return;
     const button = get('check-all-ck');
     button.disabled = true;
     try {
       await checkStatuses(cookies);
       writeCookies();
       renderCookies();
-      message('ck-manager-status', '检查完成');
+      if (typeof window.loadBoardCollectionSnapshot === 'function') void window.loadBoardCollectionSnapshot();
+      showToast('状态检测完成');
     } catch (error) {
       cookies.forEach(entry => { entry.status = 2; });
       writeCookies();
       renderCookies();
-      message('ck-manager-status', error.message || '检查CK状态失败', true);
+      showToast(error.message || '检查CK状态失败', true);
     } finally {
-      button.disabled = false;
+      button.disabled = cookies.length === 0;
     }
   }
   get('delete-selected-ck').addEventListener('click', () => {
+    const count = selected.size;
+    if (!count) return;
     cookies = cookies.filter(entry => !selected.has(entry.key));
     selected.clear();
     writeCookies();
     renderCookies();
-    message('ck-manager-status', '删除CK成功');
+    if (typeof window.loadBoardCollectionSnapshot === 'function') void window.loadBoardCollectionSnapshot();
+    showToast(`已删除 ${count} 条 CK`);
   });
   window.importCollectionCookiesFromGroups = importGroupCookies;
   document.addEventListener('keydown', event => {

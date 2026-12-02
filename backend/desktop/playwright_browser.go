@@ -18,6 +18,12 @@ import (
 
 const workspacePlaywrightVersion = "1.61.1"
 
+var chromiumBackgroundArgs = []string{
+	"--disable-background-timer-throttling",
+	"--disable-backgrounding-occluded-windows",
+	"--disable-renderer-backgrounding",
+}
+
 var errPlaywrightNotReady = errors.New("Playwright Chromium is not ready")
 var errPlaywrightPage = errors.New("Playwright page navigation failed")
 var errBrowserSessionChanged = errors.New("local browser session changed")
@@ -69,7 +75,10 @@ func focusBrowserPage(page browserFocusPage, required bool) error {
 }
 
 type managedBrowser struct {
+	cdpBrowser     playwright.Browser
 	context        playwright.BrowserContext
+	bitBrowserID   string
+	bitAPI         *bitBrowserManager
 	closed         atomic.Bool
 	taskPage       playwright.Page
 	collectionPage playwright.Page
@@ -87,6 +96,8 @@ type workspaceBrowsers struct {
 	// The index and driver initialization are shared by otherwise independent profiles.
 	mu                  sync.Mutex
 	driver              *playwright.Playwright
+	bitAPI              *bitBrowserManager
+	bitWindows          map[int64]bitBrowserWindowMeta
 	profiles            map[string]*browserProfile
 	accountWindowIDs    map[string]int64
 	windowArrangement   windowArrangement
@@ -100,10 +111,10 @@ func localBrowserHome() (string, error) {
 	if err != nil || !filepath.IsAbs(cache) {
 		return "", errors.New("local application data directory is unavailable")
 	}
-	return filepath.Join(cache, "QihangLocal"), nil
+	return filepath.Join(cache, "ZhisuanLocal"), nil
 }
 
-func (browsers *workspaceBrowsers) start() error {
+func (browsers *workspaceBrowsers) startDriverOnly() error {
 	if browsers.driver != nil {
 		return nil
 	}
@@ -122,21 +133,70 @@ func (browsers *workspaceBrowsers) start() error {
 			return err
 		}
 	}
-	driver, err := playwright.Run(&playwright.RunOptions{DriverDirectory: driverDirectory})
+	driver, err := playwright.Run(&playwright.RunOptions{DriverDirectory: driverDirectory, SkipInstallBrowsers: true})
 	if err != nil {
 		return fmt.Errorf("%w: %v", errPlaywrightNotReady, err)
 	}
-	executable := driver.Chromium.ExecutablePath()
+	browsers.driver = driver
+	return nil
+}
+
+func (browsers *workspaceBrowsers) start() error {
+	if browsers.driver != nil {
+		return nil
+	}
+	if err := browsers.startDriverOnly(); err != nil {
+		return err
+	}
+	home, err := localBrowserHome()
+	if err != nil {
+		return err
+	}
+	browserDirectory := filepath.Join(home, "PlaywrightRuntime", workspacePlaywrightVersion, "browsers")
+	executable := browsers.driver.Chromium.ExecutablePath()
 	relative, relativeErr := filepath.Rel(browserDirectory, executable)
 	entry, statErr := os.Stat(executable)
 	if relativeErr != nil || !filepath.IsLocal(relative) || relative == "." ||
 		!strings.HasPrefix(filepath.Base(filepath.Dir(filepath.Dir(executable))), "chromium-") ||
 		statErr != nil || !entry.Mode().IsRegular() {
-		_ = driver.Stop()
+		_ = browsers.driver.Stop()
+		browsers.driver = nil
 		return errPlaywrightNotReady
 	}
-	browsers.driver = driver
 	return nil
+}
+
+func (browsers *workspaceBrowsers) checkRuntime(check func() error) error {
+	browsers.lifetime.RLock()
+	defer browsers.lifetime.RUnlock()
+	if browsers.stopped {
+		return errBrowserSessionChanged
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	browsers.mu.Lock()
+	err := browsers.start()
+	driver := browsers.driver
+	browsers.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	browser, err := driver.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
+		ExecutablePath: playwright.String(driver.Chromium.ExecutablePath()),
+		Headless:       playwright.Bool(true),
+		Timeout:        playwright.Float(2500),
+	})
+	if err != nil {
+		return err
+	}
+	if err := browser.Close(); err != nil {
+		return err
+	}
+	return check()
 }
 
 func (browsers *workspaceBrowsers) useProfile(directory string, create bool, check func() error, action func(*browserProfile) error) error {
@@ -204,6 +264,13 @@ func openBrowserPage(page playwright.Page, destination string) error {
 	})
 }
 
+func loadBackgroundBrowserPage(page playwright.Page, destination string) error {
+	return loadPlaywrightPage(page, destination, playwright.PageGotoOptions{
+		WaitUntil: playwright.WaitUntilStateCommit,
+		Timeout:   playwright.Float(8_000),
+	})
+}
+
 func openAccountBrowserPage(page playwright.Page, destination string) error {
 	if err := loadPlaywrightPage(page, destination, playwright.PageGotoOptions{
 		WaitUntil: playwright.WaitUntilStateCommit,
@@ -218,15 +285,74 @@ func (browsers *workspaceBrowsers) browserForProfile(directory string, profile *
 	if browser := profile.browser; browser != nil && !browser.closed.Load() {
 		return browser, true, nil
 	}
+	bitID, isBit := parseBitBrowserDirectory(directory)
 	browsers.mu.Lock()
-	err := browsers.start()
+	var err error
+	if isBit {
+		err = browsers.startDriverOnly()
+	} else {
+		err = browsers.start()
+	}
 	driver := browsers.driver
+	bitAPI := browsers.bitAPI
 	browsers.mu.Unlock()
 	if err != nil {
 		return nil, false, err
 	}
 	if err := check(); err != nil {
 		return nil, false, err
+	}
+	if isBit {
+		if bitAPI == nil {
+			return nil, false, errBitBrowserUnavailable
+		}
+		endpoint, err := bitAPI.openBrowser(context.Background(), bitID, "")
+		if err != nil {
+			return nil, false, err
+		}
+		if err := check(); err != nil {
+			_ = bitAPI.closeBrowser(context.Background(), bitID)
+			return nil, false, err
+		}
+		cdpBrowser, err := driver.Chromium.ConnectOverCDP(endpoint, playwright.BrowserTypeConnectOverCDPOptions{
+			Timeout: playwright.Float(15_000),
+		})
+		if err != nil {
+			_ = bitAPI.closeBrowser(context.Background(), bitID)
+			return nil, false, fmt.Errorf("%w: %v", errBitBrowserOpenFailed, err)
+		}
+		var browserContext playwright.BrowserContext
+		if contexts := cdpBrowser.Contexts(); len(contexts) > 0 {
+			browserContext = contexts[0]
+		} else {
+			browserContext, err = cdpBrowser.NewContext()
+			if err != nil {
+				_ = cdpBrowser.Close()
+				_ = bitAPI.closeBrowser(context.Background(), bitID)
+				return nil, false, err
+			}
+		}
+		browser := &managedBrowser{
+			cdpBrowser:   cdpBrowser,
+			context:      browserContext,
+			bitBrowserID: bitID,
+			bitAPI:       bitAPI,
+		}
+		onDisconnect := func() {
+			if browser.closed.Swap(true) {
+				return
+			}
+			browsers.accountWindowChanged(directory)
+		}
+		cdpBrowser.OnDisconnected(func(playwright.Browser) { onDisconnect() })
+		browserContext.OnClose(func(playwright.BrowserContext) { onDisconnect() })
+		profile.browser = browser
+		if err := check(); err != nil {
+			_ = profile.closeBrowser()
+			return nil, false, err
+		}
+		browsers.accountWindowChanged(directory)
+		return browser, false, nil
 	}
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, false, err
@@ -240,6 +366,7 @@ func (browsers *workspaceBrowsers) browserForProfile(directory string, profile *
 	}
 	context, err := driver.Chromium.LaunchPersistentContext(directory, playwright.BrowserTypeLaunchPersistentContextOptions{
 		Headless: playwright.Bool(false),
+		Args:     chromiumBackgroundArgs,
 		Timeout:  playwright.Float(15_000),
 	})
 	if err != nil {
@@ -395,17 +522,52 @@ func loadPlaywrightPage(page playwright.Page, destination string, options playwr
 
 func (profile *browserProfile) closeBrowser() error {
 	browser := profile.browser
-	if browser != nil && !browser.closed.Load() {
+	profile.browser = nil
+	if browser == nil {
+		return nil
+	}
+	if browser.bitBrowserID != "" {
+		wasClosed := browser.closed.Swap(true)
+		if browser.cdpBrowser != nil {
+			_ = browser.cdpBrowser.Close()
+		}
+		if browser.bitAPI != nil {
+			if err := browser.bitAPI.closeBrowser(context.Background(), browser.bitBrowserID); err != nil && !wasClosed {
+				return err
+			}
+		}
+		return nil
+	}
+	if !browser.closed.Load() {
 		if err := browser.context.Close(); err != nil && !browser.closed.Load() {
 			return err
 		}
 	}
-	profile.browser = nil
 	return nil
 }
 
 func (browsers *workspaceBrowsers) close(directory string, check func() error) error {
-	return browsers.useProfile(directory, false, check, (*browserProfile).closeBrowser)
+	closedViaProfile := false
+	err := browsers.useProfile(directory, false, check, func(profile *browserProfile) error {
+		closedViaProfile = profile.browser != nil
+		return profile.closeBrowser()
+	})
+	if err != nil {
+		return err
+	}
+	if !closedViaProfile {
+		if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
+			browsers.mu.Lock()
+			bitAPI := browsers.bitAPI
+			browsers.mu.Unlock()
+			if bitAPI != nil {
+				if _, _, ok := bitAPI.endpoint(); ok {
+					return bitAPI.closeBrowser(context.Background(), bitID)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (browsers *workspaceBrowsers) closeTaskBrowser(directory string, page playwright.Page, check func() error) error {

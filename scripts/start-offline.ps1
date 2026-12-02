@@ -1,9 +1,9 @@
-param([switch]$ServicesOnly)
+﻿param([switch]$ServicesOnly)
 
 $ErrorActionPreference = 'Stop'
 $compose = Join-Path $PSScriptRoot 'compose.json'
 $images = Join-Path $PSScriptRoot 'docker-images.tar'
-$desktop = Join-Path $PSScriptRoot 'QihangLocal.exe'
+$desktop = Join-Path $PSScriptRoot 'ZhisuanLocal.exe'
 $browserArchive = Join-Path $PSScriptRoot 'playwright-runtime.zip'
 
 function Test-PlaywrightRuntime([string]$Directory) {
@@ -37,7 +37,7 @@ if (!$ServicesOnly) {
     if (!(Test-Path -LiteralPath $browserArchive -PathType Leaf)) {
         throw "离线包缺少 Playwright 运行时：$browserArchive"
     }
-    $runtimeRoot = Join-Path $env:LOCALAPPDATA 'QihangLocal\PlaywrightRuntime'
+    $runtimeRoot = Join-Path $env:LOCALAPPDATA 'ZhisuanLocal\PlaywrightRuntime'
     $runtime = Join-Path $runtimeRoot '1.61.1'
     if (!(Test-PlaywrightRuntime $runtime)) {
         $manifest = Join-Path $PSScriptRoot 'SHA256SUMS.txt'

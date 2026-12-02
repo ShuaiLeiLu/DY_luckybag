@@ -175,6 +175,11 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 		}
 		page = parsed
 	}
+	pageSize, err := readHistoryPageSize(query)
+	if err != nil {
+		write(w, response{Code: 400, Message: err.Error()})
+		return
+	}
 	if !historyKind(kind) || !historyText(group, 120) {
 		write(w, response{Code: 400, Message: "无效的历史筛选条件"})
 		return
@@ -191,7 +196,6 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 		write(w, response{Code: 400, Message: err.Error()})
 		return
 	}
-	var db historyQuerier = s.db
 	if kind == "daily" {
 		tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		if err != nil {
@@ -199,20 +203,30 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 			return
 		}
 		defer tx.Rollback(ctx)
-		db = tx
-	}
-	var total, quantity int64
-	if err := db.QueryRow(ctx, `select count(*),coalesce(sum(quantity),0)::bigint `+filter, arguments...).Scan(&total, &quantity); err != nil {
-		serverError(w, err)
-		return
-	}
-	var statistics []historyMetric
-	if kind == "daily" && total > 0 {
-		statistics, err = queryDailyStatistics(ctx, db, filter, arguments)
+		overview, records, total, quantity, err := queryDailyOverviewAndRows(ctx, tx, userID, filter, arguments, query, page, pageSize)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
+		var statistics []historyMetric
+		if quantity >= 0 && (total > 0) {
+			statistics, err = queryDailyStatistics(ctx, tx, filter, arguments)
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+		}
+		write(w, response{Code: 200, Data: map[string]any{
+			"records": records, "total": total, "quantity": quantity, "page": page, "pageSize": pageSize,
+			"statistics": statistics, "dailyOverview": overview,
+		}})
+		return
+	}
+	var db historyQuerier = s.db
+	var total, quantity int64
+	if err := db.QueryRow(ctx, `select count(*),coalesce(sum(quantity),0)::bigint `+filter, arguments...).Scan(&total, &quantity); err != nil {
+		serverError(w, err)
+		return
 	}
 	var gifts *giftStatistics
 	if kind == "gift" && total > 0 {
@@ -223,25 +237,28 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 		}
 	}
 	var winnings *winningStatistics
+	var winOverview *winningOverview
 	if kind == "winning" && total > 0 {
 		winnings, err = s.winningStatistics(ctx, filter, arguments)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
+		winOverview, err = s.queryWinningOverview(ctx, filter, arguments)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 	order := "occurred_at desc,id desc"
-	if kind == "daily" {
-		order += ",group_name,legacy_details->>'window_name'"
-	}
 	paging := fmt.Sprintf(" order by %s limit $%d offset $%d", order, len(arguments)+1, len(arguments)+2)
-	rows, err := db.Query(ctx, `select kind,occurred_at,group_name,item,quantity,legacy_details `+filter+paging, append(arguments, historyPageSize, (page-1)*historyPageSize)...)
+	rows, err := db.Query(ctx, `select kind,occurred_at,group_name,item,quantity,legacy_details `+filter+paging, append(arguments, pageSize, (page-1)*pageSize)...)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	defer rows.Close()
-	records := make([]historyRecord, 0, historyPageSize)
+	records := make([]historyRecord, 0, pageSize)
 	for rows.Next() {
 		var record historyRecord
 		if err := rows.Scan(&record.Kind, &record.OccurredAt, &record.Group, &record.Item, &record.Quantity, &record.LegacyDetails); err != nil {
@@ -254,7 +271,10 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 		serverError(w, err)
 		return
 	}
-	write(w, response{Code: 200, Data: map[string]any{"records": records, "total": total, "quantity": quantity, "page": page, "pageSize": historyPageSize, "statistics": statistics, "giftStatistics": gifts, "winningStatistics": winnings}})
+	write(w, response{Code: 200, Data: map[string]any{
+		"records": records, "total": total, "quantity": quantity, "page": page, "pageSize": pageSize,
+		"giftStatistics": gifts, "winningStatistics": winnings, "winningOverview": winOverview,
+	}})
 }
 
 type historyTextFilter struct {

@@ -114,6 +114,33 @@ func TestScheduledCollectionRetainsCurrentSourceAndQueuesReplacement(t *testing.
 	}
 }
 
+func TestScheduledCollectionReusesPreparedCookiePool(t *testing.T) {
+	workspace := newWorkspace()
+	workspace.token, workspace.userID = "scheduled-fixture", 12
+	workspace.onlineCount = nil
+	workspace.browsers.stopped = true
+	workspace.scheduledCollectionCookies = normalizeCollectionCookies([]string{"sessionid=fixture", "sessionid=fixture"})
+
+	workspace.mu.Lock()
+	defer workspace.mu.Unlock()
+	defer workspace.clearLotteryCollectionLocked()
+	workspace.collection = &lotteryCollectionJob{state: lotteryCollectionState{Status: "stopped"}, cancel: func() {}}
+	workspace.startScheduledCollectionLocked([]string{"plan-profile"})
+	if job := workspace.collection; job == nil || !job.state.Automatic || job.state.AvailableCK != 1 || job.state.TotalCK != 1 {
+		t.Fatal("the scheduled plan bypassed the prepared CK pool")
+	}
+
+	workspace.clearLiveScheduleDispatchLocked()
+	if len(workspace.scheduledCollectionCookies) != 0 {
+		t.Fatal("ending a session retained the scheduled CK pool")
+	}
+	workspace.clearLotteryCollectionLocked()
+	workspace.startScheduledCollectionLocked([]string{"plan-profile"})
+	if job := workspace.collection; job == nil || !job.state.Automatic || job.state.AvailableCK != 0 {
+		t.Fatal("a plan without available CKs did not prepare its group profiles")
+	}
+}
+
 func TestScheduledCollectionReplacesUnavailableGroupSources(t *testing.T) {
 	online := &collectionSource{listing: collectionTestListing{}, session: &liveAccountSession{status: "online"}}
 	offline := &collectionSource{listing: collectionTestListing{}, session: &liveAccountSession{status: "offline"}}

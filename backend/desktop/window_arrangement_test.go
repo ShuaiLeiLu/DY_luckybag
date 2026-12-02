@@ -83,3 +83,15 @@ func TestDiagonalWindowPositionUsesOffsets(t *testing.T) {
 		}
 	}
 }
+
+func TestFlexableWindowBoundsTilesScreenGrid(t *testing.T) {
+	arrangement := windowArrangement{x: 0, y: 0, spacingX: 5, spacingY: 5}
+	l0, t0, w0, h0 := flexableWindowBounds(arrangement, 4, 0)
+	l3, t3, w3, h3 := flexableWindowBounds(arrangement, 4, 3)
+	if l0 != 0 || t0 != 0 || w0 != (1920-5)/2 || h0 != (1040-5)/2 {
+		t.Fatalf("slot 0 = (%d,%d %dx%d)", l0, t0, w0, h0)
+	}
+	if l3 != w0+5 || t3 != h0+5 || w3 != w0 || h3 != h0 {
+		t.Fatalf("slot 3 = (%d,%d %dx%d)", l3, t3, w3, h3)
+	}
+}

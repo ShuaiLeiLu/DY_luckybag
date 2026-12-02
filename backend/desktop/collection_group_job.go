@@ -193,10 +193,47 @@ func (workspace *Workspace) startScheduledCollectionLocked(directories []string)
 			return
 		}
 	}
+	if len(workspace.scheduledCollectionCookies) != 0 {
+		workspace.beginCookieCollectionLocked(workspace.scheduledCollectionCookies, "", nil)
+		return
+	}
 	workspace.beginGroupCollectionLocked(directories, "", nil)
 }
 
 func (workspace *Workspace) runGroupLotteryCollection(ctx context.Context, job *lotteryCollectionJob, token string, directories []string) {
+	// For BitBrowser windows, extract cookies directly via /browser/detail and run the
+	// 2.0.10 pure-HTTP collector (zero visible BitBrowser windows opened for collection).
+	var bitIDs []string
+	for _, directory := range directories {
+		if bitID, isBit := parseBitBrowserDirectory(directory); isBit {
+			bitIDs = append(bitIDs, bitID)
+		}
+	}
+	if len(bitIDs) > 0 {
+		manager := workspace.ensureBitBrowserManager()
+		var cookies []string
+		for _, bitID := range bitIDs {
+			if ctx.Err() != nil {
+				break
+			}
+			header, empty, malformed, err := manager.windowDetailCookie(ctx, bitID)
+			if err == nil && !empty && !malformed && header != "" {
+				cookies = append(cookies, header)
+			}
+		}
+		cookies = normalizeCollectionCookies(cookies)
+		if len(cookies) > 0 {
+			workspace.runHTTPCookieLotteryCollection(ctx, job, token, cookies, job.startup)
+			return
+		}
+		defer job.cancel()
+		err := errors.New("所选比特浏览器分组没有可用 Cookie，请先在比特窗口中登录抖音或手动导入 CK。")
+		if job.startup != nil {
+			job.startup <- err
+		}
+		workspace.finishLotteryCollection(ctx, job, token, err)
+		return
+	}
 	defer job.cancel()
 	var sources []*collectionSource
 	var rateLimit error

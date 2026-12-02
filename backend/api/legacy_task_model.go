@@ -219,6 +219,27 @@ func normalizeLegacyLotterySettings(config, defaults map[string]any, kind string
 		"free":    threshold(legacyMemberNumber(probability, "free"), legacy),
 		"paid":    threshold(legacyMemberNumber(probability, "paid"), legacy),
 	}
+	pkgSize := legacySetting(config, "smallMiniMumPackageSize")
+	pkgFallback := max(0, math.Floor(legacyNonnegative(bagJSONNumber(legacySetting(defaults, "smallMiniMumPackageSize")["free"]))))
+	if oldPkg := legacyMemberNumber(pkgSize, "value"); pkgSize["value"] != nil && pkgSize["value"] != "" && !math.IsNaN(oldPkg) && !math.IsInf(oldPkg, 0) {
+		pkgFallback = max(0, math.Floor(oldPkg))
+	}
+	readPkg := func(key string) float64 {
+		raw := pkgSize[key]
+		if raw == nil || raw == "" {
+			return pkgFallback
+		}
+		num := bagJSONNumber(raw)
+		if math.IsNaN(num) || math.IsInf(num, 0) {
+			return pkgFallback
+		}
+		return max(0, math.Floor(num))
+	}
+	config["smallMiniMumPackageSize"] = map[string]any{
+		"enabled": pkgSize["enabled"] == true,
+		"free":    readPkg("free"),
+		"paid":    readPkg("paid"),
+	}
 	for _, key := range []string{"cycleSingleAccountDuration", "cycleParticipationCount"} {
 		field := legacySetting(config, key)
 		baseline := legacySetting(defaults, key)

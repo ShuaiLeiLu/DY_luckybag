@@ -127,6 +127,8 @@ func TestMutedTaskChecksProfileBeforeRoomAssignment(t *testing.T) {
 					}
 					reported = true
 					return matchResultResponse(test.outcome)
+				case "/api/notifications/sounds/get":
+					return matchResultResponse(`{}`)
 				case "/api/manager/assignRoom":
 					if !reported {
 						t.Error("task requested a room before checking the mute")
