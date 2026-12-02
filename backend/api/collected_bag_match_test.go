@@ -288,4 +288,21 @@ func TestMatchOrderingSelectsFromMultipleCandidatesAndDerivesHitRate(t *testing.
 	if got := matchTaskRoom(adjCriteria, rooms[:2], nil, now); got.Status != "ADJUSTED_MATCH" || got.Room == nil {
 		t.Fatalf("adjusted match = %+v, want ADJUSTED_MATCH", got)
 	}
+
+	// Invalid template criteria (inverted bounds / negative limit) are rejected directly by criteria.valid()
+	badLottery := matchTestDecode(t, `{"taskType":{"value":"lottery"},"lotteryBagScope":{"value":"freeOnly"},"smallRemainTimeSeconds":{"enabled":true},"smallRemainMinTimeSeconds":{"value":200},"smallRemainMaxTimeSeconds":{"value":100}}`)
+	if _, ok := templateMatchCriteria(badLottery, "freeOnly"); ok {
+		t.Fatal("inverted lottery remain bounds must be rejected")
+	}
+	badRedBag := matchTestDecode(t, `{"taskType":{"value":"redBag"},"redBagRange":{"value":"diamond"},"redBagTotalDiamonds":{"enabled":true,"value":100,"max":50}}`)
+	if _, ok := templateMatchCriteria(badRedBag, ""); ok {
+		t.Fatal("inverted redBag total diamond bounds must be rejected")
+	}
+	redCfg := matchTestDecode(t, `{"taskType":{"value":"redBag"},"redBagRange":{"value":"diamond"},"selectLiveRoom":{"value":2},"joinCountMode":{"value":"smart"},"priorityOneThousand":{"enabled":true},"redBagSingleAverageFilter":{"enabled":true,"value":5,"max":50}}`)
+	redCriteria, ok := templateMatchCriteria(redCfg, "")
+	if !ok || redCriteria.orderMode != "random" || !redCriteria.smartSelectJoinCount || !redCriteria.preferThousand ||
+		redCriteria.minRemaining != defaultRedBagMinRemainSeconds || redCriteria.maxRemaining != defaultRedBagMaxRemainSeconds ||
+		redCriteria.redBag.minAverage == nil || *redCriteria.redBag.minAverage != 5 || redCriteria.redBag.maxAverage == nil || *redCriteria.redBag.maxAverage != 50 {
+		t.Fatalf("unexpected direct redBag criteria: %+v ok=%v", redCriteria, ok)
+	}
 }

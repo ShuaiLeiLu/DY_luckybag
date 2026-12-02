@@ -5,16 +5,28 @@ import (
 	"slices"
 )
 
+const (
+	defaultLotteryMinRemainSeconds = 40.0
+	defaultLotteryMaxRemainSeconds = 600.0
+	defaultRedBagMinRemainSeconds  = 40.0
+	defaultRedBagMaxRemainSeconds  = 300.0
+)
+
+func lotteryTemplateRemaining(config map[string]any) (float64, float64) {
+	master, _ := config["smallRemainTimeSeconds"].(map[string]any)
+	if !bagJSONTruthy(master["enabled"]) {
+		return defaultLotteryMinRemainSeconds, defaultLotteryMaxRemainSeconds
+	}
+	minimum, _ := config["smallRemainMinTimeSeconds"].(map[string]any)
+	maximum, _ := config["smallRemainMaxTimeSeconds"].(map[string]any)
+	return lotteryMatchNumber(minimum), lotteryMatchNumber(maximum)
+}
+
 func testLotterySkipReason(config map[string]any, metrics *localLotteryMetrics) string {
 	if metrics == nil {
 		return ""
 	}
-	minTime, maxTime := 40.0, 600.0
-	if master, _ := config["smallRemainTimeSeconds"].(map[string]any); bagJSONTruthy(master["enabled"]) {
-		minimum, _ := config["smallRemainMinTimeSeconds"].(map[string]any)
-		maximum, _ := config["smallRemainMaxTimeSeconds"].(map[string]any)
-		minTime, maxTime = lotteryMatchNumber(minimum), lotteryMatchNumber(maximum)
-	}
+	minTime, maxTime := lotteryTemplateRemaining(config)
 	seconds := float64(metrics.RemainingSeconds)
 	if seconds < minTime || seconds > maxTime {
 		return "remainingTimeRange"
@@ -192,7 +204,7 @@ func redBagTemplateSubtypes(config map[string]any) []string {
 func redBagTemplateRemaining(config map[string]any) (float64, float64) {
 	master, _ := config["redBagRemainTimeSeconds"].(map[string]any)
 	if !bagJSONTruthy(master["enabled"]) {
-		return 40, 300
+		return defaultRedBagMinRemainSeconds, defaultRedBagMaxRemainSeconds
 	}
 	minimum, _ := config["redBagRemainMinTimeSeconds"].(map[string]any)
 	maximum, _ := config["redBagRemainMaxTimeSeconds"].(map[string]any)

@@ -163,6 +163,11 @@ func (criteria *collectedRedBagCriteria) readFilter(name string, value any) bool
 
 func (criteria collectedRedBagCriteria) valid() bool {
 	if len(criteria.subtypes) == 0 ||
+		!validOptionalNonnegative(criteria.minPrize) ||
+		!validOptionalNonnegative(criteria.maxPrize) ||
+		!validOptionalNonnegative(criteria.minCopies) ||
+		!validOptionalNonnegative(criteria.minAverage) ||
+		!validOptionalNonnegative(criteria.maxAverage) ||
 		(criteria.minPrize != nil && criteria.maxPrize != nil && *criteria.minPrize > *criteria.maxPrize) ||
 		(criteria.minAverage != nil && criteria.maxAverage != nil && *criteria.minAverage > *criteria.maxAverage) {
 		return false

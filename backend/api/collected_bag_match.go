@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -93,11 +94,52 @@ func (room *collectedMatchRoom) effectiveLotteryAverage() *float64 {
 	return &avg
 }
 
+func defaultCollectedMatchCriteria(kind string) collectedMatchCriteria {
+	criteria := collectedMatchCriteria{
+		kind:         kind,
+		minRemaining: defaultLotteryMinRemainSeconds,
+		maxRemaining: defaultLotteryMaxRemainSeconds,
+		roomLimit:    1,
+		orderMode:    "totalValue",
+	}
+	if kind == "redBag" {
+		criteria.minRemaining = defaultRedBagMinRemainSeconds
+		criteria.maxRemaining = defaultRedBagMaxRemainSeconds
+	}
+	return criteria
+}
+
+func validOptionalNonnegative(value *float64) bool {
+	return value == nil || (!math.IsNaN(*value) && !math.IsInf(*value, 0) && *value >= 0)
+}
+
+func (criteria collectedMatchCriteria) valid() bool {
+	if (criteria.kind != "lottery" && criteria.kind != "redBag") ||
+		criteria.roomLimit <= 0 ||
+		(criteria.orderMode != "random" && criteria.orderMode != "totalValue") {
+		return false
+	}
+	if math.IsNaN(criteria.minRemaining) || math.IsInf(criteria.minRemaining, 0) || criteria.minRemaining < 0 ||
+		math.IsNaN(criteria.maxRemaining) || math.IsInf(criteria.maxRemaining, 0) || criteria.maxRemaining < 0 ||
+		criteria.minRemaining > criteria.maxRemaining {
+		return false
+	}
+	if !validOptionalNonnegative(criteria.maxOnline) ||
+		!validOptionalNonnegative(criteria.minLucky) ||
+		!validOptionalNonnegative(criteria.minHitRate) ||
+		!validOptionalNonnegative(criteria.minAverage) ||
+		!validOptionalNonnegative(criteria.maxAverage) {
+		return false
+	}
+	if criteria.minAverage != nil && criteria.maxAverage != nil && *criteria.minAverage > *criteria.maxAverage {
+		return false
+	}
+	return criteria.kind != "redBag" || criteria.redBag.valid()
+}
+
 func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool) {
 	kind, _ := request["taskType"].(string)
-	criteria := collectedMatchCriteria{
-		kind: kind, minRemaining: 40, maxRemaining: 600, roomLimit: 1, orderMode: "totalValue",
-	}
+	criteria := defaultCollectedMatchCriteria(kind)
 	if kind != "lottery" && kind != "redBag" {
 		return criteria, false
 	}
@@ -107,9 +149,6 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 		if !ok {
 			return criteria, false
 		}
-	}
-	if kind == "redBag" {
-		criteria.maxRemaining = 300
 	}
 	order, validOrder := request["order"].(map[string]any)
 	if request["order"] != nil && !validOrder {
@@ -212,8 +251,7 @@ func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool
 	if fansClubOnly || !allowFansClub {
 		criteria.fansClubRequired = &fansClubOnly
 	}
-	avgValid := criteria.minAverage == nil || criteria.maxAverage == nil || *criteria.minAverage <= *criteria.maxAverage
-	return criteria, criteria.minRemaining <= criteria.maxRemaining && avgValid && (kind != "redBag" || criteria.redBag.valid())
+	return criteria, criteria.valid()
 }
 
 func (criteria collectedMatchCriteria) includesLottery(room *collectedMatchRoom) (eligible, known bool) {

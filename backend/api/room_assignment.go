@@ -84,10 +84,8 @@ func readSecondInspectMinimum(config map[string]any, activityType *float64) *flo
 
 func templateMatchCriteria(config map[string]any, lotteryScope string) (collectedMatchCriteria, bool) {
 	kind := taskTypeValue(config)
-	filters := map[string]any{"maxAccountsPerRoom": templateRoomAccountLimit(config)}
-	setNumber := func(key string, value float64) {
-		filters[key] = json.Number(strconv.FormatFloat(value, 'g', -1, 64))
-	}
+	criteria := defaultCollectedMatchCriteria(kind)
+	criteria.roomLimit = templateRoomAccountLimit(config)
 	switch kind {
 	case "lottery":
 		if lotteryScope == "" {
@@ -102,69 +100,73 @@ func templateMatchCriteria(config map[string]any, lotteryScope string) (collecte
 		}
 		switch lotteryScope {
 		case "fansClubOnly":
-			filters["fansClubOnly"] = true
+			required := true
+			criteria.fansClubRequired = &required
 		case "freeOnly":
-			filters["allowFansClub"] = false
+			required := false
+			criteria.fansClubRequired = &required
 		}
-		if setting, _ := config["smallRemainTimeSeconds"].(map[string]any); bagJSONTruthy(setting["enabled"]) {
-			for _, bound := range [][2]string{{"minRemainSeconds", "smallRemainMinTimeSeconds"}, {"maxRemainSeconds", "smallRemainMaxTimeSeconds"}} {
-				field, _ := config[bound[1]].(map[string]any)
-				setNumber(bound[0], lotteryMatchNumber(field))
-			}
-		}
+		criteria.minRemaining, criteria.maxRemaining = lotteryTemplateRemaining(config)
 		switch legacyChoice(config["lotteryRange"]) {
 		case "small":
-			setNumber("maxAverageDiamond", 10)
+			maxAvg := 10.0
+			criteria.maxAverage = &maxAvg
 		case "large":
-			setNumber("minAverageDiamond", 11)
+			minAvg := 11.0
+			criteria.minAverage = &minAvg
 		case "custom":
 			if value, ok := optionalBagRangeNumber(legacySetting(config, "minAverageDiamond")["value"]); ok {
-				setNumber("minAverageDiamond", value)
+				criteria.minAverage = &value
 			}
 			if value, ok := optionalBagRangeNumber(legacySetting(config, "maxAverageDiamond")["value"]); ok {
-				setNumber("maxAverageDiamond", value)
+				criteria.maxAverage = &value
 			}
 		}
 		if field, _ := config["smallMiniMumPackageSize"].(map[string]any); bagJSONTruthy(field["enabled"]) {
-			setNumber("minLuckyCount", minimumPackageSizeNumber(field, lotteryScope == "fansClubOnly"))
+			limit := minimumPackageSizeNumber(field, lotteryScope == "fansClubOnly")
+			criteria.minLucky = &limit
 		}
-		for _, bound := range [][2]string{{"maxOnlineTotal", "smallLimitOnlineTotal"}, {"minHitRate", "hitRate"}} {
-			field, _ := config[bound[1]].(map[string]any)
-			if bagJSONTruthy(field["enabled"]) {
-				setNumber(bound[0], lotteryMatchNumber(field))
-			}
+		if field, _ := config["smallLimitOnlineTotal"].(map[string]any); bagJSONTruthy(field["enabled"]) {
+			limit := lotteryMatchNumber(field)
+			criteria.maxOnline = &limit
+		}
+		if field, _ := config["hitRate"].(map[string]any); bagJSONTruthy(field["enabled"]) {
+			limit := lotteryMatchNumber(field)
+			criteria.minHitRate = &limit
 		}
 	case "redBag":
-		var subtypes []any
 		selection := redBagTemplateSubtypes(config)
 		redBagType := collectedRedBagSubtypeType(selection[0])
 		for _, subtype := range selection {
-			subtypes = append(subtypes, subtype)
+			if collectedRedBagSubtypeType(subtype) == 0 {
+				return collectedMatchCriteria{}, false
+			}
 			if collectedRedBagSubtypeType(subtype) != redBagType {
 				redBagType = 0
 			}
 		}
-		filters["redBagSubTypes"] = subtypes
-		if redBagType != 0 {
-			filters["redBagType"] = redBagType
-		}
-		minimum, maximum := redBagTemplateRemaining(config)
-		setNumber("minRemainSeconds", minimum)
-		setNumber("maxRemainSeconds", maximum)
+		criteria.redBag.subtypes = selection
+		criteria.redBag.kind = redBagType
+		criteria.minRemaining, criteria.maxRemaining = redBagTemplateRemaining(config)
 		if field, _ := config["redBagCopiesCount"].(map[string]any); bagJSONTruthy(field["enabled"]) {
 			if value := lotteryMatchNumber(field); !math.IsNaN(value) {
-				setNumber("minCopiesCount", value)
+				criteria.redBag.minCopies = &value
 			}
 		}
-		for _, rangeField := range [][3]string{{"redBagTotalDiamonds", "minPrizeCount", "maxPrizeCount"}, {"redBagSingleAverageFilter", "minAverageDiamond", "maxAverageDiamond"}} {
-			field, _ := config[rangeField[0]].(map[string]any)
-			if bagJSONTruthy(field["enabled"]) {
-				if value, ok := optionalBagRangeNumber(field["value"]); ok {
-					setNumber(rangeField[1], value)
-				}
-				if value, ok := optionalBagRangeNumber(field["max"]); ok {
-					setNumber(rangeField[2], value)
-				}
+		if field, _ := config["redBagTotalDiamonds"].(map[string]any); bagJSONTruthy(field["enabled"]) {
+			if value, ok := optionalBagRangeNumber(field["value"]); ok {
+				criteria.redBag.minPrize = &value
+			}
+			if value, ok := optionalBagRangeNumber(field["max"]); ok {
+				criteria.redBag.maxPrize = &value
+			}
+		}
+		if field, _ := config["redBagSingleAverageFilter"].(map[string]any); bagJSONTruthy(field["enabled"]) {
+			if value, ok := optionalBagRangeNumber(field["value"]); ok {
+				criteria.redBag.minAverage = &value
+			}
+			if value, ok := optionalBagRangeNumber(field["max"]); ok {
+				criteria.redBag.maxAverage = &value
 			}
 		}
 	default:
@@ -172,28 +174,21 @@ func templateMatchCriteria(config map[string]any, lotteryScope string) (collecte
 	}
 	switch bagChoiceValue(config["joinCountMode"]) {
 	case "smart":
-		filters["smartSelectJoinCount"] = true
+		criteria.smartSelectJoinCount = true
 	case "fixed":
-		filters["smartSelectJoinCount"] = false
+		criteria.smartSelectJoinCount = false
 	default:
-		filters["smartSelectJoinCount"] = bagJSONTruthy(legacySetting(config, "smartSelectJoinCount")["enabled"])
+		criteria.smartSelectJoinCount = bagJSONTruthy(legacySetting(config, "smartSelectJoinCount")["enabled"])
 	}
-	mode := "totalValue"
 	switch value := legacySetting(config, "selectLiveRoom")["value"].(type) {
 	case json.Number, float64:
 		if bagJSONNumber(value) == 2 {
-			mode = "random"
+			criteria.orderMode = "random"
 		}
 	}
-	return collectedMatchFilters(map[string]any{
-		"taskType":        kind,
-		"filters":         filters,
-		"allowAdjustment": bagJSONTruthy(legacySetting(config, "allowAdjustment")["enabled"]),
-		"order": map[string]any{
-			"mode":           mode,
-			"preferThousand": bagJSONTruthy(legacySetting(config, "priorityOneThousand")["enabled"]),
-		},
-	})
+	criteria.allowAdjustment = bagJSONTruthy(legacySetting(config, "allowAdjustment")["enabled"])
+	criteria.preferThousand = bagJSONTruthy(legacySetting(config, "priorityOneThousand")["enabled"])
+	return criteria, criteria.valid()
 }
 
 func templateRoomAccountLimit(config map[string]any) int64 {
@@ -215,7 +210,7 @@ func matchTaskRoom(criteria collectedMatchCriteria, rooms []collectedMatchRoom, 
 			skipped[id] = true
 		}
 		rooms = slices.DeleteFunc(rooms, func(room collectedMatchRoom) bool {
-			return room.kind == criteria.kind && (skipped[room.LotteryID] || skipped[room.RedBagID])
+			return room.kind == criteria.kind && skipped[roomActivityID(&room)]
 		})
 	}
 	return criteria.matchResult(rooms, now)
@@ -446,10 +441,7 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(paused, &assignment.AutoPauseLive)
 		_ = json.Unmarshal(closeAfterDraw, &assignment.CloseBrowserAfterBagOpen)
 		if tx != nil {
-			activityID := room.LotteryID
-			if room.kind == "redBag" {
-				activityID = room.RedBagID
-			}
+			activityID := roomActivityID(room)
 			var key [16]byte
 			if _, err := rand.Read(key[:]); err != nil {
 				serverError(w, err)
