@@ -8,7 +8,7 @@
 | 模板、模板别名 | `task_templates` / `task_template_aliases` | PostgreSQL | 前端模板页、桌面任务启动 | API |
 | 全局诊断与窗口排列配置 | `diagnostics` | PostgreSQL | 前端 `workspace-settings.js`（唯一前端持有者）、桌面任务/排列 | API（前端统一经 `workspace-settings.js` 的 `loadDiagnosticsSettings` / `patchDiagnosticsSettings` 读写） |
 | JSON 键值存储（如 BitBrowser API 配置） | `json_store` | PostgreSQL | 桌面/前端 | API |
-| 历史、日报、中奖与送礼统计 | `local_history`、`daily_report_*` | PostgreSQL | 前端统计页、飞书日报 | API |
+| 历史、日报、中奖与送礼统计 | `local_history` | PostgreSQL | 前端统计页、飞书日报 | API |
 | 定时计划、运行记录 | `local_task_schedules` / `local_task_schedule_runs` | PostgreSQL | 前端定时侧栏、桌面调度 | API |
 | 浏览器分组、窗口、模板绑定、钱包余额 | `browser_groups` / `browser_windows` | PostgreSQL | 前端工作台/背包/CK、桌面执行 | API（由 BitBrowser 目录同步或本地更新） |
 | 采集房间和指标 | `collected_bag_rooms` | PostgreSQL | 桌面匹配、API 分房 | API |
@@ -26,7 +26,7 @@
 
 ## 2. 生命周期
 
-- API 启动：连接 PostgreSQL、执行迁移（`schemaSQL` 指纹锁定）、恢复定时任务和日报调度。
+- API 启动：连接 PostgreSQL、执行迁移（`schemaSQL` 指纹锁定，保留存量表结构兼容）、恢复直播定时任务与飞书日报调度。
 - 桌面启动：创建 MyGo 窗口、加载嵌入前端、恢复窗口置顶、初始化 Playwright/BitBrowser 管理器。
 - 登录：桌面代理 API 登录，保存 token 和用户 ID（不向页面暴露 token），通过 `resetSessionRuntimeLocked` 清理旧会话运行态。
 - 登出 / 改密 / 设备解绑 / 401：桌面通过 `resetSessionRuntimeLocked(true)` 清理采集、定时派发、直播任务与排列缓存；前端 `showAuth()` 同步调用 `resetCollectionView()`、`resetBackpackView()`、`resetTaskSchedulesView()`、`resetSettingsView()`、`resetHistory()`、`resetTemplate()`，杜绝跨账号状态泄漏。

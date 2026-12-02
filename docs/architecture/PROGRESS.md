@@ -13,12 +13,16 @@
 | B41 | 2026-12-02 | `55e2715` | 合并 `OpenAccountPage`/`OpenAccountRoom`；提取 `decodeVerifiedCollectionFeed`、`decodeCollectionDetailActivities` 与 `recordCollectionProgress` 消除 4 处重复；删除死文件 `backpack_room_probe.go`、死采集入口与未调用导出 RPC，收缩内部方法可见性 | `scripts/verify.ps1` |
 | B42 | 2026-12-02 | `9a4f4f0` | 将 273 行 `updateLiveLotteryTask` 拆分为 `parseLiveLotteryUpdate`、`applyLiveLotteryControlUpdate`、`applyLiveLotteryAttemptUpdate`、`dispatchLiveLotteryUpdateAlerts` 四阶段并新增 `live_lottery_http_test.go` | `scripts/verify.ps1` |
 | B43 | 2026-12-02 | `a978349` | 将 581 行 `executeLiveLotteryTask` 拆分为内聚 `liveTaskRunner`（`live_lottery_runner.go`）与 160 行主状态循环（`live_lottery_task.go`） | `scripts/verify.ps1` |
-| B44 | 2026-12-02 | 本次提交 | 刷新 `ARCHITECTURE.md`、`STATE.md`、`TASKS.md`、`PROGRESS.md`、`README.md` 基线与待确认决策清单 | `scripts/verify.ps1` |
+| B44 | 2026-12-02 | `88e5660` | 刷新 `ARCHITECTURE.md`、`STATE.md`、`TASKS.md`、`PROGRESS.md`、`README.md` 基线与待确认决策清单 | `scripts/verify.ps1` |
+| B45 | 2026-12-02 | `53edc92` | 删除桌面 5 个废弃文件（`legacy_history.go`、`legacy_schedules.go`、`legacy_templates.go`、`report.go`、`templates.go`）、手动分房/旧 Chromium 采集/旧运行时探测死代码，移除 `goleveldb`/`snappy` 依赖，并升级 `TestWorkspaceBindingContract` 为双向守卫（31/31 导出 RPC 全量匹配） | `scripts/verify.ps1` |
+| B46 | 2026-12-02 | `d08d6af` | 删除 API 5 个废弃文件（`sqlite_import.go`、`legacy_task_schedules.go`、`template_archive.go`、`scheduler.go`、`winning_statistics.go`）及 18 条无业务调用路由，精简 `router.go` 去除 `apiBodyRaw`/`unlimitedBody`，顺手修复 `matchTaskRoom` 原地修改调用方切片隐患，移除 `modernc.org/sqlite` 及 10 个传递依赖 | `scripts/verify.ps1` |
+| B47 | 2026-12-02 | `d31e9ce` | 删除本地测试福袋模拟器 4 个文件（`bag_task.go`、`bag_task_http.go`、`bag_kind.go`、`bag_template_sync.go`）、3 条测试任务路由、定时任务 `localTest` 分支与剩余死函数（`resolveBagSpendGuard`、`saveBrowserActivities` 等）；全库 Go/JS 零未引用生产函数 | `scripts/verify.ps1` |
+| B48 | 2026-12-02 | 本次提交 | 更新全部架构治理文档至最终去废基线并执行最终全量验证 | `scripts/verify.ps1` |
 
 ## 当前基线（2026-12-02）
 
 - 隔离工作区：`C:\workspace\dy\.worktrees\arch-governance`（分支 `arch/governance-2026-12`，起点基线 `0b8b571`，主目录 `C:\workspace\dy\qihang-replica` 未改动）
-- 桌面模块：75 个 Go 文件，20,454 行，138 个 Go 测试函数（含架构、DTO 契约与服务配置测试）
-- API 模块：69 个 Go 文件，14,429 行，43 个 Go 测试函数（含路由策略、数值辅助、日报 SQL、匹配规则、状态解析、Schema 指纹与认证兼容测试）
+- 桌面模块：70 个 Go 文件，18,994 行，131 个 Go 测试函数，31/31 导出 `Workspace` RPC、27/27 `workspaceRoutes` 双向 100% 匹配
+- API 模块：60 个 Go 文件，11,339 行，37 个 Go 测试函数，50 条 `apiRoutes`（27 条前端代理 + 23 条桌面直调，零废弃/夹具路由）
 - 前端：`frontend/web/` 19 个文件（`index.html` + 11 个 JS 共 5,089 行 + 7 层 CSS 共 2,298 行）+ `frontend/embed.go`
-- 自动化测试总数：181 个 Go 测试函数 + 11 个 JS 语法检查，全部通过
+- 自动化测试总数：168 个 Go 测试函数 + 11 个 JS 语法检查，全部通过

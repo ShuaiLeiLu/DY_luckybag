@@ -23,8 +23,8 @@
 | ARCH-035 | P1 | 去重桌面采集 Feed/详情解码与 4 处进度累加、合并 `OpenAccountPage`/`OpenAccountRoom`、删除死文件 `backpack_room_probe.go` 与未调用导出 RPC | `live_room.go`、`lottery_collection_*.go`、`collection_http_worker.go`、`live_lottery_commands.go` | 完成（B41） |
 | ARCH-036 | P1 | 拆分 273 行 `updateLiveLotteryTask` 为 `parse` / `control` / `attempt` / `alerts` 四阶段并补单元测试 | `backend/api/live_lottery_http.go`、`live_lottery_http_test.go` | 完成（B42） |
 | ARCH-037 | P1 | 拆分 581 行 `executeLiveLotteryTask` 为内聚 `liveTaskRunner` 阶段方法与主状态机循环 | `backend/desktop/live_lottery_task.go`、`live_lottery_runner.go` | 完成（B43） |
-| ARCH-038 | P3 | 评估移除遗留 API 夹具/迁移接口（14 条 `desktopOnly` 保留路由）与桌面旧版数据迁移文件（`legacy_history.go`、`legacy_schedules.go`、`legacy_templates.go`、`report.go`、`templates.go` 及 `goleveldb` 依赖） | 见下节「待确认」 | 待确认 |
-| ARCH-039 | P3 | 评估拆分 `runBrowserLottery`（428 行）与 `runBrowserRedBag`（399 行）及移除仍被 `collection_cookie_test.go` 测试覆盖的旧版 Chromium Cookie 采集器 | 涉及强耦合 DOM/ElementHandle 时序与历史回归用例 | 待确认 |
+| ARCH-038 | P1 | 彻底清除全部废弃迁移、手动分房、旧 Chromium 采集、旧日报调度器、本地测试福袋模拟器及 21 条无业务调用 API 路由；移除 `goleveldb` 与 `modernc.org/sqlite` 依赖，并强化 `Workspace` 导出 RPC 双向守卫 | B45–B47（删 14 个废弃文件，净删 4,627 行） | 完成（B45–B47） |
+| ARCH-039 | P3 | 评估拆分 `runBrowserLottery`（428 行）与 `runBrowserRedBag`（399 行） | 涉及强耦合 DOM/ElementHandle 时序，需在隔离 Chromium 实跑验证环境下执行 | 待确认 |
 
 ## 3. 重复实现收敛记录
 
@@ -43,7 +43,6 @@
 
 ## 4. 待确认（需产品或兼容性拍板）
 
-1. **旧版迁移与 API 夹具保留策略（ARCH-038）**：`legacy_history.go`、`legacy_schedules.go`、`legacy_templates.go`、`report.go`、`templates.go`（含 `goleveldb` 依赖）及 `architecture_test.go` 中 14 条保留给后端夹具/历史回归的 API 路由在当前 2.0.10 界面已无前端入口。在确认外部回归脚本与存量用户不再需要后，可单批整套删除。
-2. **`localStorage` 键名统一**：当前存在 `zhisuan-*`、`cookieList`、`home_group_panel_height`、`fuqi-backpack-query-groups` 四种历史键名；直接改名会影响存量用户本机已保存 CK/分组选择，需决定是否做一次性读写迁移后再统一前缀。
-3. **浏览器自动化深层重构（ARCH-039）**：`runBrowserLottery`、`runBrowserRedBag` 与 `collection_cookie_test.go` 的旧版 Chromium 采集测试强依赖真实 Playwright DOM 时序，建议在具备隔离 Chromium 实跑验证条件时单批处理。
-4. **模板/任务 JSON 显式 Schema（ARCH-014）**：需产品确认旧版 57 字段兼容边界后再定型严格 Schema。
+1. **`localStorage` 键名统一**：当前存在 `zhisuan-*`、`cookieList`、`home_group_panel_height`、`fuqi-backpack-query-groups` 四种历史键名；直接改名会影响存量用户本机已保存 CK/分组选择，需决定是否做一次性读写迁移后再统一前缀。
+2. **浏览器自动化深层重构（ARCH-039）**：`runBrowserLottery` 与 `runBrowserRedBag` 强依赖真实 Playwright DOM 时序与 `ElementHandle` 身份绑定，建议在具备隔离 Chromium 实跑验证条件时单批处理。
+3. **模板/任务 JSON 显式 Schema（ARCH-014）**：需产品确认旧版 57 字段兼容边界后再定型严格 Schema。

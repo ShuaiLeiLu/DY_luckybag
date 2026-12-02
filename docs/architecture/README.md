@@ -20,9 +20,9 @@
 - **双向前端桥接契约（覆盖全部 `frontend/web/*.js`）**：
   - 任意前端脚本调用的 `invoke(action)` 必须存在于 `backend/desktop/routes.go` 的 `workspaceRoutes`，且每条 `workspaceRoutes` 记录必须至少被一个前端脚本调用（零死路由）。
   - 禁止在 `workspace.js` 之外直接调用 `Workspace.Request`（强制单一 `invoke()` 入口）。
-  - 禁止动态 `Workspace.${...}` RPC 拼接；所有 `window.mygo.call('Workspace.*')` 必须对应真实桌面 `Workspace` 方法。
-  - `workspaceRoutes` 映射的 API 路径必须存在于 `backend/api/router.go` 的 `apiRoutes`；其余 API 路径必须显式登记在 `desktopOnly` allowlist 中。
-- **API 路由策略单一真相（`backend/api/router_test.go`）**：`apiRoutes` 统一声明 `handler`、`public`、`body`（`apiBodyNone`/`apiBodyJSON`/`apiBodyRaw`）和 `unlimitedBody`，运行时完全由路由表驱动，不再硬编码路径特例。
+  - 禁止动态 `Workspace.${...}` RPC 拼接；所有 `window.mygo.call('Workspace.*')` 必须对应真实桌面 `Workspace` 方法，且全部桌面导出 `Workspace` 方法必须被前端调用（双向零死 RPC）。
+  - `workspaceRoutes` 映射的 API 路径必须存在于 `backend/api/router.go` 的 `apiRoutes`；其余 API 路径必须为真实桌面直调并显式登记在 `desktopOnly` allowlist 中（共 23 条，零废弃/夹具路由）。
+- **API 路由策略单一真相（`backend/api/router_test.go`）**：`apiRoutes` 统一声明 `handler`、`public` 和 `body`（`apiBodyNone`/`apiBodyJSON`），全量统一 1 MiB 限流，运行时完全由路由表驱动，不再硬编码路径特例。
 - **跨进程边界 DTO 契约（`backend/desktop/dto_contract_test.go`）**：支持嵌套结构体展平，自动校验 12 组跨进程 DTO（`activityTimingRange`、`liveAccountObservationResult`、`apiResponse`/`response`、`liveTaskAccount`、`taskRoomAssignment`/`assignedTaskRoom`、`taskRoom`/`collectedMatchRoom`、`scheduledBrowserTask`/`liveScheduleDispatchTask`、`collectionRoomIDs`/`collectedBagRoomIDs`、`syncBrowserCatalogWindow`、`syncBrowserCatalogGroup`、`liveLotteryTaskState`/`liveLotteryTask`、`lotteryBrowserPrize`/`liveLotteryPrize`）。
 - **前端 DOM 静态契约（`TestFrontendDOMContract`）**：全部 `frontend/web/*.js` 中的静态 `get('id')` 必须存在于 `index.html`。
 - **脚本加载顺序与纯模块边界（`TestFrontendScriptOrder` / `TestFrontendConfigBoundary`）**：校验全部 11 个 JS 文件的加载顺序与 1:1 文件覆盖；`workspace-template-config.js` 必须保持 DOM-free。

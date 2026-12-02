@@ -1,6 +1,6 @@
 # 系统架构地图
 
-基线日期：2026-12-02。当前仓库约 3.49 万行 Go（桌面 75 文件 20,454 行、API 69 文件 14,429 行）、5,089 行前端脚本、2,298 行分层样式表和 181 个 Go 测试函数。
+基线日期：2026-12-02。当前仓库约 3.03 万行 Go（桌面 70 文件 18,994 行、API 60 文件 11,339 行）、5,089 行前端脚本、2,298 行分层样式表和 168 个 Go 测试函数。全部 50 条 API 路由、27 条前端代理路由和 31 个桌面导出 RPC 均与真实业务 1:1 双向对齐，零废弃/夹具/迁移代码残留。
 
 ## 0. 工作区布局
 
@@ -71,7 +71,7 @@ backend/desktop/routes.go      workspaceRoutes（双向校验，零死路由）
 backend/desktop/workspace.go   Workspace.Request
         │  "/api/lottery/taskTemplateSave"
         ▼
-backend/api/router.go          apiRoutes（策略表唯一真相：handler/public/body/unlimitedBody）
+backend/api/router.go          apiRoutes（50 条，策略表唯一真相：handler/public/body，全量 1 MiB 限流）
         │
         ▼
 handler → PostgreSQL
@@ -88,8 +88,7 @@ handler → PostgreSQL
 | 浏览器自动化 | Playwright Go + BitBrowser Local API | `v0.6100.0`，Chromium 运行时 1.61.1 |
 | API | Go | `go 1.23`，模块 `zhisuan.local/server` |
 | 数据库 | PostgreSQL | 16-alpine，Docker Compose |
-| 数据访问 | pgx v5 | `backend/api` |
-| 旧库导入 | modernc sqlite | `backend/api` |
+| 数据访问 | pgx v5 | `backend/api`（仅保留 `pgx/v5` 与 `x/crypto` 两个直接依赖） |
 | 前端 | 原生 HTML / 7 层 CSS / 11 模块 JS（无构建链） | `frontend/web/` |
 | 发布与验证 | MyGo + Docker + PowerShell | `scripts/`、`build/` |
 
