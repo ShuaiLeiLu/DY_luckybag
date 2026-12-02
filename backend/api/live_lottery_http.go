@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -94,31 +95,39 @@ func (s *server) stopLiveLotteryTask(w http.ResponseWriter, r *http.Request, inp
 	}
 }
 
-func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
-	input := body(r)
+type liveLotteryUpdateInput struct {
+	raw                 map[string]any
+	id                  int64
+	status              string
+	message             string
+	activity            string
+	browserFailures     int64
+	receiptSource       string
+	platformReceiptHash []byte
+	receiptHash         []byte
+	prize               *liveLotteryPrize
+	observedJoin        time.Time
+}
+
+func parseLiveLotteryUpdate(input map[string]any) (liveLotteryUpdateInput, string) {
 	id, validID := readID(input["id"])
 	status, _ := input["status"].(string)
 	message, _ := input["message"].(string)
 	if !validID || (message != "" && !historyText(message, 240)) {
-		write(w, response{Code: 400, Message: "直播任务状态无效"})
-		return
+		return liveLotteryUpdateInput{}, "直播任务状态无效"
 	}
-	owner := currentUser(r).UserID
 	if status == "prepared" {
-		s.prepareLiveLotteryTask(w, r, input, owner, id)
-		return
+		return liveLotteryUpdateInput{raw: input, id: id, status: status, message: message}, ""
 	}
 	if status != "next" && status != "assigned" && status != "joined" && status != "lost" && status != "won" && status != "unconfirmed" &&
 		status != "failed" && status != "verification" && status != liveLotteryMissingLottery &&
 		status != liveLotteryInsufficientBalance && status != liveLotteryBrowserStartError && status != liveLotteryAccountMuted {
-		write(w, response{Code: 400, Message: "直播任务状态无效"})
-		return
+		return liveLotteryUpdateInput{}, "直播任务状态无效"
 	}
 	if status == liveLotteryAccountMuted {
 		days, valid := optionalBagRangeNumber(input["mutedDays"])
 		if !valid || days == 0 {
-			write(w, response{Code: 400, Message: "禁言时长无效"})
-			return
+			return liveLotteryUpdateInput{}, "禁言时长无效"
 		}
 	}
 	var browserFailures int64
@@ -126,32 +135,27 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 		var valid bool
 		browserFailures, valid = readID(input["browserStartFailureCount"])
 		if !valid || message == "" {
-			write(w, response{Code: 400, Message: "浏览器启动失败报告无效"})
-			return
+			return liveLotteryUpdateInput{}, "浏览器启动失败报告无效"
 		}
 	}
 	receiptSource, validReceiptSource := liveReceiptSource(input, status)
 	if !validReceiptSource {
-		write(w, response{Code: 400, Message: "活动回执来源无效"})
-		return
+		return liveLotteryUpdateInput{}, "活动回执来源无效"
 	}
 	platformReceiptHash, validPlatformReceipt := livePlatformReceiptHash(input, status, receiptSource)
 	if !validPlatformReceipt {
-		write(w, response{Code: 400, Message: "活动平台回执无效"})
-		return
+		return liveLotteryUpdateInput{}, "活动平台回执无效"
 	}
 	prize, validPrize := readLiveLotteryPrize(input["prize"])
 	if !validPrize || (prize != nil && status != "won") {
-		write(w, response{Code: 400, Message: "活动中奖明细无效"})
-		return
+		return liveLotteryUpdateInput{}, "活动中奖明细无效"
 	}
 	activity, _ := input["activityId"].(string)
 	var observedJoin time.Time
 	if value := input["joinedObservedAt"]; value != nil {
 		stamp, valid := readID(value)
 		if !valid || status != "joined" || input["retryReceipt"] != true {
-			write(w, response{Code: 400, Message: "参与确认时间无效"})
-			return
+			return liveLotteryUpdateInput{}, "参与确认时间无效"
 		}
 		observedJoin = time.UnixMilli(stamp).UTC()
 	}
@@ -159,21 +163,46 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 	if input["retryReceipt"] == true && (status == "joined" || status == "won" || status == "lost" || status == "unconfirmed") {
 		data, err := json.Marshal(input)
 		if err != nil {
-			write(w, response{Code: 400, Message: "活动回执无效"})
-			return
+			return liveLotteryUpdateInput{}, "活动回执无效"
 		}
 		digest := sha256.Sum256(data)
 		receiptHash = digest[:]
 	}
+	return liveLotteryUpdateInput{
+		raw:                 input,
+		id:                  id,
+		status:              status,
+		message:             message,
+		activity:            activity,
+		browserFailures:     browserFailures,
+		receiptSource:       receiptSource,
+		platformReceiptHash: platformReceiptHash,
+		receiptHash:         receiptHash,
+		prize:               prize,
+		observedJoin:        observedJoin,
+	}, ""
+}
+
+func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
+	req, errMsg := parseLiveLotteryUpdate(body(r))
+	if errMsg != "" {
+		write(w, response{Code: 400, Message: errMsg})
+		return
+	}
+	owner := currentUser(r).UserID
+	if req.status == "prepared" {
+		s.prepareLiveLotteryTask(w, r, req.raw, owner, req.id)
+		return
+	}
 	var winNotice *feishuWinNotification
 	var appliedMute bool
-	task, err := s.changeLiveLotteryTask(r.Context(), owner, id, func(tx pgx.Tx, task *liveLotteryTask, config map[string]any, now time.Time) error {
-		if len(receiptHash) != 0 && (status != "joined" || task.Status == "joined") {
+	task, err := s.changeLiveLotteryTask(r.Context(), owner, req.id, func(tx pgx.Tx, task *liveLotteryTask, config map[string]any, now time.Time) error {
+		if len(req.receiptHash) != 0 && (req.status != "joined" || task.Status == "joined") {
 			var stored bool
 			err := tx.QueryRow(r.Context(), `select exists(select 1 from live_lottery_attempts
 				where user_id=$1 and window_id=$2 and task_id=$3 and activity_id=$4 and task_type=$7 and status=$5
 				and case when $5='joined' then joined_receipt_hash else settled_receipt_hash end=$6)`,
-				owner, task.WindowID, id, activity, status, receiptHash, task.currentActivityKind()).Scan(&stored)
+				owner, task.WindowID, req.id, req.activity, req.status, req.receiptHash, task.currentActivityKind()).Scan(&stored)
 			if err != nil {
 				return err
 			}
@@ -184,187 +213,205 @@ func (s *server) updateLiveLotteryTask(w http.ResponseWriter, r *http.Request) {
 		if task.scheduleEnded(now) {
 			return pgx.ErrNoRows
 		}
-		if receiptSource == "platform" && !task.matchesReceiptActivity(input) {
+		if req.receiptSource == "platform" && !task.matchesReceiptActivity(req.raw) {
 			return pgx.ErrNoRows
 		}
-		if status == "assigned" {
-			assignment := task.matchAssignment
-			if task.Status != "waiting" || assignment == nil || assignment.Settled || input["assignmentKey"] != assignment.Key ||
-				assignment.EndTime <= now.Unix() || !task.matchesPhase(input) || !task.matchesTemplateRevision(input) {
-				return pgx.ErrNoRows
-			}
-			assignment.Accepted = true
-			task.Message = ""
-			if task.Progress != nil {
-				task.Progress.MatchMessage = ""
-			}
-			return nil
-		}
-		if status == "next" {
-			if task.Status != "waiting" {
-				return pgx.ErrNoRows
-			}
-			if assignment := task.matchAssignment; assignment != nil && !assignment.Settled {
-				if message != "" && assignment.Accepted && input["assignmentKey"] == assignment.Key {
-					task.Message = message
-				}
-				task.matchAssignment = nil
-			}
-			_, err := task.advance(config, now)
+		handled, muted, err := applyLiveLotteryControlUpdate(r.Context(), tx, who(r), task, config, req, now)
+		if handled || err != nil {
+			appliedMute = muted
 			return err
 		}
-		if status == "verification" {
-			if !task.matchesPhase(input) || !task.matchesTemplateRevision(input) {
-				return pgx.ErrNoRows
-			}
-			return applyLiveVerification(r.Context(), tx, who(r), task, activity, now)
-		}
-		if status == liveLotteryMissingLottery {
-			if !task.matchesPhase(input) || !task.matchesTemplateRevision(input) {
-				return pgx.ErrNoRows
-			}
-			return applyLiveMissingLottery(r.Context(), tx, who(r), task, activity, now)
-		}
-		if status == liveLotteryInsufficientBalance {
-			return applyLiveLotteryInsufficientBalance(r.Context(), tx, who(r), task, input, now)
-		}
-		if status == liveLotteryAccountMuted {
-			if task.Status == "failed" && (task.Message == liveAccountMutedStop || task.Message == liveAccountMutedClose) {
-				task.CloseBrowser = task.Message == liveAccountMutedClose
-				return nil
-			}
-			if task.Status != "waiting" {
-				return pgx.ErrNoRows
-			}
-			mode, err := readLiveExceptionAction(r.Context(), tx, who(r), "mutedAccountAction")
-			if err != nil || mode == "ignore" {
-				return err
-			}
-			task.stopForMutedAccount(now, mode == "stop")
-			appliedMute = true
-			return nil
-		}
-		if status == liveLotteryBrowserStartError {
-			if task.Status == "failed" && task.Message == liveLotteryBrowserStartFailure+message {
-				task.CloseBrowser = true
-				return nil
-			}
-			if task.Status != "waiting" || !task.matchesPhase(input) || !task.matchesTemplateRevision(input) {
-				return pgx.ErrNoRows
-			}
-			var retryEnabled bool
-			if task.ScheduleDeadline == nil {
-				retryEnabled = true
-				err := tx.QueryRow(r.Context(), `select (value->'retryOnStartBrowserError') is distinct from 'false'::jsonb
-					from diagnostics where username=$1`, who(r)).Scan(&retryEnabled)
-				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return err
-				}
-			}
-			task.handleBrowserStartError(now, message, browserFailures, retryEnabled)
-			return nil
-		}
-		if task.isFilling() && !task.finishesAssignedRest() && !now.Before(*task.Progress.ResumeAt) && (status == "won" || status == "lost") {
-			status, message, prize = "unconfirmed", "临时模板时段已结束", nil
-		}
-		joinedAt := now
-		if !observedJoin.IsZero() {
-			joinedAt = observedJoin
-			if err := verifyLiveParticipationTime(r.Context(), tx, task, input, joinedAt, now); err != nil {
-				return err
-			}
-		}
-		if !task.matchesPhase(input) || (status == "failed" && !task.matchesTemplateRevision(input)) || !task.canUpdate(status, activity, joinedAt, now) ||
-			(prize != nil && !prize.validForTask(task.currentActivityKind())) {
-			return pgx.ErrNoRows
-		}
-		task.Status, task.Message = status, message
-		if status == "failed" && task.isFilling() {
-			task.Status = "waiting"
-			task.Progress.Fill.BlockedAt = &now
-			return nil
-		}
-		if status == "failed" {
-			task.pendingSync = nil
-		}
-		if status == "joined" {
-			task.JoinedAt = &joinedAt
-		}
-		if err := updateLiveLotteryAttempt(r.Context(), tx, task, now, prize, receiptHash, platformReceiptHash, receiptSource); err != nil {
-			return err
-		}
-		if status == "won" {
-			notice, err := recordLiveLotteryWin(r.Context(), tx, owner, task, now, prize, receiptSource)
-			if err != nil {
-				return err
-			}
-			winNotice = notice
-		}
-		if task.Progress != nil {
-			switch status {
-			case "joined":
-				task.Progress.confirmParticipation(task.TaskType)
-			case "won", "lost":
-				effective, err := task.afterDrawConfig(config)
-				if err != nil {
-					return err
-				}
-				task.Progress.settle(task.TaskType, status)
-				task.Progress.JoinLimitAfterNext = false
-				if task.matchAssignment != nil {
-					task.matchAssignment.Settled = true
-				}
-				task.releaseActivity()
-				if wait := liveLotteryAfterDrawWait(effective); wait > 0 {
-					until := now.Add(wait)
-					if task.ScheduleDeadline != nil && task.ScheduleDeadline.Before(until) {
-						until = *task.ScheduleDeadline
-					}
-					if task.isFilling() && !task.finishesAssignedRest() && task.Progress.ResumeAt.Before(until) {
-						until = *task.Progress.ResumeAt
-					}
-					task.Progress.AfterDrawUntil = &until
-					return nil
-				}
-				_, err = task.advance(config, now)
-				return err
-			case "unconfirmed":
-				task.matchAssignment = nil
-				task.Progress.settle(task.TaskType, status)
-				task.releaseActivity()
-				_, err := task.advance(config, now)
-				return err
-			}
-		}
-		return nil
+		notice, err := applyLiveLotteryAttemptUpdate(r.Context(), tx, owner, task, config, req, now)
+		winNotice = notice
+		return err
 	})
 	if errors.Is(err, errLiveReceiptAlreadyStored) {
 		err = nil
 	}
-	if err == nil && winNotice != nil {
-		go s.notifyFeishuWin(who(r), *winNotice)
-	}
-	if err == nil && status == "verification" {
-		s.tagExceptionWindowBestEffort(r.Context(), who(r), task.WindowID, exceptionTagCaptcha)
-		if task.Status == "failed" {
-			go s.notifyFeishuAccountAlert(currentUser(r), task.WindowID, accountCaptchaAlert, time.Now())
-		}
-	}
-	if err == nil && status == liveLotteryMissingLottery {
-		s.tagExceptionWindowBestEffort(r.Context(), who(r), task.WindowID, exceptionTagMissingLottery)
-		if task.Status == "failed" {
-			go s.notifyFeishuAccountAlert(currentUser(r), task.WindowID, exceptionTagMissingLottery, time.Now())
-		}
-	}
-	if err == nil && status == liveLotteryInsufficientBalance && task.Status == "failed" {
-		s.tagExceptionWindowBestEffort(r.Context(), who(r), task.WindowID, exceptionTagInsufficientBalance)
-		go s.notifyFeishuAccountAlert(currentUser(r), task.WindowID, liveLotteryInsufficientBalance, time.Now())
-	}
-	if err == nil && appliedMute {
-		s.tagExceptionWindowBestEffort(r.Context(), who(r), task.WindowID, exceptionTagMuted)
-		go s.notifyFeishuAccountAlert(currentUser(r), task.WindowID, exceptionTagMuted, time.Now())
+	if err == nil {
+		s.dispatchLiveLotteryUpdateAlerts(r.Context(), currentUser(r), task, req.status, winNotice, appliedMute)
 	}
 	writeLiveLotteryUpdate(w, r, task, err)
+}
+
+func applyLiveLotteryControlUpdate(ctx context.Context, tx pgx.Tx, username string, task *liveLotteryTask, config map[string]any, req liveLotteryUpdateInput, now time.Time) (handled, appliedMute bool, err error) {
+	switch req.status {
+	case "assigned":
+		assignment := task.matchAssignment
+		if task.Status != "waiting" || assignment == nil || assignment.Settled || req.raw["assignmentKey"] != assignment.Key ||
+			assignment.EndTime <= now.Unix() || !task.matchesPhase(req.raw) || !task.matchesTemplateRevision(req.raw) {
+			return true, false, pgx.ErrNoRows
+		}
+		assignment.Accepted = true
+		task.Message = ""
+		if task.Progress != nil {
+			task.Progress.MatchMessage = ""
+		}
+		return true, false, nil
+	case "next":
+		if task.Status != "waiting" {
+			return true, false, pgx.ErrNoRows
+		}
+		if assignment := task.matchAssignment; assignment != nil && !assignment.Settled {
+			if req.message != "" && assignment.Accepted && req.raw["assignmentKey"] == assignment.Key {
+				task.Message = req.message
+			}
+			task.matchAssignment = nil
+		}
+		_, err = task.advance(config, now)
+		return true, false, err
+	case "verification":
+		if !task.matchesPhase(req.raw) || !task.matchesTemplateRevision(req.raw) {
+			return true, false, pgx.ErrNoRows
+		}
+		return true, false, applyLiveVerification(ctx, tx, username, task, req.activity, now)
+	case liveLotteryMissingLottery:
+		if !task.matchesPhase(req.raw) || !task.matchesTemplateRevision(req.raw) {
+			return true, false, pgx.ErrNoRows
+		}
+		return true, false, applyLiveMissingLottery(ctx, tx, username, task, req.activity, now)
+	case liveLotteryInsufficientBalance:
+		return true, false, applyLiveLotteryInsufficientBalance(ctx, tx, username, task, req.raw, now)
+	case liveLotteryAccountMuted:
+		if task.Status == "failed" && (task.Message == liveAccountMutedStop || task.Message == liveAccountMutedClose) {
+			task.CloseBrowser = task.Message == liveAccountMutedClose
+			return true, false, nil
+		}
+		if task.Status != "waiting" {
+			return true, false, pgx.ErrNoRows
+		}
+		mode, modeErr := readLiveExceptionAction(ctx, tx, username, "mutedAccountAction")
+		if modeErr != nil || mode == "ignore" {
+			return true, false, modeErr
+		}
+		task.stopForMutedAccount(now, mode == "stop")
+		return true, true, nil
+	case liveLotteryBrowserStartError:
+		if task.Status == "failed" && task.Message == liveLotteryBrowserStartFailure+req.message {
+			task.CloseBrowser = true
+			return true, false, nil
+		}
+		if task.Status != "waiting" || !task.matchesPhase(req.raw) || !task.matchesTemplateRevision(req.raw) {
+			return true, false, pgx.ErrNoRows
+		}
+		var retryEnabled bool
+		if task.ScheduleDeadline == nil {
+			retryEnabled = true
+			queryErr := tx.QueryRow(ctx, `select (value->'retryOnStartBrowserError') is distinct from 'false'::jsonb
+				from diagnostics where username=$1`, username).Scan(&retryEnabled)
+			if queryErr != nil && !errors.Is(queryErr, pgx.ErrNoRows) {
+				return true, false, queryErr
+			}
+		}
+		task.handleBrowserStartError(now, req.message, req.browserFailures, retryEnabled)
+		return true, false, nil
+	default:
+		return false, false, nil
+	}
+}
+
+func applyLiveLotteryAttemptUpdate(ctx context.Context, tx pgx.Tx, owner int64, task *liveLotteryTask, config map[string]any, req liveLotteryUpdateInput, now time.Time) (*feishuWinNotification, error) {
+	status, message, prize := req.status, req.message, req.prize
+	if task.isFilling() && !task.finishesAssignedRest() && !now.Before(*task.Progress.ResumeAt) && (status == "won" || status == "lost") {
+		status, message, prize = "unconfirmed", "临时模板时段已结束", nil
+	}
+	joinedAt := now
+	if !req.observedJoin.IsZero() {
+		joinedAt = req.observedJoin
+		if err := verifyLiveParticipationTime(ctx, tx, task, req.raw, joinedAt, now); err != nil {
+			return nil, err
+		}
+	}
+	if !task.matchesPhase(req.raw) || (status == "failed" && !task.matchesTemplateRevision(req.raw)) || !task.canUpdate(status, req.activity, joinedAt, now) ||
+		(prize != nil && !prize.validForTask(task.currentActivityKind())) {
+		return nil, pgx.ErrNoRows
+	}
+	task.Status, task.Message = status, message
+	if status == "failed" && task.isFilling() {
+		task.Status = "waiting"
+		task.Progress.Fill.BlockedAt = &now
+		return nil, nil
+	}
+	if status == "failed" {
+		task.pendingSync = nil
+	}
+	if status == "joined" {
+		task.JoinedAt = &joinedAt
+	}
+	if err := updateLiveLotteryAttempt(ctx, tx, task, now, prize, req.receiptHash, req.platformReceiptHash, req.receiptSource); err != nil {
+		return nil, err
+	}
+	var winNotice *feishuWinNotification
+	if status == "won" {
+		notice, err := recordLiveLotteryWin(ctx, tx, owner, task, now, prize, req.receiptSource)
+		if err != nil {
+			return nil, err
+		}
+		winNotice = notice
+	}
+	if task.Progress != nil {
+		switch status {
+		case "joined":
+			task.Progress.confirmParticipation(task.TaskType)
+		case "won", "lost":
+			effective, err := task.afterDrawConfig(config)
+			if err != nil {
+				return nil, err
+			}
+			task.Progress.settle(task.TaskType, status)
+			task.Progress.JoinLimitAfterNext = false
+			if task.matchAssignment != nil {
+				task.matchAssignment.Settled = true
+			}
+			task.releaseActivity()
+			if wait := liveLotteryAfterDrawWait(effective); wait > 0 {
+				until := now.Add(wait)
+				if task.ScheduleDeadline != nil && task.ScheduleDeadline.Before(until) {
+					until = *task.ScheduleDeadline
+				}
+				if task.isFilling() && !task.finishesAssignedRest() && task.Progress.ResumeAt.Before(until) {
+					until = *task.Progress.ResumeAt
+				}
+				task.Progress.AfterDrawUntil = &until
+				return winNotice, nil
+			}
+			_, err = task.advance(config, now)
+			return winNotice, err
+		case "unconfirmed":
+			task.matchAssignment = nil
+			task.Progress.settle(task.TaskType, status)
+			task.releaseActivity()
+			_, err := task.advance(config, now)
+			return winNotice, err
+		}
+	}
+	return winNotice, nil
+}
+
+func (s *server) dispatchLiveLotteryUpdateAlerts(ctx context.Context, user localUser, task liveLotteryTask, status string, winNotice *feishuWinNotification, appliedMute bool) {
+	if winNotice != nil {
+		go s.notifyFeishuWin(user.UserName, *winNotice)
+	}
+	if status == "verification" {
+		s.tagExceptionWindowBestEffort(ctx, user.UserName, task.WindowID, exceptionTagCaptcha)
+		if task.Status == "failed" {
+			go s.notifyFeishuAccountAlert(user, task.WindowID, accountCaptchaAlert, time.Now())
+		}
+	}
+	if status == liveLotteryMissingLottery {
+		s.tagExceptionWindowBestEffort(ctx, user.UserName, task.WindowID, exceptionTagMissingLottery)
+		if task.Status == "failed" {
+			go s.notifyFeishuAccountAlert(user, task.WindowID, exceptionTagMissingLottery, time.Now())
+		}
+	}
+	if status == liveLotteryInsufficientBalance && task.Status == "failed" {
+		s.tagExceptionWindowBestEffort(ctx, user.UserName, task.WindowID, exceptionTagInsufficientBalance)
+		go s.notifyFeishuAccountAlert(user, task.WindowID, liveLotteryInsufficientBalance, time.Now())
+	}
+	if appliedMute {
+		s.tagExceptionWindowBestEffort(ctx, user.UserName, task.WindowID, exceptionTagMuted)
+		go s.notifyFeishuAccountAlert(user, task.WindowID, exceptionTagMuted, time.Now())
+	}
 }
 
 func writeLiveLotteryUpdate(w http.ResponseWriter, r *http.Request, task liveLotteryTask, err error) {
