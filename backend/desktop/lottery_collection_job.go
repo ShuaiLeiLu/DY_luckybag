@@ -369,13 +369,6 @@ func confirmCollectionAccountWith(ctx context.Context, page playwright.Page, ses
 	return confirmCollectionAccountOnPage(ctx, page, session, request, collectionCookieHeader(cookies))
 }
 
-func confirmCollectionAccountWithHeader(ctx context.Context, page playwright.Page, session *liveAccountSession, request playwright.APIRequestContext, cookieHeader string) error {
-	if err := openCollectionAccountPage(ctx, page); err != nil {
-		return err
-	}
-	return confirmCollectionAccountOnPage(ctx, page, session, request, cookieHeader)
-}
-
 func openCollectionAccountPage(ctx context.Context, page playwright.Page) error {
 	if err := loadBackgroundBrowserPage(page, liveHome); err != nil {
 		var status roomHTTPError

@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -59,30 +57,6 @@ func officialLiveURL(input string) (string, bool) {
 	return liveHome + roomID, true
 }
 
-func (workspace *Workspace) OpenLiveRoom(ctx context.Context, input string) apiResponse {
-	if !workspace.trustedCaller(ctx) {
-		return apiResponse{Code: 403, Message: "只允许从本地工作台打开直播间。"}
-	}
-	workspace.mu.Lock()
-	userID := workspace.userID
-	token := workspace.token
-	workspace.mu.Unlock()
-	if userID <= 0 {
-		return apiResponse{Code: 401, Message: "请先登录本地工作台。"}
-	}
-	destination, ok := officialLiveURL(input)
-	if !ok {
-		return apiResponse{Code: 400, Message: "请输入数字直播间编号，或 live.douyin.com 的 HTTPS 直播间直链。"}
-	}
-	directory, err := manualLiveRoomDirectory(userID)
-	if err != nil {
-		return apiResponse{Code: 500, Message: "无法找到 Playwright 资料目录。"}
-	}
-	return browserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
-		return workspace.openCollectingRoom(page, destination, token)
-	}))
-}
-
 func browserRoomURL(input string) (string, bool) {
 	input = strings.TrimSpace(input)
 	if input == "" || !browserPageURLPrefix.MatchString(input) {
@@ -115,12 +89,4 @@ func (workspace *Workspace) openAccountURL(ctx context.Context, windowID int64, 
 	return accountBrowserOpenResponse(workspace.browsers.open(directory, true, workspace.browserSessionCheck(ctx, token), func(page playwright.Page) error {
 		return openAccountBrowserPage(page, destination)
 	}))
-}
-
-func manualLiveRoomDirectory(userID int64) (string, error) {
-	home, err := localBrowserHome()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, "PlaywrightProfiles", fmt.Sprintf("manual-%d", userID)), nil
 }

@@ -182,6 +182,7 @@ func TestWorkspaceBindingContract(t *testing.T) {
 	methods := workspaceMethods(t, filepath.Join(root, "backend", "desktop"))
 	callPattern := regexp.MustCompile(`window\.mygo\.call\(\s*['"]Workspace\.([A-Za-z0-9_]+)['"]`)
 	dynamicPattern := regexp.MustCompile(`window\.mygo\.call\(\s*` + "`" + `Workspace\.\$\{`)
+	called := make(map[string]bool)
 	totalCalls := 0
 	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.js") {
 		base := filepath.Base(filename)
@@ -191,6 +192,7 @@ func TestWorkspaceBindingContract(t *testing.T) {
 		}
 		for _, match := range callPattern.FindAllStringSubmatch(source, -1) {
 			totalCalls++
+			called[match[1]] = true
 			if match[1] == "Request" && base != "workspace.js" {
 				t.Errorf("%s calls Workspace.Request directly; use invoke(action, payload) instead", base)
 			}
@@ -201,6 +203,11 @@ func TestWorkspaceBindingContract(t *testing.T) {
 	}
 	if totalCalls == 0 {
 		t.Fatal("frontend/web/*.js has no Workspace bindings")
+	}
+	for name := range methods {
+		if len(name) > 0 && name[0] >= 'A' && name[0] <= 'Z' && !called[name] {
+			t.Errorf("exported Workspace.%s is not called by any frontend/web/*.js file; unexport or remove it", name)
+		}
 	}
 }
 

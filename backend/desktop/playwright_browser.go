@@ -80,7 +80,6 @@ type managedBrowser struct {
 	bitBrowserID   string
 	bitAPI         *bitBrowserManager
 	closed         atomic.Bool
-	taskPage       playwright.Page
 	collectionPage playwright.Page
 }
 
@@ -164,39 +163,6 @@ func (browsers *workspaceBrowsers) start() error {
 		return errPlaywrightNotReady
 	}
 	return nil
-}
-
-func (browsers *workspaceBrowsers) checkRuntime(check func() error) error {
-	browsers.lifetime.RLock()
-	defer browsers.lifetime.RUnlock()
-	if browsers.stopped {
-		return errBrowserSessionChanged
-	}
-	if err := check(); err != nil {
-		return err
-	}
-	browsers.mu.Lock()
-	err := browsers.start()
-	driver := browsers.driver
-	browsers.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	if err := check(); err != nil {
-		return err
-	}
-	browser, err := driver.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
-		ExecutablePath: playwright.String(driver.Chromium.ExecutablePath()),
-		Headless:       playwright.Bool(true),
-		Timeout:        playwright.Float(2500),
-	})
-	if err != nil {
-		return err
-	}
-	if err := browser.Close(); err != nil {
-		return err
-	}
-	return check()
 }
 
 func (browsers *workspaceBrowsers) useProfile(directory string, create bool, check func() error, action func(*browserProfile) error) error {
@@ -384,116 +350,6 @@ func (browsers *workspaceBrowsers) browserForProfile(directory string, profile *
 	}
 	browsers.accountWindowChanged(directory)
 	return browser, false, nil
-}
-
-var errRoomAssignmentExpired = errors.New("room assignment has expired")
-
-func (browsers *workspaceBrowsers) navigateTaskRoom(ctx context.Context, directory string, assignment taskRoomAssignment, check func() error) (roomActivityPanel, error) {
-	var panel roomActivityPanel
-	expires := time.Unix(assignment.Room.EndTime, 0)
-	err := browsers.useProfile(directory, true, check, func(profile *browserProfile) error {
-		if !time.Now().Before(expires) {
-			return errRoomAssignmentExpired
-		}
-		browser, reused, err := browsers.browserForProfile(directory, profile, check)
-		if err != nil {
-			return err
-		}
-		panel, err = browser.navigateTaskRoom(ctx, assignment, expires, reused)
-		return err
-	})
-	return panel, err
-}
-
-func (browser *managedBrowser) navigateTaskRoom(ctx context.Context, assignment taskRoomAssignment, expires time.Time, reused bool) (roomActivityPanel, error) {
-	room := assignment.Room
-	destination := liveHome + room.WebRID
-	kind, detailPath := "lottery", lotteryDetailsPath
-	findSeconds := assignment.LotteryFindTimeoutSeconds
-	if room.RedBagID != "" {
-		kind, detailPath = "redBag", redBagDetailsPath
-		findSeconds = assignment.RedBagFindTimeoutSeconds
-	}
-	panel := roomActivityPanel{Kind: kind}
-	if browser.taskPage == nil || browser.taskPage.IsClosed() {
-		pages := browser.context.Pages()
-		if !reused && len(pages) != 0 && pages[0].URL() == "about:blank" {
-			browser.taskPage = pages[0]
-		} else {
-			page, err := browser.context.NewPage()
-			if err != nil {
-				return panel, err
-			}
-			browser.taskPage = page
-		}
-	}
-	remaining := time.Until(expires)
-	if remaining <= 0 {
-		return panel, errRoomAssignmentExpired
-	}
-	timeoutSeconds := assignment.RoomLoadTimeoutSeconds
-	if timeoutSeconds <= 0 {
-		timeoutSeconds = 30
-	}
-	var observation *lotteryRoomObservation
-	started := time.Now().Unix()
-	if liveRoomID.MatchString(room.RoomID) {
-		observation = observeRoomActivity(browser.taskPage, room.RoomID, detailPath)
-		defer browser.taskPage.RemoveListener("requestfinished", observation.onFinished)
-	}
-	if err := navigatePlaywrightPage(browser.taskPage, destination, playwright.PageGotoOptions{
-		WaitUntil: playwright.WaitUntilStateLoad,
-		Timeout:   playwright.Float(max(1, min(float64(timeoutSeconds), remaining.Seconds())*1000)),
-	}); err != nil {
-		if errors.Is(err, errPlaywrightPage) && !browser.closed.Load() {
-			failed := browser.taskPage
-			if replacement, replaceErr := browser.context.NewPage(); replaceErr == nil {
-				browser.taskPage = replacement
-				if !failed.IsClosed() {
-					_ = failed.Close()
-				}
-			}
-		}
-		if !time.Now().Before(expires) {
-			return panel, errRoomAssignmentExpired
-		}
-		return panel, err
-	}
-	panel.Status = openTaskActivityPanel(ctx, browser.taskPage, destination, kind, expires, findSeconds)
-	if panel.Status != "visible" {
-		return panel, nil
-	}
-	panel = readOpenRoomActivityPanel(browser.taskPage, kind, expires)
-	if reason := roomUnavailableReason(browser.taskPage, destination, expires); reason != "" {
-		return roomActivityPanel{Kind: kind, Status: reason}, nil
-	}
-	if panel.Status != "visible" && panel.Status != "commentRequired" {
-		return panel, nil
-	}
-	if observation == nil {
-		return roomActivityPanel{Kind: kind, Status: "activityUnconfirmed"}, nil
-	}
-	request := observation.latestRequest()
-	if kind == "redBag" {
-		if matched, _ := matchBrowserRedBag(browserRedBagRows(request), room.RedBagID, room.EndTime, started); matched {
-			panel.ActivityID = room.RedBagID
-		}
-	} else if details := readBrowserLottery(request); details != nil {
-		panel.ActivityID = details.ID
-		if details.ID != room.LotteryID || details.DrawTime != room.EndTime {
-			panel.Status = "activityChanged"
-		} else {
-			participation := browser.taskPage.Locator(lotteryPanelSelector).Locator(`xpath=.//div[text()="已参与"]`)
-			panel.Participated, _ = participation.IsVisible()
-		}
-	}
-	if reason := roomUnavailableReason(browser.taskPage, destination, expires); reason != "" {
-		return roomActivityPanel{Kind: kind, Status: reason}, nil
-	}
-	if panel.ActivityID == "" || observation.latestRequest() != request {
-		panel = roomActivityPanel{Kind: kind, Status: "activityUnconfirmed"}
-	}
-	return panel, nil
 }
 
 type roomHTTPError int

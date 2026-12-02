@@ -105,18 +105,6 @@ func (workspace *Workspace) OpenAccountBrowser(ctx context.Context, windowID int
 	}))
 }
 
-func (workspace *Workspace) AssignAccountRoom(ctx context.Context, windowID, templateID int64) apiResponse {
-	return workspace.AssignNextAccountRoom(ctx, windowID, templateID, nil)
-}
-
-func (workspace *Workspace) AssignNextAccountRoom(ctx context.Context, windowID, templateID int64, skippedActivityIDs []string) apiResponse {
-	directory, token, result := workspace.ownedBrowserDirectory(ctx, windowID)
-	if result.Code != 200 {
-		return result
-	}
-	return workspace.assignAccountRoom(ctx, directory, token, windowID, templateID, skippedActivityIDs...)
-}
-
 type taskRoom struct {
 	WebRID                    string   `json:"webRid"`
 	RoomID                    string   `json:"roomId"`
@@ -270,32 +258,6 @@ func (workspace *Workspace) requestTaskRoom(ctx context.Context, token string, w
 	room.preciseSecondJoin = assignment.PreciseSecondJoin
 	room.secondInspectMinimum = assignment.SecondInspectMinimum
 	return assignment, result
-}
-
-func (workspace *Workspace) assignAccountRoom(ctx context.Context, directory, token string, windowID, templateID int64, skippedActivityIDs ...string) apiResponse {
-	assignment, result := workspace.requestTaskRoom(ctx, token, windowID, templateID, skippedActivityIDs, nil)
-	if result.Code != 200 || !assignment.matched() {
-		return result
-	}
-	panel, err := workspace.browsers.navigateTaskRoom(ctx, directory, assignment, workspace.browserSessionCheck(ctx, token))
-	if errors.Is(err, errRoomAssignmentExpired) {
-		return apiResponse{Code: 409, Message: "匹配到的活动已结束。", Data: result.Data}
-	}
-	if err != nil {
-		failure := browserOpenResponse(err)
-		var status roomHTTPError
-		if errors.Is(err, errPlaywrightPage) || errors.As(err, &status) {
-			failure.Data = result.Data
-		}
-		return failure
-	}
-	var data map[string]json.RawMessage
-	if json.Unmarshal(result.Data, &data) != nil {
-		return apiResponse{Code: 502, Message: "本地服务返回了无效的分房结果"}
-	}
-	data["panel"], _ = json.Marshal(panel)
-	result.Data, _ = json.Marshal(data)
-	return result
 }
 
 func browserOpenResponse(err error) apiResponse {

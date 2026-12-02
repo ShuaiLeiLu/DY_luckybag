@@ -324,20 +324,6 @@ func TestActivityOpenUsesConfiguredClickBudget(t *testing.T) {
 	}
 }
 
-func TestAssignedRedBagUsesConfiguredPanelTimeout(t *testing.T) {
-	page := &redBagOpenFixture{}
-	browser := managedBrowser{taskPage: page}
-	assignment := taskRoomAssignment{
-		Room:                      &taskRoom{WebRID: "12345", RedBagID: "123456789"},
-		LotteryFindTimeoutSeconds: 10,
-		RedBagFindTimeoutSeconds:  19,
-	}
-	panel, err := browser.navigateTaskRoom(context.Background(), assignment, time.Now().Add(time.Minute), true)
-	if err != nil || panel.Kind != "redBag" || panel.Status != "activityUnconfirmed" || page.clickTimeout < 18500 || page.clickTimeout > 19000 {
-		t.Fatalf("manual assignment panel = %+v, err = %v, click timeout = %v ms", panel, err, page.clickTimeout)
-	}
-}
-
 func TestOrdinaryRedBagDistinguishesCompletedAndRequiredConditions(t *testing.T) {
 	chromium := launchIsolatedChromium(t)
 	page, err := chromium.NewPage()

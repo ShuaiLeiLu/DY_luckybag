@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -94,33 +93,6 @@ func (observed *browserCollectionObservation) awaiting(wanted collectionKinds, r
 		}
 	}
 	return false
-}
-
-func (workspace *Workspace) openCollectingRoom(page playwright.Page, destination, token string) error {
-	if destination == liveHome {
-		return openBrowserPage(page, destination)
-	}
-	observed := observeBrowserCollection(page, destination)
-	if err := openBrowserPage(page, destination); err != nil {
-		observed.stop()
-		return err
-	}
-	go func() {
-		defer observed.stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		waitForBrowserActivities(ctx, page, destination, collectLottery|collectRedBag, observed, 0, nil, func(activities browserActivities) bool {
-			if workspace.browserSessionCheck(ctx, token)() != nil {
-				return false
-			}
-			result := workspace.saveBrowserActivities(ctx, token, activities)
-			if result.Code != 200 {
-				log.Printf("browser activity collection: local API returned %d", result.Code)
-			}
-			return result.Code == 200
-		})
-	}()
-	return nil
 }
 
 func observeBrowserCollection(page playwright.Page, destination string) *browserCollectionObservation {

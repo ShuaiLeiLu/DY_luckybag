@@ -55,20 +55,6 @@ func TestRunningProfileDirectoriesOnlyReturnsOpenBrowsers(t *testing.T) {
 	}
 }
 
-func TestCollectionSourcesDoNotUseManualProfile(t *testing.T) {
-	root := architectureRoot(t)
-	for _, name := range []string{
-		"backend/desktop/lottery_collection_job.go",
-		"backend/desktop/collection_group_job.go",
-		"backend/desktop/collection_cookie.go",
-	} {
-		source := readFile(t, filepath.Join(root, filepath.FromSlash(name)))
-		if strings.Contains(source, "manualLiveRoomDirectory") {
-			t.Errorf("%s must not use the manual live-room profile for collection", name)
-		}
-	}
-}
-
 func TestCollectionCookieBindingsExist(t *testing.T) {
 	methods := workspaceMethods(t, filepath.Join(architectureRoot(t), "backend", "desktop"))
 	for _, name := range []string{"StartLotteryCollection", "CheckLotteryCookies", "ImportCollectionCookiesFromGroups", "StartLiveTasksUsingGroupCollection"} {
@@ -226,27 +212,6 @@ func TestCollectionCookieAccountHonorsCancellation(t *testing.T) {
 	}
 }
 
-type collectionCookieTestBrowser struct {
-	playwright.Browser
-	contexts []playwright.BrowserContext
-	next     int
-	closed   bool
-}
-
-func (browser *collectionCookieTestBrowser) NewContext(...playwright.BrowserNewContextOptions) (playwright.BrowserContext, error) {
-	if browser.next >= len(browser.contexts) {
-		return nil, errors.New("test browser has no context")
-	}
-	context := browser.contexts[browser.next]
-	browser.next++
-	return context, nil
-}
-
-func (browser *collectionCookieTestBrowser) Close(...playwright.BrowserCloseOptions) error {
-	browser.closed = true
-	return nil
-}
-
 type collectionCookieTestContext struct {
 	playwright.BrowserContext
 	page        *collectionCookieTestPage
@@ -335,73 +300,6 @@ func newCollectionCookieTestContext(status int, body string) *collectionCookieTe
 	return context
 }
 
-func TestCollectionCookieSourcesConfirmSignedInAccount(t *testing.T) {
-	signedIn := newCollectionCookieTestContext(http.StatusOK, `{"status_code":0,"data":{"id_str":"7","is_anonymous":false}}`)
-	anonymous := newCollectionCookieTestContext(http.StatusOK, `{"status_code":0,"data":{"id_str":"7","is_anonymous":true}}`)
-	browser := &collectionCookieTestBrowser{contexts: []playwright.BrowserContext{signedIn, anonymous}}
-	sources, cleanup, err := openCookieCollectionSourcesWithBrowser(context.Background(),
-		[]string{"sessionid=signed-in", "sessionid=anonymous"},
-		func() (playwright.Browser, error) { return browser, nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cleanup == nil {
-		t.Fatal("confirmed sources did not return cleanup")
-	}
-	t.Cleanup(cleanup)
-	if len(sources) != 1 || sources[0].listing != signedIn.page || sources[0].session.currentStatus() != "online" {
-		t.Fatalf("sources = %#v, want only the signed-in account", sources)
-	}
-	if len(signedIn.cookies) != 1 || signedIn.cookies[0].Name != "sessionid" || signedIn.cookies[0].Value != "signed-in" {
-		t.Fatalf("signed-in cookies = %#v", signedIn.cookies)
-	}
-	if len(signedIn.request.options) != 1 {
-		t.Fatalf("signed-in request options = %d, want 1", len(signedIn.request.options))
-	}
-	if got := signedIn.request.options[0].Headers["Cookie"]; got != "sessionid=signed-in" {
-		t.Fatalf("confirmation Cookie header = %q, want the imported CK header", got)
-	}
-	if len(signedIn.cookieURLs) != 0 {
-		t.Fatalf("imported CK confirmation read browser cookies: %v", signedIn.cookieURLs)
-	}
-	if len(anonymous.cookies) != 1 || !anonymous.page.closed {
-		t.Fatalf("anonymous source cookies = %#v, page closed = %t", anonymous.cookies, anonymous.page.closed)
-	}
-	cleanup()
-	if !signedIn.closed || !anonymous.closed || !browser.closed {
-		t.Fatalf("cleanup closed contexts = %t/%t, browser = %t", signedIn.closed, anonymous.closed, browser.closed)
-	}
-}
-
-func TestCollectionCookieSourcesRejectUnconfirmedAccounts(t *testing.T) {
-	statusOnly := newCollectionCookieTestContext(http.StatusOK, `{"status_code":0}`)
-	anonymous := newCollectionCookieTestContext(http.StatusOK, `{"status_code":0,"data":{"id_str":"7","is_anonymous":true}}`)
-	browser := &collectionCookieTestBrowser{contexts: []playwright.BrowserContext{statusOnly, anonymous}}
-	sources, cleanup, err := openCookieCollectionSourcesWithBrowser(context.Background(),
-		[]string{"sessionid=status-only", "sessionid=anonymous"},
-		func() (playwright.Browser, error) { return browser, nil })
-	if err == nil || sources != nil || cleanup != nil {
-		t.Fatalf("sources = %#v, cleanup = %t, err = %v; want no confirmed source", sources, cleanup != nil, err)
-	}
-	if !statusOnly.page.closed || !anonymous.page.closed || !statusOnly.closed || !anonymous.closed || !browser.closed {
-		t.Fatal("unconfirmed CK resources were not closed")
-	}
-}
-
-func TestCollectionCookieSourcesStopOnRateLimit(t *testing.T) {
-	limited := newCollectionCookieTestContext(http.StatusTooManyRequests, `{"status_code":0}`)
-	browser := &collectionCookieTestBrowser{contexts: []playwright.BrowserContext{limited}}
-	sources, cleanup, err := openCookieCollectionSourcesWithBrowser(context.Background(),
-		[]string{"sessionid=limited"},
-		func() (playwright.Browser, error) { return browser, nil })
-	if !errors.Is(err, errCollectionRateLimited) || sources != nil || cleanup != nil {
-		t.Fatalf("sources = %#v, cleanup = %t, err = %v; want the rate-limit error", sources, cleanup != nil, err)
-	}
-	if !limited.page.closed || !limited.closed || !browser.closed {
-		t.Fatal("rate-limited CK resources were not closed")
-	}
-}
-
 func TestCollectionAccountConfirmationRequiresSignedInPage(t *testing.T) {
 	chromium := launchIsolatedChromium(t)
 	for _, test := range []struct {
@@ -439,7 +337,10 @@ func TestCollectionAccountConfirmationRequiresSignedInPage(t *testing.T) {
 				return collectionDetailTestResponse{status: http.StatusOK, body: test.body}, nil
 			}}
 			session := &liveAccountSession{}
-			err = confirmCollectionAccountWithHeader(context.Background(), page, session, request, "sessionid=fixture")
+			if err = openCollectionAccountPage(context.Background(), page); err != nil {
+				t.Fatal(err)
+			}
+			err = confirmCollectionAccountOnPage(context.Background(), page, session, request, "sessionid=fixture")
 			if test.online && err != nil {
 				t.Fatalf("signed-in page was rejected: %v", err)
 			}
@@ -509,7 +410,8 @@ func TestCollectionAccountConfirmationUsesOriginalRequestShape(t *testing.T) {
 
 func TestCollectionAccountConfirmationPreservesRateLimit(t *testing.T) {
 	cookieContext := newCollectionCookieTestContext(http.StatusTooManyRequests, `{"status_code":0}`)
-	err := confirmCollectionAccountWithHeader(context.Background(), cookieContext.page, &liveAccountSession{}, cookieContext.request, "sessionid=limited")
+	cookieContext.pageCookies = []playwright.Cookie{{Name: "sessionid", Value: "limited"}}
+	err := confirmCollectionAccountWith(context.Background(), cookieContext.page, &liveAccountSession{}, cookieContext.request)
 	if !errors.Is(err, errCollectionRateLimited) {
 		t.Fatalf("confirmation error = %v, want the rate-limit error", err)
 	}
