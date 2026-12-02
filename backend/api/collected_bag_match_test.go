@@ -44,66 +44,6 @@ func matchTestRooms(now int64) []collectedMatchRoom {
 	}}
 }
 
-func TestCollectedMatchFiltersAcceptsSmartSelectJoinCount(t *testing.T) {
-	for _, sample := range []struct {
-		name  string
-		value string
-		smart bool
-	}{
-		{name: "fixed", value: "false", smart: false},
-		{name: "smart", value: "true", smart: true},
-	} {
-		t.Run(sample.name, func(t *testing.T) {
-			request := matchTestDecode(t, `{
-				"taskType":"lottery",
-				"allowAdjustment":false,
-				"order":{"mode":"totalValue","preferThousand":false},
-				"filters":{
-					"minRemainSeconds":40,
-					"maxRemainSeconds":600,
-					"smartSelectJoinCount":`+sample.value+`,
-					"maxAccountsPerRoom":1,
-					"fansClubOnly":false,
-					"allowFansClub":false
-				}
-			}`)
-			criteria, ok := collectedMatchFilters(request)
-			if !ok {
-				t.Fatalf("smartSelectJoinCount=%s was rejected", sample.value)
-			}
-			if criteria.smartSelectJoinCount != sample.smart {
-				t.Fatalf("smartSelectJoinCount = %t, want %t", criteria.smartSelectJoinCount, sample.smart)
-			}
-		})
-	}
-
-	request := matchTestDecode(t, `{
-		"taskType":"lottery",
-		"filters":{"smartSelectJoinCount":1}
-	}`)
-	if _, ok := collectedMatchFilters(request); ok {
-		t.Fatal("non-boolean smartSelectJoinCount was accepted")
-	}
-
-	redBag := matchTestDecode(t, `{
-		"taskType":"redBag",
-		"allowAdjustment":false,
-		"order":{"mode":"totalValue","preferThousand":false},
-		"filters":{
-			"minRemainSeconds":40,
-			"maxRemainSeconds":300,
-			"smartSelectJoinCount":true,
-			"maxAccountsPerRoom":1,
-			"redBagType":1,
-			"redBagSubTypes":["common_diamond","heart_diamond","like_diamond"]
-		}
-	}`)
-	criteria, ok := collectedMatchFilters(redBag)
-	if !ok || !criteria.smartSelectJoinCount {
-		t.Fatalf("redBag smartSelectJoinCount was rejected: %+v", criteria)
-	}
-}
-
 func TestTemplateMatchCriteriaSmartPreservesStrictFilters(t *testing.T) {
 	criteria := matchTestCriteria(t)
 	if !criteria.smartSelectJoinCount {
@@ -120,96 +60,6 @@ func TestTemplateMatchCriteriaSmartPreservesStrictFilters(t *testing.T) {
 	}
 }
 
-func TestMatchCollectedBagRoomsSmartUniqueCandidate(t *testing.T) {
-	input := matchTestDecode(t, `{
-		"requests":[{
-			"requestId":"smart-1",
-			"taskType":"lottery",
-			"allowAdjustment":false,
-			"order":{"mode":"totalValue","preferThousand":false},
-			"filters":{
-				"minRemainSeconds":40,
-				"maxRemainSeconds":600,
-				"smartSelectJoinCount":true,
-				"maxAccountsPerRoom":1,
-				"fansClubOnly":false,
-				"allowFansClub":false
-			}
-		}]
-	}`)
-	results, criteria, batchLimit, err := parseCollectedBagMatchRequests(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := int64(1_900_000_000)
-	assignCollectedBagMatches(results, criteria, matchTestRooms(now), now, batchLimit)
-	if len(results) != 1 {
-		t.Fatalf("results = %d, want 1", len(results))
-	}
-	result := results[0]
-	if result.Status != "STRICT_MATCH" || result.Room == nil || result.Room.WebRID != "1000002" {
-		t.Fatalf("smart match result = %+v", result)
-	}
-}
-
-func TestMatchCollectedBagRoomsSmartNoCandidateHasReason(t *testing.T) {
-	input := matchTestDecode(t, `{
-		"requests":[{
-			"requestId":"smart-2",
-			"taskType":"lottery",
-			"allowAdjustment":false,
-			"order":{"mode":"totalValue","preferThousand":false},
-			"filters":{
-				"minRemainSeconds":40,
-				"maxRemainSeconds":600,
-				"smartSelectJoinCount":true,
-				"maxAccountsPerRoom":1,
-				"fansClubOnly":false,
-				"allowFansClub":false
-			}
-		}]
-	}`)
-	results, criteria, batchLimit, err := parseCollectedBagMatchRequests(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := int64(1_900_000_000)
-	assignCollectedBagMatches(results, criteria, nil, now, batchLimit)
-	result := results[0]
-	if result.Status != "NO_MATCH" || result.Room != nil || result.Message != collectedMatchSmartPending {
-		t.Fatalf("smart no-candidate result = %+v", result)
-	}
-}
-
-func TestMatchCollectedBagRoomsNoCandidateHasReason(t *testing.T) {
-	input := matchTestDecode(t, `{
-		"requests":[{
-			"requestId":"fixed-1",
-			"taskType":"lottery",
-			"allowAdjustment":false,
-			"order":{"mode":"totalValue","preferThousand":false},
-			"filters":{
-				"minRemainSeconds":40,
-				"maxRemainSeconds":600,
-				"smartSelectJoinCount":false,
-				"maxAccountsPerRoom":1,
-				"fansClubOnly":false,
-				"allowFansClub":false
-			}
-		}]
-	}`)
-	results, criteria, batchLimit, err := parseCollectedBagMatchRequests(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := int64(1_900_000_000)
-	assignCollectedBagMatches(results, criteria, nil, now, batchLimit)
-	result := results[0]
-	if result.Status != "NO_MATCH" || result.Room != nil || result.Message != collectedMatchNoCandidate {
-		t.Fatalf("no-candidate result = %+v", result)
-	}
-}
-
 func TestAssignTaskRoomSmartUniqueCandidate(t *testing.T) {
 	criteria := matchTestCriteria(t)
 	now := int64(1_900_000_000)
@@ -219,12 +69,19 @@ func TestAssignTaskRoomSmartUniqueCandidate(t *testing.T) {
 	}
 }
 
-func TestAssignTaskRoomSmartNoCandidateHasReason(t *testing.T) {
-	criteria := matchTestCriteria(t)
+func TestAssignTaskRoomNoCandidateReasons(t *testing.T) {
 	now := int64(1_900_000_000)
-	result := matchTaskRoom(criteria, matchTestRooms(now), []string{"1000003"}, now)
-	if result.Status != "NO_MATCH" || result.Room != nil || result.Message != collectedMatchSmartPending {
-		t.Fatalf("smart task-room no-candidate result = %+v", result)
+	smart := matchTestCriteria(t)
+	if got := matchTaskRoom(smart, matchTestRooms(now), []string{"1000003"}, now); got.Status != "NO_MATCH" || got.Room != nil || got.Message != collectedMatchSmartPending {
+		t.Fatalf("smart no-candidate result = %+v", got)
+	}
+	fixedCfg := matchTestDecode(t, `{"taskType":{"value":"lottery"},"lotteryBagScope":{"value":"freeOnly"}}`)
+	fixed, ok := templateMatchCriteria(fixedCfg, "freeOnly")
+	if !ok {
+		t.Fatal("fixed template criteria rejected")
+	}
+	if got := matchTaskRoom(fixed, nil, nil, now); got.Status != "NO_MATCH" || got.Room != nil || got.Message != collectedMatchNoCandidate {
+		t.Fatalf("fixed no-candidate result = %+v", got)
 	}
 }
 
@@ -251,22 +108,18 @@ func TestMatchOrderingSelectsFromMultipleCandidatesAndDerivesHitRate(t *testing.
 		},
 	}
 
-	input := matchTestDecode(t, `{
-		"requests":[
-			{"requestId":"first","taskType":"lottery","order":{"mode":"totalValue","preferThousand":true},"filters":{"minHitRate":0.05,"maxAccountsPerRoom":1}},
-			{"requestId":"second","taskType":"lottery","order":{"mode":"totalValue","preferThousand":false},"filters":{"minHitRate":0.05,"maxAccountsPerRoom":1}}
-		]
-	}`)
-	results, criteria, limit, err := parseCollectedBagMatchRequests(input)
-	if err != nil {
-		t.Fatalf("parse batch: %v", err)
+	preferCfg := matchTestDecode(t, `{"taskType":{"value":"lottery"},"lotteryBagScope":{"value":"freeOnly"},"priorityOneThousand":{"enabled":true},"hitRate":{"enabled":true,"value":0.05}}`)
+	preferCriteria, ok := templateMatchCriteria(preferCfg, "freeOnly")
+	if !ok {
+		t.Fatal("preferThousand template criteria rejected")
 	}
-	assignCollectedBagMatches(results, criteria, rooms, now, limit)
-	if results[0].Status != "STRICT_MATCH" || results[0].Room == nil || results[0].Room.LotteryID != "1000013" {
-		t.Fatalf("first request (preferThousand) = %+v, want 1000013", results[0])
+	first := matchTaskRoom(preferCriteria, rooms, nil, now)
+	if first.Status != "STRICT_MATCH" || first.Room == nil || first.Room.LotteryID != "1000013" {
+		t.Fatalf("first match (preferThousand) = %+v, want 1000013", first)
 	}
-	if results[1].Status != "STRICT_MATCH" || results[1].Room == nil || results[1].Room.LotteryID != "1000003" {
-		t.Fatalf("second request (remaining room) = %+v, want 1000003", results[1])
+	second := matchTaskRoom(preferCriteria, rooms, []string{first.Room.LotteryID}, now)
+	if second.Status != "STRICT_MATCH" || second.Room == nil || second.Room.LotteryID != "1000003" {
+		t.Fatalf("second match (remaining room) = %+v, want 1000003", second)
 	}
 
 	// Built-in small/large range & free/paid package size criteria

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,37 @@ import (
 
 	"github.com/jackc/pgx/v5"
 )
+
+type templateReferenceReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+const resolveTemplateReferenceSQL = `from task_templates t where t.username=$1 and
+        (t.id=$3 or t.template_ref=$2 or exists (
+            select 1 from task_template_aliases a where a.username=t.username and a.template_id=t.id and a.reference=$2
+        )) order by (t.id=$3), t.id limit 1`
+
+func resolveTemplateReferenceID(ctx context.Context, db templateReferenceReader, username, reference string) (int64, error) {
+	id, _ := readID(reference)
+	var found int64
+	err := db.QueryRow(ctx, "select t.id "+resolveTemplateReferenceSQL, username, reference, id).Scan(&found)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return found, err
+}
+
+func restTemplateReference(config map[string]any) string {
+	field, _ := config["cycleRestTaskTemplateId"].(map[string]any)
+	switch value := field["value"].(type) {
+	case string:
+		return value
+	case json.Number:
+		return value.String()
+	default:
+		return ""
+	}
+}
 
 type taskTemplate struct {
 	ID        int64           `json:"id"`

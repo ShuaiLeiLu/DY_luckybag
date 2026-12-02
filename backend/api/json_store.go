@@ -86,16 +86,3 @@ func (s *server) jsonSet(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, response{Code: 200, Data: json.RawMessage(data)})
 }
-
-func (s *server) jsonDelete(w http.ResponseWriter, r *http.Request) {
-	key, ok := storeKey(w, r)
-	if !ok {
-		return
-	}
-	_, err := s.db.Exec(r.Context(), "delete from json_store where username=$1 and store_key=$2", who(r), key)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	write(w, response{Code: 200})
-}

@@ -79,7 +79,7 @@ func (s *server) notificationSettingsGet(w http.ResponseWriter, r *http.Request,
 	writeNotificationSettings(w, settings, includeFeishu)
 }
 
-func (s *server) notificationSettingsSet(w http.ResponseWriter, r *http.Request, includeFeishu bool) {
+func (s *server) notificationSettingsSet(w http.ResponseWriter, r *http.Request) {
 	input := body(r)
 	win, validWin := input["playWinSound"].(bool)
 	failure, validError := input["playErrorSound"].(bool)
@@ -89,45 +89,43 @@ func (s *server) notificationSettingsSet(w http.ResponseWriter, r *http.Request,
 	}
 	patch := map[string]any{"playWinSound": win, "playErrorSound": failure}
 	rearmDaily := false
-	if includeFeishu {
-		if raw, supplied := input["feishuWebhook"]; supplied {
-			address, valid := readFeishuWebhook(raw)
-			if !valid {
-				write(w, response{Code: 400, Message: "请填写有效的飞书机器人 Webhook 地址"})
+	if raw, supplied := input["feishuWebhook"]; supplied {
+		address, valid := readFeishuWebhook(raw)
+		if !valid {
+			write(w, response{Code: 400, Message: "请填写有效的飞书机器人 Webhook 地址"})
+			return
+		}
+		patch["feishuWebhook"] = address
+		rearmDaily = true
+	}
+	for _, key := range []string{"notifyLotteryWin", "notifyRedBagWin", "notifyOnCaptcha", "notifyOnOffline", "notifyOnMuted", "notifyOnMissingLottery",
+		"notifyOnInsufficientBalance", "notifyOnScheduleStart",
+		"notifyOnScheduleEnd", "notifyOnScheduleEndStatistics", "dailyReportEnabled"} {
+		if value, present := input[key]; present {
+			if _, valid := value.(bool); !valid {
+				write(w, response{Code: 400, Message: "通知开关必须是布尔值"})
 				return
 			}
-			patch["feishuWebhook"] = address
-			rearmDaily = true
+			patch[key] = value
+			rearmDaily = rearmDaily || key == "dailyReportEnabled"
 		}
-		for _, key := range []string{"notifyLotteryWin", "notifyRedBagWin", "notifyOnCaptcha", "notifyOnOffline", "notifyOnMuted", "notifyOnMissingLottery",
-			"notifyOnInsufficientBalance", "notifyOnScheduleStart",
-			"notifyOnScheduleEnd", "notifyOnScheduleEndStatistics", "dailyReportEnabled"} {
-			if value, present := input[key]; present {
-				if _, valid := value.(bool); !valid {
-					write(w, response{Code: 400, Message: "通知开关必须是布尔值"})
-					return
-				}
-				patch[key] = value
-				rearmDaily = rearmDaily || key == "dailyReportEnabled"
-			}
+	}
+	if raw, supplied := input["dailyReportTime"]; supplied {
+		if _, valid := scheduleMinute(raw); !valid {
+			write(w, response{Code: 400, Message: "飞书日报时间须使用 HH:mm 格式"})
+			return
 		}
-		if raw, supplied := input["dailyReportTime"]; supplied {
-			if _, valid := scheduleMinute(raw); !valid {
-				write(w, response{Code: 400, Message: "飞书日报时间须使用 HH:mm 格式"})
-				return
-			}
-			patch["dailyReportTime"] = raw
-			rearmDaily = true
+		patch["dailyReportTime"] = raw
+		rearmDaily = true
+	}
+	if raw, supplied := input["dailyReportRange"]; supplied {
+		value, _ := raw.(string)
+		if !validFeishuDailyRange(value) {
+			write(w, response{Code: 400, Message: "飞书日报统计范围无效"})
+			return
 		}
-		if raw, supplied := input["dailyReportRange"]; supplied {
-			value, _ := raw.(string)
-			if !validFeishuDailyRange(value) {
-				write(w, response{Code: 400, Message: "飞书日报统计范围无效"})
-				return
-			}
-			patch["dailyReportRange"] = value
-			rearmDaily = true
-		}
+		patch["dailyReportRange"] = value
+		rearmDaily = true
 	}
 	ctx := r.Context()
 	tx, err := s.db.Begin(ctx)
@@ -156,5 +154,5 @@ func (s *server) notificationSettingsSet(w http.ResponseWriter, r *http.Request,
 		serverError(w, err)
 		return
 	}
-	writeNotificationSettings(w, settings, includeFeishu)
+	writeNotificationSettings(w, settings, true)
 }

@@ -3,12 +3,9 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"math"
 	"math/rand/v2"
-	"net/http"
 	"slices"
-	"time"
 )
 
 type collectedMatchCriteria struct {
@@ -135,123 +132,6 @@ func (criteria collectedMatchCriteria) valid() bool {
 		return false
 	}
 	return criteria.kind != "redBag" || criteria.redBag.valid()
-}
-
-func collectedMatchFilters(request map[string]any) (collectedMatchCriteria, bool) {
-	kind, _ := request["taskType"].(string)
-	criteria := defaultCollectedMatchCriteria(kind)
-	if kind != "lottery" && kind != "redBag" {
-		return criteria, false
-	}
-	if adjustment := request["allowAdjustment"]; adjustment != nil {
-		var ok bool
-		criteria.allowAdjustment, ok = adjustment.(bool)
-		if !ok {
-			return criteria, false
-		}
-	}
-	order, validOrder := request["order"].(map[string]any)
-	if request["order"] != nil && !validOrder {
-		return criteria, false
-	}
-	for name, value := range order {
-		switch name {
-		case "mode":
-			mode, ok := value.(string)
-			if !ok || (mode != "random" && mode != "totalValue") {
-				return criteria, false
-			}
-			criteria.orderMode = mode
-		case "preferThousand":
-			prefer, ok := value.(bool)
-			if !ok {
-				return criteria, false
-			}
-			criteria.preferThousand = prefer
-		default:
-			return criteria, false
-		}
-	}
-	filters, validFilters := request["filters"].(map[string]any)
-	if request["filters"] != nil && !validFilters {
-		return criteria, false
-	}
-	fansClubOnly, allowFansClub := false, true
-	for name, value := range filters {
-		switch name {
-		case "minRemainSeconds", "maxRemainSeconds", "maxOnlineTotal", "minLuckyCount", "minHitRate":
-			if kind == "redBag" && name != "minRemainSeconds" && name != "maxRemainSeconds" {
-				return criteria, false
-			}
-			limit, ok := readNonnegativeFloat(value)
-			if !ok {
-				return criteria, false
-			}
-			switch name {
-			case "minRemainSeconds":
-				criteria.minRemaining = limit
-			case "maxRemainSeconds":
-				criteria.maxRemaining = limit
-			case "maxOnlineTotal":
-				criteria.maxOnline = &limit
-			case "minLuckyCount":
-				criteria.minLucky = &limit
-			case "minHitRate":
-				criteria.minHitRate = &limit
-			}
-		case "minAverageDiamond", "maxAverageDiamond":
-			if kind == "redBag" {
-				if !criteria.redBag.readFilter(name, value) {
-					return criteria, false
-				}
-				continue
-			}
-			limit, ok := readNonnegativeFloat(value)
-			if !ok {
-				return criteria, false
-			}
-			if name == "minAverageDiamond" {
-				criteria.minAverage = &limit
-			} else {
-				criteria.maxAverage = &limit
-			}
-		case "maxAccountsPerRoom":
-			limit, ok := readID(value)
-			if !ok {
-				return criteria, false
-			}
-			criteria.roomLimit = limit
-		case "smartSelectJoinCount":
-			var ok bool
-			criteria.smartSelectJoinCount, ok = value.(bool)
-			if !ok {
-				return criteria, false
-			}
-		case "fansClubOnly":
-			var ok bool
-			fansClubOnly, ok = value.(bool)
-			if !ok || kind != "lottery" {
-				return criteria, false
-			}
-		case "allowFansClub":
-			var ok bool
-			allowFansClub, ok = value.(bool)
-			if !ok || kind != "lottery" {
-				return criteria, false
-			}
-		default:
-			if kind != "redBag" || !criteria.redBag.readFilter(name, value) {
-				return criteria, false
-			}
-		}
-	}
-	if fansClubOnly && allowFansClub && filters["allowFansClub"] != nil {
-		return criteria, false
-	}
-	if fansClubOnly || !allowFansClub {
-		criteria.fansClubRequired = &fansClubOnly
-	}
-	return criteria, criteria.valid()
 }
 
 func (criteria collectedMatchCriteria) includesLottery(room *collectedMatchRoom) (eligible, known bool) {
@@ -424,86 +304,6 @@ func (criteria collectedMatchCriteria) matchResultWithUsage(rooms []collectedMat
 
 func (criteria collectedMatchCriteria) matchResult(rooms []collectedMatchRoom, now int64) collectedMatchResult {
 	return criteria.matchResultWithUsage(rooms, now, nil)
-}
-
-func parseCollectedBagMatchRequests(input map[string]any) ([]collectedMatchResult, []collectedMatchCriteria, int64, error) {
-	requests, ok := input["requests"].([]any)
-	if !ok {
-		return nil, nil, 0, errors.New("requests 必须是匹配请求数组")
-	}
-	batchLimit := int64(0)
-	if input["maxAccountsPerRoom"] != nil {
-		batchLimit, ok = readID(input["maxAccountsPerRoom"])
-		if !ok {
-			return nil, nil, 0, errors.New("maxAccountsPerRoom 必须是正整数")
-		}
-	}
-	results := make([]collectedMatchResult, len(requests))
-	criteria := make([]collectedMatchCriteria, len(requests))
-	seen := make(map[string]bool, len(requests))
-	for i, value := range requests {
-		request, _ := value.(map[string]any)
-		id, validID := request["requestId"].(string)
-		if !validID || id == "" || !historyText(id, 120) || seen[id] {
-			return nil, nil, 0, errors.New("每条匹配请求需要唯一的 requestId")
-		}
-		seen[id] = true
-		results[i].RequestID = id
-		criteria[i], ok = collectedMatchFilters(request)
-		if !ok {
-			results[i].Status, results[i].Message = "ERROR", "本机暂不能判定该匹配条件"
-		}
-	}
-	return results, criteria, batchLimit, nil
-}
-
-func assignCollectedBagMatches(results []collectedMatchResult, criteria []collectedMatchCriteria, rooms []collectedMatchRoom, now, batchLimit int64) {
-	type roomUse struct{ count, limit int64 }
-	usage := make(map[string]roomUse)
-	for i := range results {
-		result := &results[i]
-		if result.Status != "" {
-			continue
-		}
-		effectiveLimit := func(webRID string) int64 {
-			limit := criteria[i].roomLimit
-			if batchLimit > 0 {
-				limit = min(limit, batchLimit)
-			}
-			if use := usage[webRID]; use.limit > 0 {
-				limit = min(limit, use.limit)
-			}
-			return limit
-		}
-		matched := criteria[i].matchResultWithUsage(rooms, now, func(webRID string) bool {
-			return usage[webRID].count < effectiveLimit(webRID)
-		})
-		matched.RequestID = result.RequestID
-		*result = matched
-		if result.Room == nil {
-			continue
-		}
-		limit := effectiveLimit(result.Room.WebRID)
-		usage[result.Room.WebRID] = roomUse{count: usage[result.Room.WebRID].count + 1, limit: limit}
-	}
-}
-
-func (s *server) matchCollectedBagRooms(w http.ResponseWriter, r *http.Request) {
-	input := body(r)
-	results, criteria, batchLimit, err := parseCollectedBagMatchRequests(input)
-	if err != nil {
-		write(w, response{Code: 400, Message: err.Error()})
-		return
-	}
-
-	now := time.Now().Unix()
-	rooms, err := readCollectedMatchRooms(r.Context(), s.db, currentUser(r).UserID, now)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	assignCollectedBagMatches(results, criteria, rooms, now, batchLimit)
-	write(w, response{Code: 200, Data: map[string]any{"results": results}})
 }
 
 func readCollectedMatchRooms(ctx context.Context, db liveLotteryQueryer, owner, now int64) ([]collectedMatchRoom, error) {

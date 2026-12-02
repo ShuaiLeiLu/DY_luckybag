@@ -12,6 +12,19 @@ import (
 // daily history boundaries, and Feishu notifications.
 var beijingZone = time.FixedZone("UTC+08", 8*60*60)
 
+func reportSlot(reference time.Time, minute int) time.Time {
+	local := reference.In(beijingZone)
+	return time.Date(local.Year(), local.Month(), local.Day(), minute/60, minute%60, 0, 0, beijingZone)
+}
+
+func nextReportSlot(reference time.Time, minute int) time.Time {
+	slot := reportSlot(reference, minute)
+	if !slot.After(reference) {
+		return slot.AddDate(0, 0, 1)
+	}
+	return slot
+}
+
 func readID(value any) (int64, bool) {
 	id, err := strconv.ParseInt(fmt.Sprint(value), 10, 64)
 	return id, err == nil && id > 0

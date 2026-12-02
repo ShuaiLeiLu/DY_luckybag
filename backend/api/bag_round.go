@@ -1,13 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"math"
 	"math/rand/v2"
-	"net/http"
 )
-
-const maxBagRoundValue = 1_000_000_000_000
 
 type bagRoundState struct {
 	Slot      *string `json:"bagSlot"`
@@ -33,28 +29,9 @@ type bagRoundResult struct {
 	State bagRoundState    `json:"state"`
 }
 
-type bagRoundInspection struct {
-	bagRoundResult
-	SpendGuard   *string `json:"spendGuard"`
-	RequestScope string  `json:"requestScope"`
-}
-
 func newBagRound() bagRoundState {
 	seed := int64(rand.Float64() * (math.MaxUint32 - 1))
 	return bagRoundState{Seed: max(1, seed)}
-}
-
-func bagRoundNumber(values map[string]any, name string) (int64, bool) {
-	value, supplied := values[name]
-	if !supplied {
-		return 0, true
-	}
-	number, ok := value.(json.Number)
-	if !ok {
-		return 0, false
-	}
-	parsed, err := number.Int64()
-	return parsed, err == nil && parsed >= 0 && parsed <= maxBagRoundValue
 }
 
 func bagRoundCursorStep(mix bagMix, cursor int64) int64 {
@@ -214,75 +191,4 @@ func bagRoundRequestScope(plan bagPlan, slot *string) string {
 		return "fansClubOnly"
 	}
 	return "freeOnly"
-}
-
-func inspectBagRound(w http.ResponseWriter, request *http.Request) {
-	values := body(request)
-	config, configOK := values["config"].(map[string]any)
-	input, stateOK := values["state"].(map[string]any)
-	if !configOK || !stateOK {
-		write(w, response{Code: 400, Message: "轮次诊断需要模板和状态两个 JSON 对象"})
-		return
-	}
-	var state bagRoundState
-	if slot := input["bagSlot"]; slot != nil {
-		text, ok := slot.(string)
-		if !ok || (text != "free" && text != "paid") {
-			write(w, response{Code: 400, Message: "测试槽位须为 free、paid 或 null"})
-			return
-		}
-		state.Slot = &text
-	}
-	var cycleTime, cycleCount int64
-	for _, field := range []struct {
-		values map[string]any
-		name   string
-		target *int64
-	}{
-		{input, "bagSlotCursor", &state.Cursor}, {input, "bagSlotSeed", &state.Seed},
-		{input, "bagFreeRunTime", &state.FreeTime}, {input, "bagPaidRunTime", &state.PaidTime},
-		{input, "bagFreeCount", &state.FreeCount}, {input, "bagPaidCount", &state.PaidCount},
-		{input, "cycleLotteryRunTime", &cycleTime}, {input, "cycleLotteryParticipationCount", &cycleCount},
-	} {
-		number, ok := bagRoundNumber(field.values, field.name)
-		if !ok {
-			write(w, response{Code: 400, Message: field.name + " 须为 0 至 1 万亿的整数"})
-			return
-		}
-		*field.target = number
-	}
-	plan := resolveBagPlan(config)
-	legacyBudget, hasLegacyBudget := values["budget"]
-	if hasLegacyBudget {
-		// Earlier desktop versions sent scalar test budgets with no per-slot quota.
-		budget, ok := legacyBudget.(map[string]any)
-		if !ok {
-			write(w, response{Code: 400, Message: "测试预算须为 JSON 对象"})
-			return
-		}
-		plan.Time, plan.Count = nil, nil
-		zero := 0.0
-		for _, field := range []struct {
-			name   string
-			target **bagBudget
-		}{{"time", &plan.Time}, {"count", &plan.Count}} {
-			number, valid := bagRoundNumber(budget, field.name)
-			if !valid {
-				write(w, response{Code: 400, Message: field.name + " 须为 0 至 1 万亿的整数"})
-				return
-			}
-			if number != 0 {
-				*field.target = &bagBudget{Free: &zero, Paid: &zero}
-			}
-		}
-	}
-	result := evaluateBagRound(plan, state, cycleTime, cycleCount)
-	if hasLegacyBudget {
-		result.State.Seed = max(state.Seed, 1)
-	}
-	write(w, response{Code: 200, Data: bagRoundInspection{
-		bagRoundResult: result,
-		SpendGuard:     resolveBagSpendGuard(plan, config, input),
-		RequestScope:   bagRoundRequestScope(plan, result.Round.Slot),
-	}})
 }

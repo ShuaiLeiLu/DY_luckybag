@@ -66,7 +66,6 @@ func main() {
 	if err := s.activateFeishuDailyReports(ctx, activatedAt); err != nil {
 		log.Fatal(err)
 	}
-	go s.runDailyScheduler(ctx)
 	go s.runTaskSchedules(ctx, activatedAt)
 	go s.runScheduleFeishuNotices(ctx)
 	go s.runFeishuDailyReports(ctx)

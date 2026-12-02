@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"math"
 	"math/big"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -224,13 +223,4 @@ func bagJSONNumber(value any) float64 {
 		return 0
 	}
 	return math.NaN()
-}
-
-func previewBagPlan(w http.ResponseWriter, request *http.Request) {
-	config, ok := body(request)["config"].(map[string]any)
-	if !ok || config == nil {
-		write(w, response{Code: 400, Message: "福袋计划预览需要 JSON 对象作为模板内容"})
-		return
-	}
-	write(w, response{Code: 200, Data: resolveBagPlan(config)})
 }

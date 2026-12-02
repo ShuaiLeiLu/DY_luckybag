@@ -118,49 +118,6 @@ func redBagMetricValue(fields map[string]any, name, originalName string) any {
 	return fields[originalName]
 }
 
-func (criteria *collectedRedBagCriteria) readFilter(name string, value any) bool {
-	switch name {
-	case "redBagType":
-		kind, ok := readID(value)
-		if !ok || (kind != diamondRedBagType && kind != giftRedBagType) {
-			return false
-		}
-		criteria.kind = int(kind)
-	case "redBagSubTypes":
-		items, ok := value.([]any)
-		if !ok || len(items) == 0 {
-			return false
-		}
-		for _, item := range items {
-			subtype, _ := item.(string)
-			if collectedRedBagSubtypeType(subtype) == 0 {
-				return false
-			}
-			criteria.subtypes = append(criteria.subtypes, subtype)
-		}
-	case "minPrizeCount", "maxPrizeCount", "minCopiesCount", "minAverageDiamond", "maxAverageDiamond":
-		number, ok := readNonnegativeFloat(value)
-		if !ok {
-			return false
-		}
-		switch name {
-		case "minPrizeCount":
-			criteria.minPrize = &number
-		case "maxPrizeCount":
-			criteria.maxPrize = &number
-		case "minCopiesCount":
-			criteria.minCopies = &number
-		case "minAverageDiamond":
-			criteria.minAverage = &number
-		case "maxAverageDiamond":
-			criteria.maxAverage = &number
-		}
-	default:
-		return false
-	}
-	return true
-}
-
 func (criteria collectedRedBagCriteria) valid() bool {
 	if len(criteria.subtypes) == 0 ||
 		!validOptionalNonnegative(criteria.minPrize) ||

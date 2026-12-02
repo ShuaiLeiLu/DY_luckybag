@@ -13,23 +13,16 @@ func TestAPIRouteTablePolicy(t *testing.T) {
 		"user/login":               true,
 		"user/unbindByCredentials": true,
 	}
-	wantRaw := map[string]bool{
-		"history/importSQLite": true,
-		"templates/import":     true,
-	}
 	wantAuthedNone := map[string]bool{
 		"user/logout":      true,
 		"user/getUserInfo": true,
-	}
-	wantUnlimited := map[string]bool{
-		"history/importSQLite": true,
 	}
 	for path, route := range apiRoutes {
 		if route.handler == nil {
 			t.Errorf("apiRoutes[%q] has no handler", path)
 		}
 		switch route.body {
-		case apiBodyNone, apiBodyJSON, apiBodyRaw:
+		case apiBodyNone, apiBodyJSON:
 		default:
 			t.Errorf("apiRoutes[%q] has invalid body policy %d", path, route.body)
 		}
@@ -42,31 +35,15 @@ func TestAPIRouteTablePolicy(t *testing.T) {
 		if !route.public && (route.body == apiBodyNone) != wantAuthedNone[path] {
 			t.Errorf("apiRoutes[%q] authenticated apiBodyNone = %v, want %v", path, route.body == apiBodyNone, wantAuthedNone[path])
 		}
-		if (route.body == apiBodyRaw) != wantRaw[path] {
-			t.Errorf("apiRoutes[%q].body = %v, want raw = %v", path, route.body, wantRaw[path])
-		}
-		if route.unlimitedBody != wantUnlimited[path] {
-			t.Errorf("apiRoutes[%q].unlimitedBody = %v, want %v", path, route.unlimitedBody, wantUnlimited[path])
-		}
 	}
 	for path := range wantPublic {
 		if _, ok := apiRoutes[path]; !ok {
 			t.Errorf("apiRoutes is missing public route %q", path)
 		}
 	}
-	for path := range wantRaw {
-		if _, ok := apiRoutes[path]; !ok {
-			t.Errorf("apiRoutes is missing raw-body route %q", path)
-		}
-	}
 	for path := range wantAuthedNone {
 		if _, ok := apiRoutes[path]; !ok {
 			t.Errorf("apiRoutes is missing authenticated body-none route %q", path)
-		}
-	}
-	for path := range wantUnlimited {
-		if _, ok := apiRoutes[path]; !ok {
-			t.Errorf("apiRoutes is missing unlimited-body route %q", path)
 		}
 	}
 }

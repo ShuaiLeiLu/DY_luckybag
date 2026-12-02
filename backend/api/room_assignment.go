@@ -209,9 +209,14 @@ func matchTaskRoom(criteria collectedMatchCriteria, rooms []collectedMatchRoom, 
 		for _, id := range skippedIDs {
 			skipped[id] = true
 		}
-		rooms = slices.DeleteFunc(rooms, func(room collectedMatchRoom) bool {
-			return room.kind == criteria.kind && skipped[roomActivityID(&room)]
-		})
+		filtered := make([]collectedMatchRoom, 0, len(rooms))
+		for _, room := range rooms {
+			if room.kind == criteria.kind && skipped[roomActivityID(&room)] {
+				continue
+			}
+			filtered = append(filtered, room)
+		}
+		rooms = filtered
 	}
 	return criteria.matchResult(rooms, now)
 }

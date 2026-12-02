@@ -52,13 +52,6 @@ func TestReadTaskScheduleFields(t *testing.T) {
 	if plan, err := readTaskScheduleFields(explicitTest, nil); err != nil || plan.Execution != "test" {
 		t.Fatalf("explicit test execution = %#v, %v", plan, err)
 	}
-	legacy := map[string]any{
-		"id": "legacy-1", "name": "旧版计划", "groupIds": []any{"A"}, "templateId": "template-1",
-		"startTime": "08:00", "endTime": "10:00",
-	}
-	if plan, ok := parseLegacySchedulePlan(legacy); !ok || plan.Execution != liveScheduleExecution {
-		t.Fatalf("legacy plan execution = %#v, %v", plan, ok)
-	}
 
 	crossMidnight := map[string]any{
 		"name": "跨夜任务", "groupIds": []any{"A"}, "startTime": "23:00", "endTime": "01:00",

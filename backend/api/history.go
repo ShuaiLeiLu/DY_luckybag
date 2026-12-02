@@ -24,7 +24,6 @@ type historyRecord struct {
 }
 
 const historyPageSize = 25
-const maxHistoryBatch = 1000
 
 type historyQuerier interface {
 	dailyQuerier
@@ -32,58 +31,11 @@ type historyQuerier interface {
 }
 
 func historyKind(kind string) bool {
-	return kind == "daily" || kind == "winning" || kind == "gift" || kind == "gift_batch"
+	return kind == "daily" || kind == "winning" || kind == "gift"
 }
 
 func historyText(value string, maxLength int) bool {
 	return utf8.RuneCountInString(value) <= maxLength && !strings.ContainsRune(value, 0)
-}
-
-func decodeHistory(value any) ([]historyRecord, error) {
-	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > maxHistoryBatch {
-		return nil, errors.New("每次导入 1–1000 条记录")
-	}
-	records := make([]historyRecord, 0, len(items))
-	for _, value := range items {
-		item, ok := value.(map[string]any)
-		if !ok {
-			return nil, errors.New("记录必须是 JSON 对象")
-		}
-		kind, _ := item["kind"].(string)
-		date, _ := item["occurredAt"].(string)
-		group, _ := item["group"].(string)
-		name, nameOK := item["item"].(string)
-		number, numberOK := item["quantity"].(json.Number)
-		quantity, quantityErr := number.Int64()
-		occurredAt, dateErr := time.Parse(time.RFC3339, date)
-		name, group = strings.TrimSpace(name), strings.TrimSpace(group)
-		if !historyKind(kind) || dateErr != nil || !nameOK || name == "" || !historyText(name, 160) || !historyText(group, 120) || !numberOK || quantityErr != nil || quantity < 0 || quantity > 1_000_000_000 {
-			return nil, errors.New("请检查记录类别、RFC 3339 时间、分组、名称和数量")
-		}
-		for key, field := range item {
-			switch key {
-			case "kind", "occurredAt", "item", "quantity":
-			case "group":
-				if _, ok := field.(string); !ok {
-					return nil, errors.New("分组必须是文本")
-				}
-			default:
-				return nil, errors.New("记录含有未定义字段")
-			}
-		}
-		records = append(records, historyRecord{Kind: kind, OccurredAt: occurredAt.UTC().Truncate(time.Microsecond), Group: group, Item: name, Quantity: quantity})
-	}
-	return records, nil
-}
-
-func (s *server) importHistory(w http.ResponseWriter, request *http.Request) {
-	records, err := decodeHistory(body(request)["records"])
-	if err != nil {
-		write(w, response{Code: 400, Message: err.Error()})
-		return
-	}
-	s.saveHistory(w, request, records)
 }
 
 func legacyHistoryKey(record historyRecord) string {
@@ -93,8 +45,6 @@ func legacyHistoryKey(record historyRecord) string {
 		field = "detail_key"
 	case "gift":
 		field = "record_key"
-	case "gift_batch":
-		field = "batch_key"
 	default:
 		return ""
 	}
@@ -104,39 +54,6 @@ func legacyHistoryKey(record historyRecord) string {
 		return ""
 	}
 	return key
-}
-
-func (s *server) saveHistory(w http.ResponseWriter, request *http.Request, records []historyRecord) {
-	if len(records) == 0 {
-		write(w, response{Code: 200, Data: map[string]int64{"inserted": 0, "duplicates": 0}})
-		return
-	}
-	ctx := request.Context()
-	userID := currentUser(request).UserID
-	transaction, err := s.db.Begin(ctx)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	defer transaction.Rollback(ctx)
-	if _, err := transaction.Exec(ctx, `select id from users where id=$1 for no key update`, userID); err != nil {
-		serverError(w, err)
-		return
-	}
-	var inserted int64
-	for _, record := range records {
-		count, err := insertHistoryRecord(ctx, transaction, userID, record)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		inserted += count
-	}
-	if err := transaction.Commit(ctx); err != nil {
-		serverError(w, err)
-		return
-	}
-	write(w, response{Code: 200, Data: map[string]int64{"inserted": inserted, "duplicates": int64(len(records)) - inserted}})
 }
 
 func insertHistoryRecord(ctx context.Context, tx pgx.Tx, userID int64, record historyRecord) (int64, error) {
@@ -153,8 +70,6 @@ func insertHistoryRecord(ctx context.Context, tx pgx.Tx, userID int64, record hi
 				 and md5(legacy_details->>'detail_key')=md5($9) and (legacy_details->>'detail_key') collate "C"=$9)
 				or (kind='gift' and jsonb_typeof(legacy_details->'record_key')='string'
 				 and md5(legacy_details->>'record_key')=md5($9) and (legacy_details->>'record_key') collate "C"=$9)
-				or (kind='gift_batch' and jsonb_typeof(legacy_details->'batch_key')='string'
-				 and md5(legacy_details->>'batch_key')=md5($9) and (legacy_details->>'batch_key') collate "C"=$9)
 			)
 		) on conflict (user_id,kind,fingerprint) do nothing`,
 		userID, record.Kind, fingerprint[:], record.OccurredAt, record.Group, record.Item, record.Quantity, record.LegacyDetails, legacyHistoryKey(record))
@@ -228,14 +143,8 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
-	var winnings *winningStatistics
 	var winOverview *winningOverview
 	if kind == "winning" && total > 0 {
-		winnings, err = s.winningStatistics(ctx, filter, arguments)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
 		winOverview, err = s.queryWinningOverview(ctx, filter, arguments)
 		if err != nil {
 			serverError(w, err)
@@ -265,7 +174,7 @@ func (s *server) listHistory(w http.ResponseWriter, request *http.Request) {
 	}
 	write(w, response{Code: 200, Data: map[string]any{
 		"records": records, "total": total, "quantity": quantity, "page": page, "pageSize": pageSize,
-		"giftStatistics": gifts, "winningStatistics": winnings, "winningOverview": winOverview,
+		"giftStatistics": gifts, "winningOverview": winOverview,
 	}})
 }
 
