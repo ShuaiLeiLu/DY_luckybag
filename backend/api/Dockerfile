@@ -1,4 +1,5 @@
-FROM golang:1.23-alpine AS build
+ARG GO_IMAGE=golang:1.23-alpine
+FROM ${GO_IMAGE} AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY *.go ./

@@ -1,0 +1,2 @@
+deploy/production/* text eol=lf
+.github/workflows/*.yml text eol=lf

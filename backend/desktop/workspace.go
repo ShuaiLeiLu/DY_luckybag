@@ -14,7 +14,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const apiOrigin = "http://127.0.0.1:8788"
+// GitHub Actions supplies the production origin through the linker.
+var apiOrigin = "http://127.0.0.1:8788"
 
 type apiResponse struct {
 	Code      int             `json:"code"`
@@ -170,7 +171,7 @@ func (workspace *Workspace) requestWithToken(ctx context.Context, method, route,
 	}
 	response, err := workspace.client.Do(request)
 	if err != nil {
-		return apiResponse{Code: 503, Message: "无法连接本地 Go 服务，请检查 Docker 容器。", Retryable: true}
+		return apiResponse{Code: 503, Message: "无法连接工作台 API，请检查网络和服务状态。", Retryable: true}
 	}
 	defer response.Body.Close()
 	var result apiResponse

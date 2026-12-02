@@ -85,6 +85,14 @@ docker compose pull postgres
 
 如果 Docker 镜像仓库暂时不可达，但 Go 依赖已缓存且本机有 PostgreSQL 镜像，可以用 `./scripts/build-local-api.ps1` 编译并打包后端，再用 `docker compose up -d --no-build --pull never --wait` 启动。该构建脚本不拉取基础镜像。
 
+## 生产部署与 GitHub Release
+
+推送到 `main` 会触发 [Production release](.github/workflows/production.yml)。GitHub Actions 测试并构建 Linux API 镜像，把镜像推到 GHCR，同时将仓库变量 `PRODUCTION_API_ORIGIN` 编译进 Windows 客户端。服务器按镜像摘要更新，健康检查通过后，GitHub 发布 `prod-<运行编号>`，包含 Windows ZIP、SHA-256 和生产镜像信息。
+
+生产 API 地址为 `https://47.102.96.126`。从 GitHub Release 下载并解压 `Zhisuan-Windows-x64.zip`，运行 `start-production.ps1` 即可安装随包提供的 Playwright 运行时并启动客户端。生产客户端连接服务器，Windows 需要 WebView2 Runtime。
+
+生产服务器在 `/opt/zhisuan` 运行 [Docker Compose](deploy/production/compose.yml)，由 Caddy 管理 HTTPS。服务器的 `.env` 配置 `API_HOST`、`IMAGE_REPOSITORY` 和随机生成的 `POSTGRES_PASSWORD`，PostgreSQL 数据保存在 `zhisuan-production_postgres-data` 卷中。GitHub `production` 环境保存 `PRODUCTION_SSH_KEY` 和 `PRODUCTION_SSH_HOST_KEY`，该密钥在服务器仅可调用 `deploy.sh` 执行发布。修改 Compose、Caddy 或部署脚本时，需要同步更新服务器上的对应文件。
+
 ## 已验证能力
 
 - 本机注册、登录、退出和账号数据隔离。本地账号与原软件账号相互独立；没有原服务邀请码，也不代表获得原服务授权。密码用 bcrypt 存储，会话凭据保留在桌面主进程，不暴露给页面。
