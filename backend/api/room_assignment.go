@@ -22,7 +22,7 @@ type assignedTaskRoom struct {
 	RoomLoadTimeoutSeconds    int64                `json:"roomLoadTimeoutSeconds,omitempty"`
 	LotteryFindTimeoutSeconds int64                `json:"lotteryFindTimeoutSeconds,omitempty"`
 	RedBagFindTimeoutSeconds  int64                `json:"redBagFindTimeoutSeconds,omitempty"`
-	AutoPauseLive             bool                 `json:"autoPauseLive,omitempty"`
+	AutoPauseLive             bool                 `json:"autoPauseLive"`
 	CloseBrowserAfterBagOpen  bool                 `json:"closeBrowserAfterBagOpen,omitempty"`
 	CloseBrowserWhenNoMatch   bool                 `json:"closeBrowserWhenNoMatch,omitempty"`
 	DisableBalanceCheck       bool                 `json:"disableBalanceCheck,omitempty"`
@@ -442,6 +442,7 @@ func (s *server) assignTaskRoom(w http.ResponseWriter, r *http.Request) {
 				assignment.LotteryFindTimeoutSeconds = findSeconds
 			}
 		}
+		assignment.AutoPauseLive = true
 		_ = json.Unmarshal(paused, &assignment.AutoPauseLive)
 		_ = json.Unmarshal(closeAfterDraw, &assignment.CloseBrowserAfterBagOpen)
 		if tx != nil {

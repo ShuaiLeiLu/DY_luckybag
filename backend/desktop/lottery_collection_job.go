@@ -16,7 +16,8 @@ const defaultCollectionThreads = 5
 
 const collectionFeedPath = "/webcast/feed/"
 const collectionFeedURL = liveHome + "webcast/feed/" + liveBrowserQuery +
-	"&enter_from=page_refresh&channel=channel_pc_web&request_tag_from=web&need_map=1&liveid=1&is_draw=1&inner_from_drawer=0" +
+	"&enter_from=page_refresh&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_platform=Win32&browser_name=Chrome&browser_version=114.0.0.0" +
+	"&channel=channel_pc_web&request_tag_from=web&need_map=1&liveid=1&is_draw=1&inner_from_drawer=0" +
 	"&custom_count=8&action=load_more&action_type=loadmore&enter_source=web_homepage_hot_web_live_card&source_key=web_homepage_hot_web_live_card"
 
 const (

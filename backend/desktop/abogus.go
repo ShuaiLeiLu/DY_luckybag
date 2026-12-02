@@ -337,7 +337,7 @@ func generateABogusWithEntropy(rawURL, data, userAgent string, ent abogusEntropy
 func signDouyinCollectionURL(baseURL, cookieHeader, userAgent string) string {
 	msToken := collectionCookieValue(cookieHeader, "msToken")
 	if msToken == "" {
-		msToken = buildDouyinMsToken(107)
+		msToken = buildDouyinMsToken(120)
 	}
 	sep := "&"
 	if !strings.Contains(baseURL, "?") {

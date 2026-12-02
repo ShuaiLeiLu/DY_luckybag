@@ -43,13 +43,13 @@ func TestPureHTTPCollectionFeedAndDetailsWithABogus(t *testing.T) {
 			return
 		}
 		q := r.URL.Query()
-		if q.Get("msToken") != "cktoken99" || len(q.Get("a_bogus")) < 100 {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/webcast/feed/":
+			if q.Get("a_bogus") != "" || q.Get("msToken") != "" || r.Header.Get("Referer") != liveHome {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			sawFeedSig = true
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"status_code": 0,
@@ -59,7 +59,8 @@ func TestPureHTTPCollectionFeedAndDetailsWithABogus(t *testing.T) {
 						"data": map[string]any{
 							"id_str":                 "999001",
 							"user_count":             120,
-							"others":                 map[string]any{"web_data": map[string]any{"additional_stream_url": nil}},
+							"owner":                  map[string]any{"web_rid": "777001"},
+							"others":                 map[string]any{"web_enter_benefit_point_data": map[string]any{"has_ongoing_lottery": true, "has_ongoing_lucky_money": true}},
 							"lottery_finish_time":    futureEnd,
 							"has_commerce_goods":     false,
 							"room_view_stats":        map[string]any{"display_value": 120},
@@ -72,7 +73,11 @@ func TestPureHTTPCollectionFeedAndDetailsWithABogus(t *testing.T) {
 				},
 			})
 		case "/webcast/lottery/melon/lottery_info/":
-			sawLotterySig = q.Get("room_id") == "999001" && q.Get("query_from") == "4"
+			if q.Get("msToken") != "cktoken99" || len(q.Get("a_bogus")) < 100 || r.Header.Get("Referer") != liveHome+"777001" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			sawLotterySig = q.Get("room_id") == "999001" && q.Get("query_from") == "1"
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"status_code": 0,
 				"data": map[string]any{
@@ -90,6 +95,10 @@ func TestPureHTTPCollectionFeedAndDetailsWithABogus(t *testing.T) {
 				},
 			})
 		case "/webcast/luckybox/box/list/":
+			if q.Get("a_bogus") != "" || r.Header.Get("Referer") != liveHome+"777001" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			sawRedBagSig = q.Get("room_id") == "999001"
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"status_code": 0,
@@ -113,9 +122,9 @@ func TestPureHTTPCollectionFeedAndDetailsWithABogus(t *testing.T) {
 
 	ctx := context.Background()
 	cookie := "sessionid=ok; msToken=cktoken99"
-	rooms, status, err := readCollectionFeedHTTP(ctx, server.URL+"/webcast/feed/?aid=6383", cookie)
-	if err != nil || status != http.StatusOK || !sawFeedSig {
-		t.Fatalf("readCollectionFeedHTTP status=%d err=%v sawSig=%v rooms=%+v", status, err, sawFeedSig, rooms)
+	rooms, scanned, status, err := readCollectionFeedHTTP(ctx, server.URL+"/webcast/feed/?aid=6383", cookie)
+	if err != nil || status != http.StatusOK || !sawFeedSig || scanned != 1 || len(rooms.Lottery) != 1 || len(rooms.RedBag) != 1 {
+		t.Fatalf("readCollectionFeedHTTP status=%d scanned=%d err=%v sawSig=%v rooms=%+v", status, scanned, err, sawFeedSig, rooms)
 	}
 	entry := browserRoomEntry{RoomID: "999001", OnlineTotal: json.RawMessage(`120`)}
 	activities, denial := readCollectionRoomDetailsHTTP(ctx, server.URL+"/", cookie, "777001", entry, collectLottery|collectRedBag)

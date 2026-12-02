@@ -18,6 +18,8 @@ import (
 const (
 	httpCollectVisitDelayMin = 200 * time.Millisecond
 	httpCollectVisitDelayMax = 700 * time.Millisecond
+	httpCollectFeedDelayMin  = 1500 * time.Millisecond
+	httpCollectFeedDelayMax  = 3500 * time.Millisecond
 )
 
 type httpCollectionCookiePool struct {
@@ -48,16 +50,29 @@ func (pool *httpCollectionCookiePool) invalidate(cookie string) int {
 	return len(pool.cookies)
 }
 
-func readCollectionHTTPBody(ctx context.Context, endpoint, cookieHeader string, maxBytes int64) ([]byte, int, error) {
+func readCollectionHTTPBody(ctx context.Context, endpoint, cookieHeader, referer string, signABogus bool, secCHUA string, maxBytes int64) ([]byte, int, error) {
 	callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	signedURL := signDouyinCollectionURL(endpoint, cookieHeader, collectionCookieAccountUserAgent)
-	request, err := http.NewRequestWithContext(callCtx, http.MethodGet, signedURL, nil)
+	targetURL := endpoint
+	if signABogus {
+		targetURL = signDouyinCollectionURL(endpoint, cookieHeader, collectionCookieAccountUserAgent)
+	}
+	request, err := http.NewRequestWithContext(callCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, 0, err
 	}
 	for name, value := range collectionCookieAccountHeaders(cookieHeader) {
 		request.Header.Set(name, value)
+	}
+	request.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en-GB;q=0.8,en-US;q=0.7,en;q=0.6")
+	request.Header.Set("Cache-Control", "no-cache")
+	request.Header.Set("Pragma", "no-cache")
+	request.Header.Set("Sec-CH-UA-Platform", `"Windows"`)
+	if secCHUA != "" {
+		request.Header.Set("Sec-CH-UA", secCHUA)
+	}
+	if referer != "" {
+		request.Header.Set("Referer", referer)
 	}
 	response, err := collectionCookieHTTPClient.Do(request)
 	if err != nil {
@@ -84,21 +99,26 @@ func readCollectionHTTPBody(ctx context.Context, endpoint, cookieHeader string, 
 	return body, http.StatusOK, nil
 }
 
-func readCollectionFeedHTTP(ctx context.Context, endpoint, cookieHeader string) (collectionRoomIDs, int, error) {
-	body, status, err := readCollectionHTTPBody(ctx, endpoint, cookieHeader, 2<<20)
+func readCollectionFeedHTTP(ctx context.Context, endpoint, cookieHeader string) (collectionRoomIDs, int, int, error) {
+	// 1:1 with 2.0.10 worker.jsc getLiveRoom: /webcast/feed/ is NOT signed with a_bogus/msToken.
+	body, status, err := readCollectionHTTPBody(
+		ctx, endpoint, cookieHeader, liveHome, false,
+		`"Chromium";v="130", "Not:A - Brand";v="24"`, 2<<20,
+	)
 	if err != nil {
-		return collectionRoomIDs{}, 0, err
+		return collectionRoomIDs{}, 0, 0, err
 	}
 	if status == http.StatusTooManyRequests {
-		return collectionRoomIDs{rateLimited: true}, status, nil
+		return collectionRoomIDs{rateLimited: true}, 0, status, nil
 	}
 	if status != http.StatusOK {
-		return collectionRoomIDs{}, status, nil
+		return collectionRoomIDs{}, 0, status, nil
 	}
 	var reply collectionFeedResponse
 	if json.Unmarshal(body, &reply) != nil || reply.StatusCode == nil {
-		return collectionRoomIDs{}, 0, errors.New("invalid feed JSON")
+		return collectionRoomIDs{}, 0, 0, errors.New("invalid feed JSON")
 	}
+	scanned := len(reply.Data)
 	rooms, _ := reply.rooms()
 	unverified := func(id string) bool {
 		_, ok := rooms.entries[id]
@@ -106,7 +126,7 @@ func readCollectionFeedHTTP(ctx context.Context, endpoint, cookieHeader string) 
 	}
 	rooms.Lottery = slices.DeleteFunc(rooms.Lottery, unverified)
 	rooms.RedBag = slices.DeleteFunc(rooms.RedBag, unverified)
-	return rooms, http.StatusOK, nil
+	return rooms, scanned, http.StatusOK, nil
 }
 
 func readCollectionRoomDetailsHTTP(ctx context.Context, baseOrigin, cookieHeader, webRID string, entry browserRoomEntry, wanted collectionKinds) (activities browserActivities, denial int) {
@@ -116,19 +136,36 @@ func readCollectionRoomDetailsHTTP(ctx context.Context, baseOrigin, cookieHeader
 	if baseOrigin == "" {
 		baseOrigin = liveHome
 	}
+	roomReferer := liveHome + webRID
 	for _, detail := range []struct {
-		kind  collectionKinds
-		path  string
-		extra string
+		kind       collectionKinds
+		path       string
+		query      string
+		signABogus bool
+		secCHUA    string
 	}{
-		{collectLottery, lotteryDetailsPath, "&enter_from=web_live&room_id=" + entry.RoomID + "&query_from=4"},
-		{collectRedBag, redBagDetailsPath, "&enter_from=web_live&room_id=" + entry.RoomID},
+		{
+			// 1:1 with 2.0.10 worker.jsc getLotteryInfo: query_from=1 + msToken + a_bogus + Referer live.douyin.com/<webRid>.
+			kind:       collectLottery,
+			path:       lotteryDetailsPath,
+			query:      "?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&enter_from=web_live&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=143.0.0.0&room_id=" + entry.RoomID + "&query_from=1",
+			signABogus: true,
+			secCHUA:    `"Google Chrome";v="143", "Chromium";v="143", "Not A(Brand";v="24"`,
+		},
+		{
+			// 1:1 with 2.0.10 worker.jsc getRedBagInfo: no a_bogus + Referer live.douyin.com/<webRid>.
+			kind:       collectRedBag,
+			path:       redBagDetailsPath,
+			query:      "?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&enter_from=web_live&cookie_enabled=true&screen_width=1680&screen_height=1050&browser_language=zh-CN&browser_platform=MacIntel&browser_name=Chrome&browser_version=142.0.0.0&room_id=" + entry.RoomID,
+			signABogus: false,
+			secCHUA:    `"Google Chrome";v="142", "Chromium";v="142", "Not A(Brand";v="24"`,
+		},
 	} {
 		if wanted&detail.kind == 0 || ctx.Err() != nil {
 			continue
 		}
-		endpoint := baseOrigin + strings.TrimPrefix(detail.path, "/") + liveBrowserQuery + detail.extra
-		body, status, err := readCollectionHTTPBody(ctx, endpoint, cookieHeader, 2<<20)
+		endpoint := baseOrigin + strings.TrimPrefix(detail.path, "/") + detail.query
+		body, status, err := readCollectionHTTPBody(ctx, endpoint, cookieHeader, roomReferer, detail.signABogus, detail.secCHUA, 2<<20)
 		if err != nil || status == 0 {
 			continue
 		}
@@ -245,7 +282,7 @@ func (workspace *Workspace) scanHTTPCollectionLoop(ctx context.Context, job *lot
 		job.state.AvailableCK = remaining
 		workspace.mu.Unlock()
 
-		roomIDs, status, err := readCollectionFeedHTTP(ctx, collectionFeedURL, ck)
+		roomIDs, scanned, status, err := readCollectionFeedHTTP(ctx, collectionFeedURL, ck)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -268,6 +305,10 @@ func (workspace *Workspace) scanHTTPCollectionLoop(ctx context.Context, job *lot
 			}
 			continue
 		}
+		if scanned > 0 {
+			// 1:1 with 2.0.10 worker.jsc: increment collectCount immediately when /webcast/feed/ returns rooms.
+			report(scanned, 0, 0)
+		}
 
 		switch scope {
 		case "lottery":
@@ -276,7 +317,7 @@ func (workspace *Workspace) scanHTTPCollectionLoop(ctx context.Context, job *lot
 			roomIDs.Lottery = nil
 		}
 
-		delay := collectionRoundInterval
+		delay := httpCollectFeedDelayMin + mrand.N(httpCollectFeedDelayMax-httpCollectFeedDelayMin)
 		if len(roomIDs.Lottery)+len(roomIDs.RedBag) > 0 {
 			pending, checkErr := workspace.uncollectedActivityRooms(ctx, token, roomIDs)
 			switch {
@@ -289,9 +330,7 @@ func (workspace *Workspace) scanHTTPCollectionLoop(ctx context.Context, job *lot
 					if ctx.Err() == nil {
 						upload.add(a)
 					}
-				}, func(checked int) {
-					report(checked, 0, 0)
-				}); rateLimited {
+				}, func(int) {}); rateLimited {
 					return errCollectionRateLimited
 				}
 			}

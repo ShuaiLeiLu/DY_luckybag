@@ -88,7 +88,7 @@
         ? settings?.[field] !== false
         : settings?.[field] === true;
     }
-    syncAutoPauseControls(settings?.autoPauseLive === true);
+    syncAutoPauseControls(settings?.autoPauseLive !== false);
     for (const [id, field] of Object.entries(diagnosticsSeconds)) {
       const seconds = settings?.[field];
       get(id).value = Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 300 ? seconds : '';

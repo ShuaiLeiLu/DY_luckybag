@@ -16,7 +16,7 @@ func TestTaskVideoPauseReleasesReplacedPlayers(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = isolated.Close() })
 	destination := liveHome + "12345"
-	const html = `<!doctype html><div id="player"></div><div id="GiftTrayLayout"></div><div id="TipsLayout"></div>
+	const html = `<!doctype html><div id="player"></div><canvas id="danmu" width="640" height="360"></canvas><div data-e2e="quality-selector"><div><span>HD</span></div><div id="low-q" onclick="window.lowQualityClicks=(window.lowQualityClicks||0)+1;this.firstChild.style.background='rgb(1, 2, 3)'"><span>SD</span></div></div><div data-e2e="hour-rank-entrance"></div><div class="Le05kxO_ WDEuOF0B"></div><div id="GiftTrayLayout"></div><div id="TipsLayout"></div>
 		<script>
 		window.originalPlay = function () { return Promise.resolve('started'); };
 		window.replacePlayer = () => {
@@ -61,19 +61,24 @@ func TestTaskVideoPauseReleasesReplacedPlayers(t *testing.T) {
 	}
 	values, err := page.Evaluate(`async () => {
 		const video = document.querySelector('video');
+		const canvas = document.querySelector('#danmu');
 		return [window.__zhisuanLocalPausedPlayback.size, video.paused, video.muted, await video.play() === undefined,
-			lastRemoved.play === originalPlay, lastRemoved.muted, !!document.querySelector('#GiftTrayLayout, #TipsLayout')];
+			lastRemoved.play === originalPlay, lastRemoved.muted,
+			!!document.querySelector('div[data-e2e="hour-rank-entrance"], .Le05kxO_.WDEuOF0B, #GiftTrayLayout, #TipsLayout'),
+			canvas.width, canvas.height, canvas.style.display, window.lowQualityClicks];
 	}`)
-	if err != nil || fmt.Sprint(values) != "[1 true true true true false false]" {
-		t.Fatalf("tracked players, active pause/mute/play stop, old player restoration/mute, layout present = %v, err = %v", values, err)
+	if err != nil || fmt.Sprint(values) != "[1 true true true true false false 1 1 none 1]" {
+		t.Fatalf("low-power room state = %v, err = %v", values, err)
 	}
 	configureTaskVideoPlayback(page, destination, false)
 	values, err = page.Evaluate(`async () => {
 		const video = document.querySelector('video');
-		return [await video.play(), video.muted, !!window.__zhisuanLocalPauseVideoTimer, !!window.__zhisuanLocalPausedPlayback];
+		const canvas = document.querySelector('#danmu');
+		return [await video.play(), video.muted, !!window.__zhisuanLocalPauseVideoTimer, !!window.__zhisuanLocalPausedPlayback,
+			canvas.width, canvas.height, canvas.style.display];
 	}`)
-	if err != nil || fmt.Sprint(values) != "[started false false false]" {
-		t.Fatalf("player after disabling pause = %v, err = %v", values, err)
+	if err != nil || fmt.Sprint(values) != "[started false false false 640 360 ]" {
+		t.Fatalf("player/canvas after disabling pause = %v, err = %v", values, err)
 	}
 }
 
