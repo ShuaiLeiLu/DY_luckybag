@@ -1161,14 +1161,11 @@ get('auth-form').addEventListener('submit', event => {
   if (!/^[a-zA-Z0-9]+$/.test(userName)) { message('auth-message', '用户名只能包含英文字母和数字', true); return; }
   if (!password) { message('auth-message', '请输入密码', true); return; }
   if (password.length < 6 || password.length > 20) { message('auth-message', '密码长度在 6 到 20 个字符', true); return; }
-  const inviteCode = get('invite-code')?.value ?? '';
-  if (registerMode) {
-    if (!inviteCode.trim()) { message('auth-message', '请输入邀请码', true); return; }
-    if (inviteCode.trim().length > 64) { message('auth-message', '邀请码格式不正确', true); return; }
-  }
+  const inviteCode = (get('invite-code')?.value ?? '').trim();
+  if (registerMode && inviteCode.length > 64) { message('auth-message', '邀请码格式不正确', true); return; }
   void run(get('auth-submit'), 'auth-message', async () => {
     if (registerMode) {
-      await invoke('register', { userName, password, inviteCode: inviteCode.trim() });
+      await invoke('register', { userName, password, inviteCode });
       setAuthMode(false);
       get('username').value = userName;
       get('password').value = password;

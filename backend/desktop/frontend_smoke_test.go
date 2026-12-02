@@ -71,6 +71,20 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 
+	if _, err := page.Evaluate(`() => {
+		get('auth-tab-register').click();
+		get('username').value = 'LocalQA01';
+		get('password').value = 'test-password';
+		get('auth-form').requestSubmit();
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := page.WaitForFunction(`() => window.smokeRegistration?.userName === 'LocalQA01' &&
+		window.smokeRegistration.inviteCode === '' && get('auth-submit').textContent === '立即登录'`, nil,
+		playwright.PageWaitForFunctionOptions{Timeout: playwright.Float(5000)}); err != nil {
+		t.Fatalf("registration without an invitation code did not return to login: %v", err)
+	}
+
 	value, err := page.Evaluate(`async () => {
 		authenticated = true;
 		resetHistory();
@@ -151,8 +165,12 @@ func TestFrontendLoadsWithoutErrors(t *testing.T) {
 
 const frontendSmokeBridge = `
 window.mygo = {
-  call: async (method, action) => {
+  call: async (method, action, payload) => {
     if (method === 'Workspace.WindowAlwaysOnTop') return { code: 200, data: false };
+    if (action === 'register') {
+      window.smokeRegistration = payload;
+      return { code: 200, data: {} };
+    }
     if (action === 'listTaskSchedules' || action === 'listBrowserGroups' ||
         action === 'saveTaskSchedule' || action === 'setTaskScheduleEnabled' || action === 'removeTaskSchedule') {
       return { code: 200, data: [] };
