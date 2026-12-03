@@ -1,6 +1,6 @@
 # 系统架构地图
 
-基线日期：2026-12-02。当前仓库约 3.03 万行 Go（桌面 70 文件 18,994 行、API 60 文件 11,339 行）、5,089 行前端脚本、2,298 行分层样式表和 168 个 Go 测试函数。全部 50 条 API 路由、27 条前端代理路由和 31 个桌面导出 RPC 均与真实业务 1:1 双向对齐，零废弃/夹具/迁移代码残留。
+当前 Compose 使用 Rust API，保留原有 50 条业务路由。正式桌面仍由 MyGo 和 WebView2 承载，Rust 桌面宿主已加入工作区用于迁移验证。
 
 ## 0. 工作区布局
 
@@ -9,7 +9,8 @@ C:\workspace\dy\
 ├─ qihang-replica\        # 复刻软件主仓库
 │  ├─ frontend\web\       # 前端静态资源（index.html + 11 JS + 7 CSS）
 │  ├─ backend\desktop\    # 桌面宿主、任务执行、Playwright/BitBrowser、纯 HTTP 采集
-│  ├─ backend\api\        # 独立 Go API 与 PostgreSQL 业务规则
+│  ├─ backend\rust-api\    # Rust API、数据库迁移与容器镜像
+│  ├─ backend\rust-desktop\ # Rust WebView2 宿主和桌面桥接
 │  ├─ docs\               # PRD、功能目录、架构文档与 ADR
 │  ├─ scripts\            # 构建、验证、离线包与工作区检查脚本
 │  └─ build\              # 生成产物，不属于源码
@@ -28,7 +29,7 @@ C:\workspace\dy\
 │                                                     │    │    │       │
 │                             HTTP 127.0.0.1:8788 ◄───┘    │    │       │
 │                                     ▼                    │    │       │
-│                              backend/api                 │    │       │
+│                              backend/rust-api            │    │       │
 │                                     │                    │    │       │
 │                                     ▼                    ▼    ▼       │
 │                                PostgreSQL         BitBrowser /        │
@@ -46,19 +47,20 @@ C:\workspace\dy\
 | `frontend/web/` | 桌面界面、表单、列表和视图状态 | 页面 DOM、草稿、选中项、视图状态、设计令牌 | `invoke(action)`、`Workspace.*` 绑定 | 直接访问 HTTP API、数据库、Playwright 或绕过 `invoke` 调 `Workspace.Request` |
 | `frontend/embed.go` | 把前端静态资源嵌入桌面二进制 | 静态资源清单 | `embed` | 业务逻辑 |
 | `backend/desktop/` | MyGo 窗口、任务执行（`liveTaskRunner`）、Playwright/BitBrowser 浏览器控制、纯 HTTP/浏览器采集、桌面会话 | 登录 token、Playwright/BitBrowser 会话、采集/直播运行态、窗口置顶文件 | `frontend`、本机 API、Playwright、BitBrowser API、文件系统 | 直接访问 PostgreSQL、原厂远程服务 |
-| `backend/api/` | 本地 HTTP API、持久化、匹配规则、调度、日报与通知 | PostgreSQL schema、模板、计划、历史、采集房间、直播任务状态机 | PostgreSQL、飞书 Webhook | 导入桌面模块、操作 Playwright/BitBrowser |
+| `backend/rust-desktop/` | 迁移中的 WebView2 宿主、本机 API 调用和 BitBrowser 目录 | 预览窗口的登录会话、WebView2 配置和原生绑定 | `frontend/web`、本机 API、BitBrowser API、Windows 平台接口 | 直接访问 PostgreSQL |
+| `backend/rust-api/` | 本地 HTTP API、持久化、匹配规则、调度、日报与通知 | PostgreSQL schema、模板、计划、历史、采集房间、直播任务状态机 | PostgreSQL、飞书 Webhook | 导入桌面模块、操作 Playwright/BitBrowser |
 | `docs/` | 产品、证据和架构说明 | 架构地图与 ADR | 无 | 运行时代码 |
 | `scripts/` | 构建、验证、离线包和启动工具 | 发布与校验流程 | 根目录配置、Docker | 业务状态 |
 
 ## 3. 依赖规则
 
 1. 依赖方向固定为：`frontend → desktop → api → PostgreSQL`，以及 `desktop → BitBrowser / Playwright / 抖音接口`。
-2. `backend/api` 不得导入 `zhisuan.local/desktop/...`；`backend/desktop` 不得导入 `zhisuan.local/server`。
+2. 桌面与 API 分进程部署，通过本机 HTTP 和 JSON 通信。
 3. 前端不得直接调用 API 的 HTTP 路径；所有 HTTP API 代理必须经由 `workspace.js` 的 `invoke(action, payload)`；桌面原生能力经由静态字面量 `window.mygo.call('Workspace.*')`。
 4. 桌面端不保存可恢复的业务真相。模板、计划、历史、采集房间、浏览器目录和直播任务以 PostgreSQL 为准。
 5. 桌面端只保存执行期状态和本机文件状态（例如 Playwright 资料目录、BitBrowser 元数据缓存、窗口置顶）。
 6. API 不感知 WebView2、Playwright 页面、BitBrowser 或桌面窗口句柄。
-7. API 端口和默认数据库 DSN 在桌面、Compose、Dockerfile 和本地构建脚本中必须一致，由 `configuration_test.go` 锁定。
+7. API 默认使用 `8788`，Compose 将端口发布给本机桌面。`configuration_test.go` 检查端口、数据库目标和离线构建入口。
 
 ## 4. 调用契约链
 
@@ -71,13 +73,13 @@ backend/desktop/routes.go      workspaceRoutes（双向校验，零死路由）
 backend/desktop/workspace.go   Workspace.Request
         │  "/api/lottery/taskTemplateSave"
         ▼
-backend/api/router.go          apiRoutes（50 条，策略表唯一真相：handler/public/body，全量 1 MiB 限流）
+backend/rust-api/src/lib.rs    dispatch（50 条业务路径，JSON 正文上限 1 MiB）
         │
         ▼
 handler → PostgreSQL
 ```
 
-桌面与 API 间的 12 组核心边界 DTO 由 `backend/desktop/dto_contract_test.go` 跨包 AST 递归展开并校对字段契约。
+`backend/desktop/dto_contract_test.go` 通过隔离 Rust HTTP 服务验证现有桌面使用的登录、目录、分房、状态和定时派发数据。
 
 ## 5. 技术栈
 
@@ -86,9 +88,10 @@ handler → PostgreSQL
 | 桌面壳 | MyGo + WebView2 | `github.com/egoist/mygo v0.10.0` |
 | 桌面 Go | Go | `go 1.27.3`，根模块 `zhisuan.local/desktop` |
 | 浏览器自动化 | Playwright Go + BitBrowser Local API | `v0.6100.0`，Chromium 运行时 1.61.1 |
-| API | Go | `go 1.23`，模块 `zhisuan.local/server` |
+| API | Rust / Axum | `backend/rust-api/` |
+| Rust 桌面宿主 | Rust / Tao / Wry | `backend/rust-desktop/`，Windows WebView2 |
 | 数据库 | PostgreSQL | 16-alpine，Docker Compose |
-| 数据访问 | pgx v5 | `backend/api`（仅保留 `pgx/v5` 与 `x/crypto` 两个直接依赖） |
+| 数据访问 | SQLx | Rust API 的 PostgreSQL 连接池与事务 |
 | 前端 | 原生 HTML / 7 层 CSS / 11 模块 JS（无构建链） | `frontend/web/` |
 | 发布与验证 | MyGo + Docker + PowerShell | `scripts/`、`build/` |
 
@@ -97,12 +100,10 @@ handler → PostgreSQL
 | 文件 | 行数 | 当前状态 | 说明 |
 | --- | ---: | --- | --- |
 | `backend/desktop/live_lottery_task.go` + `live_lottery_runner.go` | 317 + 456 | 已拆分 | 原 581 行 `executeLiveLotteryTask` 已拆分为 `liveTaskRunner` 阶段方法与主状态循环 |
-| `backend/api/live_lottery_http.go` | 424 | 已拆分 | 原 273 行 `updateLiveLotteryTask` 已拆分为 `parse` / `control` / `attempt` / `alerts` 四阶段 |
 | `backend/desktop/live_red_bag_browser.go` | 719 | 观察 | 单文件在 800 行预算内；`runBrowserRedBag` 涉及多段 iframe/ElementHandle 身份绑定（见 ADR-0004） |
 | `backend/desktop/live_lottery_browser.go` | 653 | 观察 | 单文件在 800 行预算内；`runBrowserLottery` 与平台回执监听强相关，保持稳定 |
-| `backend/api/live_lottery_tasks.go` / `live_lottery_batch.go` | 717 / 717 | 观察 | 均在 800 行预算内；事务状态机高度内聚 |
 | `frontend/web/workspace.js` | 2008 | 预算 2050 | 承载登录、模板编辑与任务主编排；视图私有状态已归还各自模块 |
-| `frontend/web/workspace.css` | 1454 | 预算 1600 | 已删除约 550 行死样式与重复覆写；设计令牌与 7 层级联均已自动校验 |
+| `frontend/web/workspace.css` | 589 | 预算 700 | 按 `docs/design/DESIGN.md` 整份重写（ADR-0007）；设计规则由 `TestFrontendDesignRules` 自动校验 |
 
 ## 7. 非目标
 

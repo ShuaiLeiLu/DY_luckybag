@@ -4,7 +4,7 @@
 
 | 状态 | 权威来源 | 持久化 | 读取方 | 写入方 |
 | --- | --- | --- | --- | --- |
-| 本地用户、密码、会话、设备解绑 | `backend/api` + PostgreSQL `users` / `local_sessions` | PostgreSQL | 桌面登录、API 鉴权 | API |
+| 本地用户、密码、会话、设备解绑 | `backend/rust-api` + PostgreSQL `users` / `local_sessions` | PostgreSQL | 桌面登录、API 鉴权 | API |
 | 模板、模板别名 | `task_templates` / `task_template_aliases` | PostgreSQL | 前端模板页、桌面任务启动 | API |
 | 全局诊断与窗口排列配置 | `diagnostics` | PostgreSQL | 前端 `workspace-settings.js`（唯一前端持有者）、桌面任务/排列 | API（前端统一经 `workspace-settings.js` 的 `loadDiagnosticsSettings` / `patchDiagnosticsSettings` 读写） |
 | JSON 键值存储（如 BitBrowser API 配置） | `json_store` | PostgreSQL | 桌面/前端 | API |

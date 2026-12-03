@@ -1,7 +1,7 @@
 package main
 
 // workspaceRoutes is the canonical action-to-API-path table for the desktop
-// bridge. frontend invoke(action) names and backend/api dispatch paths are
+// bridge. frontend invoke(action) names and Rust API dispatch paths are
 // checked against it by architecture_test.go.
 var workspaceRoutes = map[string]string{
 	"register":                "/api/user/register",

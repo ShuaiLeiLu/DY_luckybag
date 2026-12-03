@@ -1,11 +1,12 @@
 ﻿param(
     [string]$Destination,
-    [string]$PlaywrightRuntimeArchive
+    [string]$PlaywrightRuntimeArchive,
+    [string]$ReleaseDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$release = Join-Path $project 'build\windows-amd64'
+$release = if ($ReleaseDirectory) { (Resolve-Path -LiteralPath $ReleaseDirectory).Path } else { Join-Path $project 'build\windows-amd64' }
 $metadata = Get-Content -LiteralPath (Join-Path $project 'mygo.json') -Raw | ConvertFrom-Json
 if (!$Destination) { $Destination = Join-Path $project "build\offline-windows-amd64-$($metadata.version)" }
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
@@ -13,9 +14,8 @@ if (Test-Path -LiteralPath $Destination) { throw "目标目录已存在：$Desti
 
 $executable = Join-Path $release "$($metadata.name).exe"
 $installer = Join-Path $release "$($metadata.slug)-setup-$($metadata.version)-amd64.exe"
-$browserRuntime = Join-Path $env:LOCALAPPDATA 'ZhisuanLocal\PlaywrightRuntime\1.61.1'
 foreach ($file in $executable, $installer) {
-    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "请先构建 MyGo Windows 产物：$file" }
+    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "请先构建 Windows 产物：$file" }
 }
 $requiredRuntimeEntries = @(
     'driver/node.exe',
@@ -46,6 +46,7 @@ if ($PlaywrightRuntimeArchive) {
     $PlaywrightRuntimeArchive = (Resolve-Path -LiteralPath $PlaywrightRuntimeArchive -ErrorAction Stop).Path
     Test-RuntimeArchive $PlaywrightRuntimeArchive
 } else {
+    $browserRuntime = Join-Path $env:LOCALAPPDATA 'ZhisuanLocal\PlaywrightRuntime\1.61.1'
     if (!(Test-Path -LiteralPath (Join-Path $browserRuntime 'driver\node.exe') -PathType Leaf) -or
         !(Test-Path -LiteralPath (Join-Path $browserRuntime 'browsers\chromium-1228\chrome-win64\chrome.exe') -PathType Leaf)) {
         throw "请先安装智算专用的 Playwright Chromium 运行时：$browserRuntime"
@@ -104,6 +105,8 @@ try {
         Test-RuntimeArchive $browserArchive
     }
     Copy-Item -LiteralPath $executable, $installer -Destination $Destination
+    $loader = Join-Path $release 'WebView2Loader.dll'
+    if (Test-Path -LiteralPath $loader -PathType Leaf) { Copy-Item -LiteralPath $loader -Destination $Destination }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-offline.ps1') -Destination $Destination
     $configuration | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $Destination 'compose.json') -Encoding utf8
     @'
