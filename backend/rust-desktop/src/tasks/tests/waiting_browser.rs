@@ -31,6 +31,10 @@ impl Assignment {
     }
 
     fn matched(self, key: Option<&str>, activity: &str) {
+        self.matched_with_load_timeout(key, activity, 1);
+    }
+
+    fn matched_with_load_timeout(self, key: Option<&str>, activity: &str, seconds: u64) {
         let end = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -39,7 +43,7 @@ impl Assignment {
         let mut data = json!({
             "requestId": "1",
             "status": "STRICT_MATCH",
-            "roomLoadTimeoutSeconds": 1,
+            "roomLoadTimeoutSeconds": seconds,
             "room": {"webRid": "177", "roomId": "456", "endTime": end, "type": 3},
         });
         data["room"][activity] = json!("1");
@@ -619,15 +623,19 @@ async fn chromium_rematches_after_a_second_navigation_failure_and_replaces_the_f
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn chromium_rematches_immediately_on_an_http_error() {
     let mut fixture = Fixture::with_room(RoomLoads::HttpError).await;
+    // This case tests an HTTP response. The timeout cases keep the one-second budget.
     fixture
         .assignment(BROWSER_TIMEOUT, 1)
         .await
-        .matched(Some("first"), "lotteryId");
+        .matched_with_load_timeout(Some("first"), "lotteryId", 5);
     fixture.update("assigned").await;
     fixture.navigation("room").await;
     let next_room = fixture.assignment(BROWSER_TIMEOUT, 1).await;
     assert_eq!(next_room.request["skippedActivityIds"], json!(["1"]));
-    assert!(fixture.navigations.try_recv().is_err());
+    assert_eq!(
+        fixture.navigations.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    );
     fixture.finish(Some(next_room)).await;
 }
 

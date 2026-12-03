@@ -429,12 +429,13 @@ async fn arranges_real_chromium_windows_in_all_three_modes() {
     let b = local_slot(&workspace, SECOND);
     let before = current_bounds(&b).await;
     let unrelated = b.lock().await;
+    // Use a width above Chromium's Windows minimum for the exact bounds assertion.
     let one = timeout(
         Duration::from_secs(3),
         arrange_call(
             &workspace,
             json!({
-                "mode":"box","ids":[1,1],"startX":13,"startY":18,"width":487,"height":390
+                "mode":"box","ids":[1,1],"startX":13,"startY":18,"width":537,"height":390
             }),
         ),
     )
@@ -447,7 +448,7 @@ async fn arranges_real_chromium_windows_in_all_three_modes() {
         Bounds {
             left: 13,
             top: 18,
-            width: 487,
+            width: 537,
             height: 390
         }
     );
