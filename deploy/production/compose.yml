@@ -3,6 +3,7 @@ name: zhisuan-production
 services:
   api:
     image: ${API_IMAGE:?required}
+    container_name: zhisuan-api
     restart: unless-stopped
     read_only: true
     environment:
@@ -19,24 +20,10 @@ services:
       timeout: 3s
       retries: 20
 
-  caddy:
-    image: ${IMAGE_REPOSITORY:?required}:runtime-caddy-2.11.9-alpine
-    restart: unless-stopped
-    environment:
-      API_HOST: ${API_HOST:?required}
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-
-volumes:
-  caddy-data:
-  caddy-config:
-
 networks:
+  default:
+    external: true
+    name: zhisuan-production_default
   database:
     name: ${DATABASE_NETWORK:?existing PostgreSQL Docker network required}
     external: true

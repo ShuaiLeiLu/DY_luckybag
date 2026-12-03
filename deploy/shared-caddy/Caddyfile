@@ -1,0 +1,31 @@
+{
+	default_sni {$PUBLIC_HOST}
+	auto_https disable_redirects
+}
+
+(public_ip_tls) {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+}
+
+http://{$PUBLIC_HOST} {
+	redir https://{$PUBLIC_HOST}{uri} 308
+}
+
+https://{$PUBLIC_HOST} {
+	import public_ip_tls
+	reverse_proxy zhisuan-api:8788
+}
+
+https://{$PUBLIC_HOST}:8443 {
+	import public_ip_tls
+	@desktop_bridge path /internal/desktop /internal/desktop/*
+	respond @desktop_bridge 404
+	reverse_proxy fingerbox-backend:54545 {
+		flush_interval -1
+	}
+}
