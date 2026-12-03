@@ -629,13 +629,20 @@ async fn arrange_provider(
     } else {
         external.sort_unstable_by(compare);
     }
-    let (path, payload) = if mode == Mode::Flexable {
+    let (path, payload, selected_count) = if mode == Mode::Flexable {
         let seqs: Vec<_> = external
             .iter()
             .map(|item| item.window.seq)
             .filter(|seq| *seq > 0)
             .collect();
-        ("/windowbounds/flexable", json!({"seqlist":seqs}))
+        if seqs.is_empty() {
+            return Ok(0);
+        }
+        (
+            "/windowbounds/flexable",
+            json!({"seqlist":seqs,"orderBy":if layout.descending {"desc"} else {"asc"}}),
+            seqs.len(),
+        )
     } else {
         let ids: Vec<_> = external.iter().map(|item| &item.id).collect();
         let size = if mode == Mode::Diagonal {
@@ -651,12 +658,17 @@ async fn arrange_provider(
                 "spaceX":layout.spacing_x,"spaceY":layout.spacing_y,"offsetX":layout.offset_x,"offsetY":layout.offset_y,
                 "orderBy":if layout.descending { "desc" } else { "asc" }
             }),
+            ids.len(),
         )
     };
-    endpoint
+    let receipt = endpoint
         .post(client, path, &payload, bitbrowser::TIMEOUT)
         .await?;
-    Ok(external.len())
+    Ok(receipt["arranged"]
+        .as_u64()
+        .map_or(selected_count, |count| {
+            count.min(selected_count as u64) as usize
+        }))
 }
 
 impl Opened {

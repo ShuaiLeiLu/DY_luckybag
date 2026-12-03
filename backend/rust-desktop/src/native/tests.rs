@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
 use super::{
-    APP_DOCUMENT, Call, DocumentCall, DocumentLifetime, Method, Reply, Request, StatusCode, WEB,
-    WebContext, asset, change_pin, complete, enable_zoom_control, header, trusted_page, window,
-    workbench_page, workbench_webview,
+    Call, DocumentCall, DocumentLifetime, Method, Reply, Request, StatusCode, WEB, WebContext,
+    asset, change_pin, complete, enable_zoom_control, header, trusted_page, window, workbench_page,
+    workbench_webview,
 };
 use tao::{
     event::Event,
@@ -174,7 +174,7 @@ fn workbench_replacement_document_retires_the_previous_ipc_call() {
         let view = workbench_page(&mut context, &documents)
             .with_initialization_script_for_main_only(
                 r#"window.addEventListener('load', async () => {
-                    const reply = await window.mygo.call('Workspace.WindowAlwaysOnTop');
+                    const reply = await window.mygo.call('Workspace.ReloadProbe');
                     if (reply.data === 'new document') window.ipc.postMessage('reload-ok');
                 });"#,
                 true,
@@ -186,9 +186,9 @@ fn workbench_replacement_document_retires_the_previous_ipc_call() {
                 }
                 if request.body() == "reload-ok" {
                     let _ = proxy.send_event(ReloadEvent::Finished);
-                } else if let Some((document, call)) = documents
-                    .capture()
-                    .zip(Call::parse(&source, request.body()))
+                } else if let Some(call) = Call::parse(&source, request.body())
+                    && call.method == "Workspace.ReloadProbe"
+                    && let Some(document) = documents.capture()
                 {
                     let _ = proxy.send_event(ReloadEvent::Call(document, call));
                 }
@@ -217,8 +217,7 @@ fn workbench_replacement_document_retires_the_previous_ipc_call() {
                         );
                     } else {
                         previous = Some((document, call));
-                        view.load_url(APP_DOCUMENT.trim_end_matches("index.html"))
-                            .unwrap();
+                        view.reload().unwrap();
                     }
                 }
                 Event::UserEvent(ReloadEvent::Finished) => {

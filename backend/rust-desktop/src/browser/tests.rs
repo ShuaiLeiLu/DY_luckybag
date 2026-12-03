@@ -1010,7 +1010,10 @@ async fn attaches_to_bitbrowser_cdp_and_closes_only_its_managed_profile() {
         updated.data,
         json!({"mode":"flexable","arranged":1,"provider":"bitbrowser"})
     );
-    assert_eq!(sequences.try_recv().unwrap(), json!({"seqlist":[63]}));
+    assert_eq!(
+        sequences.try_recv().unwrap(),
+        json!({"seqlist":[63],"orderBy":"asc"})
+    );
 
     let (replacement_layouts, mut replacement_calls) = tokio::sync::mpsc::unbounded_channel();
     let replacement = Server::run(

@@ -184,8 +184,13 @@ async fn routes_all_bitbrowser_modes_and_uses_only_the_signed_in_selection() {
                 let applied = applied.clone();
                 move |headers: HeaderMap, Json(body): Json<Value>| {
                     assert_eq!(headers["x-api-key"], "provider-test-token");
+                    let receipt = if body["orderBy"] == "desc" {
+                        json!({"success":true,"data":{"arranged":0}})
+                    } else {
+                        json!({"success":true})
+                    };
                     applied.lock().unwrap().push(body);
-                    async { Json(json!({"success":true})) }
+                    async { Json(receipt) }
                 }
             })),
     ).await;
@@ -226,12 +231,21 @@ async fn routes_all_bitbrowser_modes_and_uses_only_the_signed_in_selection() {
     let flexable = arrange_call(&workspace, json!({"mode":"flexable","ids":[4,5,6,777]})).await;
     assert_eq!(
         flexable.data,
-        json!({"mode":"flexable","arranged":3,"provider":"bitbrowser"})
+        json!({"mode":"flexable","arranged":2,"provider":"bitbrowser"})
     );
     let unnumbered = arrange_call(&workspace, json!({"mode":"flexable","ids":[6]})).await;
     assert_eq!(
         unnumbered.data,
-        json!({"mode":"flexable","arranged":1,"provider":"bitbrowser"})
+        json!({"mode":"flexable","arranged":0,"provider":"bitbrowser"})
+    );
+    let refused = arrange_call(
+        &workspace,
+        json!({"mode":"flexable","ids":[4,5],"orderBy":"desc"}),
+    )
+    .await;
+    assert_eq!(
+        refused.data,
+        json!({"mode":"flexable","arranged":0,"provider":"bitbrowser"})
     );
     let provider_error =
         arrange_call(&workspace, json!({"mode":"box","ids":[4],"startX":99})).await;
@@ -253,8 +267,8 @@ async fn routes_all_bitbrowser_modes_and_uses_only_the_signed_in_selection() {
     assert_eq!(records[1]["height"], 600);
     assert_eq!(records[1]["offsetX"], 29);
     assert_eq!(records[1]["offsetY"], 47);
-    assert_eq!(records[2], json!({"seqlist":[11,22]}));
-    assert_eq!(records[3], json!({"seqlist":[]}));
+    assert_eq!(records[2], json!({"seqlist":[11,22],"orderBy":"asc"}));
+    assert_eq!(records[3], json!({"seqlist":[22,11],"orderBy":"desc"}));
     assert_eq!(records.len(), 5);
 }
 
@@ -307,7 +321,10 @@ async fn known_provider_windows_can_arrange_without_reloading_the_group_catalog(
         reply.data,
         json!({"mode":"flexable","arranged":1,"provider":"bitbrowser"})
     );
-    assert_eq!(layouts.try_recv().unwrap(), json!({"seqlist":[27]}));
+    assert_eq!(
+        layouts.try_recv().unwrap(),
+        json!({"seqlist":[27],"orderBy":"asc"})
+    );
     assert!(catalog_reads.try_recv().is_err());
 }
 

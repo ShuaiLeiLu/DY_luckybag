@@ -14,24 +14,35 @@
 
 ```powershell
 git pull --ff-only origin main
-docker compose up -d --build --wait
 cargo build --release --locked -p zhisuan-desktop
 .\scripts\package-rust-desktop.ps1 -Executable .\target\release\zhisuan-desktop.exe
 ```
 
-在独立空 PostgreSQL 库上验证注册、登录和三套内置模板。安装和升级由 Windows 接手方确认。Playwright 运行时准备和离线包导出见 [README](../README.md#rust-桌面构建与验收)。
+在独立空 PostgreSQL 库上验证注册、登录和三套内置模板。仓库默认 Compose 配置使用固定容器名和持久卷。验收时为 PostgreSQL 和 API 使用独立容器，并为 PostgreSQL 新建数据卷。桌面连接本机的 `127.0.0.1:8788`，该端口应由本次验收 API 提供。启动 API 前先确认测试库的 `public` schema 中有 0 张表，健康检查通过后再验证首次迁移。安装和升级由 Windows 接手方确认。Playwright 运行时准备和离线包导出见 [README](../README.md#rust-桌面构建与验收)。
 
 ## 真机与第三方验收
 
 1. 验证 WebView2 登录页、原生桥接、重载和窗口尺寸。最小化后再启动应用，确认已有窗口恢复置前并继续工作。
-2. 使用已获准的测试账号核对 BitBrowser 连接、目录同步、窗口操作、异常及离线处理。通过测试接收方核对飞书通知和日报。
+2. 使用已获准的测试账号核对 BitBrowser 连接、目录同步、窗口操作、异常及离线处理。使用本机智纹浏览器时，在工作台的浏览器配置明确填写 `127.0.0.1` 和 `54545`，并使用智纹配置的 Local API Token。登录智纹桌面后，核对打开、排列、关闭和离线提示。通过测试接收方核对飞书通知和日报。
 3. 接通授权采集接口后，分别验证手工 CK 和 BitBrowser 采集。检查福袋和红包入库、跨轮去重、停止后迟到数据以及分房与回执。账号凭据在应用内输入，验收记录使用脱敏日志。
 
-在交互式 Windows 桌面会话运行原生测试。
+在交互式 Windows 桌面会话运行原生测试。WebView2 用例各在独立测试进程运行。隔离启动桌面时，使用较短的临时目录，确保完整的 MyGo socket 路径少于 100 字节。
 
 ```powershell
 cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop instance::tests:: -- --test-threads 1
-cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop native::tests:: -- --include-ignored --test-threads 1
+$tests = cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop -- --list |
+    Select-String '^native::tests::(\w+): test$'
+foreach ($test in $tests) {
+    $name = $test.Matches[0].Groups[1].Value
+    cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop "native::tests::$name" -- --exact --include-ignored
+    if ($LASTEXITCODE -ne 0) { throw "原生验收失败：$name" }
+}
 ```
 
 记录提交 ID、Windows 和 WebView2 版本、验收结果和日志位置。将当前 `503` 记为实现待完成。
+
+## 采集交接
+
+原 Go 桌面在 `backend/desktop/collection_http_worker.go` 和 `backend/desktop/collection_group_job.go` 组织两条纯 HTTP 路径。手工 CK 来自工具条。分组路径先读取用户选择的浏览器窗口。两条路径先取得房间列表及活动类型，由本机服务按账号和活动类型查重，再并发读取福袋和红包详情，最后将符合有效期的活动批量写入本机 API。停止信号随请求和上传队列传递。工作台收到采集启动成功回包后才启动直播任务。采集上传回执和后续参与、开奖的实际平台回执分别核对。
+
+接入平台授权接口后，使用测试库按两条来源分别核对入库、跨轮去重、停止后的迟到响应以及同场参与和开奖回执。
