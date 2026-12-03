@@ -1,31 +1,16 @@
 name: zhisuan-production
 
 services:
-  postgres:
-    image: ${IMAGE_REPOSITORY:?required}:runtime-postgres-16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: zhisuan
-      POSTGRES_DB: zhisuan
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "zhisuan", "-d", "zhisuan"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   api:
     image: ${API_IMAGE:?required}
     restart: unless-stopped
     read_only: true
     environment:
       PORT: "8788"
-      DATABASE_URL: postgres://zhisuan:${POSTGRES_PASSWORD:?required}@postgres:5432/zhisuan
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: ${DATABASE_URL:?existing PostgreSQL connection required}
+    networks:
+      - default
+      - database
     tmpfs:
       - /tmp:mode=1777,size=64m
     healthcheck:
@@ -48,6 +33,10 @@ services:
       - caddy-config:/config
 
 volumes:
-  postgres-data:
   caddy-data:
   caddy-config:
+
+networks:
+  database:
+    name: ${DATABASE_NETWORK:?existing PostgreSQL Docker network required}
+    external: true

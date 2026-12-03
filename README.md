@@ -91,7 +91,7 @@ docker compose pull postgres
 
 生产 API 地址为 `https://47.102.96.126`。从 GitHub Release 下载并解压 `Zhisuan-Windows-x64.zip`，运行 `start-production.ps1` 即可安装随包提供的 Playwright 运行时并启动客户端。生产客户端连接服务器，Windows 需要 WebView2 Runtime。
 
-生产服务器在 `/opt/zhisuan` 运行 [Docker Compose](deploy/production/compose.yml)，由 Caddy 管理 HTTPS。服务器的 `.env` 配置 `API_HOST`、`IMAGE_REPOSITORY` 和随机生成的 `POSTGRES_PASSWORD`，PostgreSQL 数据保存在 `zhisuan-production_postgres-data` 卷中。GitHub `production` 环境保存 `PRODUCTION_SSH_KEY` 和 `PRODUCTION_SSH_HOST_KEY`，该密钥在服务器仅可调用 `deploy.sh` 执行发布。修改 Compose、Caddy 或部署脚本时，需要同步更新服务器上的对应文件。
+生产服务器在 `/opt/zhisuan` 运行 [Docker Compose](deploy/production/compose.yml)，由 Caddy 管理 HTTPS。Go API 通过现有的 `sub2api_sub2api-network` 连接 `sub2api-postgres`，使用独立的 `zhisuan` 数据库和 `zhisuan_app` 账号。服务器的 `.env` 配置 `API_HOST`、`IMAGE_REPOSITORY`、`DATABASE_NETWORK` 和 `DATABASE_URL`。生产发布只管理 API 和 Caddy 容器，共享 PostgreSQL 由其原有 Compose 项目管理。GitHub `production` 环境保存 `PRODUCTION_SSH_KEY` 和 `PRODUCTION_SSH_HOST_KEY`，该密钥在服务器仅可调用 `deploy.sh` 执行发布。修改 Compose、Caddy 或部署脚本时，需要同步更新服务器上的对应文件。
 
 ## 已验证能力
 

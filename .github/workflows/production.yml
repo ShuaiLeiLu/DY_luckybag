@@ -43,16 +43,13 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          mirror() {
-            local source=$1 target="$IMAGE_REPOSITORY:$2"
-            if ! docker buildx imagetools inspect "$target" >/dev/null 2>&1; then
-              docker pull --platform linux/amd64 "$source"
-              docker tag "$source" "$target"
-              docker push "$target"
-            fi
-          }
-          mirror 'postgres:16-alpine@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30' runtime-postgres-16-alpine
-          mirror 'caddy:2.11.9-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424' runtime-caddy-2.11.9-alpine
+          caddy_source='caddy:2.11.9-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424'
+          caddy_image="$IMAGE_REPOSITORY:runtime-caddy-2.11.9-alpine"
+          if ! docker buildx imagetools inspect "$caddy_image" >/dev/null 2>&1; then
+            docker pull --platform linux/amd64 "$caddy_source"
+            docker tag "$caddy_source" "$caddy_image"
+            docker push "$caddy_image"
+          fi
           docker buildx build --platform linux/amd64 --push \
             --build-arg "GO_IMAGE=golang:$(go env GOVERSION | cut -c3-)-alpine" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
