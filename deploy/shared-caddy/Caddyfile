@@ -18,14 +18,16 @@ http://{$PUBLIC_HOST} {
 
 https://{$PUBLIC_HOST} {
 	import public_ip_tls
-	reverse_proxy zhisuan-api:8788
-}
 
-https://{$PUBLIC_HOST}:8443 {
-	import public_ip_tls
-	@desktop_bridge path /internal/desktop /internal/desktop/*
-	respond @desktop_bridge 404
-	reverse_proxy fingerbox-backend:54545 {
-		flush_interval -1
+	handle_path /fingerbox/* {
+		@desktop_bridge path /internal/desktop /internal/desktop/*
+		respond @desktop_bridge 404
+		reverse_proxy fingerbox-backend:54545 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy zhisuan-api:8788
 	}
 }

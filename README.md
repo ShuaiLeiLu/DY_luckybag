@@ -93,7 +93,7 @@ docker compose pull postgres
 
 生产服务器在 `/opt/zhisuan` 运行 [Docker Compose](deploy/production/compose.yml)，业务容器名为 `zhisuan-api`。Go API 通过已有的 Docker 网络连接 `postgres`，使用独立的 `zhisuan` 数据库和 `zhisuan_app` 账号。服务器的 `.env` 配置 `API_HOST`、`IMAGE_REPOSITORY`、`DATABASE_NETWORK` 和 `DATABASE_URL`。GitHub `production` 环境保存 `PRODUCTION_SSH_KEY` 和 `PRODUCTION_SSH_HOST_KEY`，该密钥在服务器仅可调用 `deploy.sh` 执行发布。
 
-[共享 Caddy](deploy/shared-caddy/compose.yml) 在服务器 `/opt/caddy` 独立运行，使用 `caddy` 容器和已有的证书卷。`443` 转发至 `zhisuan-api`，`8443` 转发至 `fingerbox-backend`。两个项目的发布流程分别管理自己的业务容器。更新 Compose、Caddy 配置或部署脚本时，需要同步服务器上对应目录的文件。
+[共享 Caddy](deploy/shared-caddy/compose.yml) 在服务器 `/opt/caddy` 独立运行，使用 `caddy` 容器和已有的证书卷。`80` 跳转到 HTTPS，两套 API 共用 `443`。`/fingerbox/` 下的请求转发至 `fingerbox-backend`，其余路径转发至 `zhisuan-api`。两个项目的发布流程分别管理自己的业务容器。更新 Compose、Caddy 配置或部署脚本时，需要同步服务器上对应目录的文件。
 
 ## 已验证能力
 
