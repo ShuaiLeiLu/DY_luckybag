@@ -65,7 +65,7 @@ func (queue *collectionUploadQueue) removePrefix(batch browserActivities) {
 }
 
 func collectionUploadPayload(batch browserActivities) (browserActivities, []byte, error) {
-	const maxRequestBytes = 1 << 20 // The local Go API's JSON body limit.
+	const maxRequestBytes = 1 << 20 // The local API's JSON body limit.
 	for {
 		payload, err := json.Marshal(batch)
 		if err != nil || len(payload) <= maxRequestBytes {

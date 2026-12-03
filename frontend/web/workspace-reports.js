@@ -161,11 +161,11 @@ function renderHistoryHeaders() {
       ['福袋中奖率', 'lottery_win_rate'],
       ['福袋获得', 'lottery_earned_diamonds'],
       ['福袋消耗', 'lottery_spent_diamonds'],
-      ['🧧参与', 'redpacket_participation_count'],
-      ['🧧中奖', 'redpacket_win_count'],
-      ['🧧中奖率', 'redpacket_win_rate'],
-      ['🧧获得', 'redpacket_earned_diamonds'],
-      ['🧧消耗', 'redpacket_spent_diamonds'],
+      ['红包参与', 'redpacket_participation_count'],
+      ['红包中奖', 'redpacket_win_count'],
+      ['红包中奖率', 'redpacket_win_rate'],
+      ['红包获得', 'redpacket_earned_diamonds'],
+      ['红包消耗', 'redpacket_spent_diamonds'],
       [multiDayAccount ? '累计获得' : '当日获得', 'daily_total_earned_diamonds'],
       ['钱包钻石', 'wallet_diamonds'],
     ];
@@ -285,7 +285,7 @@ function renderHistory(result) {
       const isRed = d.task_type === 'redBag' || d.source === 'liveRedBag';
       const typeCell = row.insertCell();
       const badge = document.createElement('span');
-      badge.className = isRed ? 'status-tag status-tag--error' : 'status-tag status-tag--running';
+      badge.className = 'status-tag';
       badge.textContent = isRed ? '红包' : '福袋';
       typeCell.append(badge);
       appendCell(row, d.participation_command || d.command || '-');

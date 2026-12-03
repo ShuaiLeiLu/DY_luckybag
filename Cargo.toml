@@ -1,0 +1,7 @@
+[workspace]
+members = ["backend/rust-api", "backend/rust-desktop"]
+resolver = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

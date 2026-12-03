@@ -16,8 +16,8 @@ services:
   api:
     image: zhisuan-api:0.1.291
     build:
-      context: ./backend/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/rust-api/Dockerfile
     container_name: zhisuan-api
     environment:
       PORT: "8788"

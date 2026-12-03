@@ -1,0 +1,8 @@
+**
+!Cargo.toml
+!Cargo.lock
+!backend/
+!backend/rust-api/
+!backend/rust-api/**
+!backend/rust-desktop/
+!backend/rust-desktop/**

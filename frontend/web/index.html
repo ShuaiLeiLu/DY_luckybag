@@ -25,6 +25,14 @@
   <script src="./workspace-schedules.js" defer></script>
 </head>
 <body>
+  <svg class="icon-sprite" width="0" height="0" aria-hidden="true">
+    <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1Z"/></symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="icon-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  </svg>
   <div id="loadingPage" class="loading-page" aria-live="polite">
     <div class="loading-shell">
       <div class="loading-title">智算</div>
@@ -36,19 +44,10 @@
   <div class="app-root">
     <!-- ==================== AUTH SCREEN (LoginWealthScene + login/index.vue) ==================== -->
     <section id="auth" class="auth-shell" aria-label="登录与注册">
-      <svg class="auth-background" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs>
-          <linearGradient id="qh-bg-grad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#092b56"/>
-            <stop offset="1" stop-color="#0878b9"/>
-          </linearGradient>
-        </defs>
-        <rect width="800" height="600" fill="url(#qh-bg-grad)" opacity="0.08"/>
-        <polygon points="400,70 690,300 400,530 110,300" fill="none" stroke="#0878b9" stroke-opacity="0.16" stroke-width="2"/>
-        <polygon points="400,130 610,300 400,470 190,300" fill="none" stroke="#0878b9" stroke-opacity="0.12" stroke-width="1.5"/>
-      </svg>
       <div class="auth-stage">
         <div class="auth-panel">
+          <h1 class="auth-title">智算</h1>
+          <p class="auth-lead">登录本地工作台</p>
           <div class="auth-tabs" role="tablist" aria-label="账号操作">
             <button id="auth-tab-login" type="button" class="auth-tab auth-tab--active" role="tab" aria-selected="true">登录</button>
             <button id="auth-tab-register" type="button" class="auth-tab" role="tab" aria-selected="false">注册</button>
@@ -57,28 +56,19 @@
             <div class="auth-field">
               <label for="username">用户名</label>
               <div class="input-affix">
-                <svg class="input-affix__icon" viewBox="64 64 896 896" width="13" height="13" aria-hidden="true">
-                  <path fill="currentColor" d="M858.5 763.6a374 374 0 00-80.6-119.5 375.63 375.63 0 00-119.5-80.6c-.4-.2-.8-.3-1.2-.5C719.5 518 760 444.7 760 362c0-137-111-248-248-248S264 225 264 362c0 82.7 40.5 156 102.8 201.1-.4.2-.8.3-1.2.5-44.8 18.9-85 46-119.5 80.6a375.63 375.63 0 00-80.6 119.5A371.7 371.7 0 00136 901.8a8 8 0 008 8.2h60c4.4 0 7.9-3.5 8-7.8 2-77.2 33-149.5 87.8-204.3 56.7-56.7 132-87.9 212.2-87.9s155.5 31.2 212.2 87.9C779 752.7 810 825 812 902.2c.1 4.4 3.6 7.8 8 7.8h60a8 8 0 008-8.2c-1-47.8-10.9-94.3-29.5-138.2zM512 534c-45.9 0-89.1-17.9-121.6-50.4S340 407.9 340 362c0-45.9 17.9-89.1 50.4-121.6S466.1 190 512 190s89.1 17.9 121.6 50.4S684 316.1 684 362c0 45.9-17.9 89.1-50.4 121.6S557.9 534 512 534z"/>
-                </svg>
                 <input id="username" name="username" autocomplete="username" placeholder="请输入用户名" maxlength="20">
               </div>
             </div>
             <div class="auth-field">
               <label for="password">密码</label>
               <div class="input-affix input-affix--password">
-                <svg class="input-affix__icon" viewBox="64 64 896 896" width="13" height="13" aria-hidden="true">
-                  <path fill="currentColor" d="M832 464h-68V240c0-70.7-57.3-128-128-128H388c-70.7 0-128 57.3-128 128v224h-68c-17.7 0-32 14.3-32 32v384c0 17.7 14.3 32 32 32h640c17.7 0 32-14.3 32-32V496c0-17.7-14.3-32-32-32zM332 240c0-30.9 25.1-56 56-56h248c30.9 0 56 25.1 56 56v224H332V240zm460 600H232V536h560v304zM484 701v53c0 4.4 3.6 8 8 8h40c4.4 0 8-3.6 8-8v-53a48.01 48.01 0 10-56 0z"/>
-                </svg>
                 <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" maxlength="20">
-                <button id="toggle-password-visibility" type="button" class="password-eye-btn" aria-label="切换密码可见性" title="显示/隐藏密码">👁</button>
+                <button id="toggle-password-visibility" type="button" class="password-eye-btn icon-btn" aria-label="切换密码可见性" title="显示/隐藏密码"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-eye"/></svg></button>
               </div>
             </div>
             <div id="invite-code-field" class="auth-field" hidden>
               <label for="invite-code">邀请码（选填）</label>
               <div class="input-affix">
-                <svg class="input-affix__icon" viewBox="64 64 896 896" width="13" height="13" aria-hidden="true">
-                  <path fill="currentColor" d="M866.9 169.9L527.1 54.1C523 52.7 517.5 52 512 52s-11 .7-15.1 2.1L157.1 169.9c-8.3 2.8-15.1 12.4-15.1 21.2v482.4c0 8.8 5.7 20.4 12.6 25.9L499.3 968c3.5 2.7 8 4.1 12.6 4.1s9.2-1.4 12.6-4.1l344.7-268.6c6.9-5.4 12.6-17 12.6-25.9V191.1c.2-8.8-6.6-18.3-14.9-21.2zM694.8 414.4L486.3 653.9a16.1 16.1 0 01-24.2 0l-129.4-148.6c-3.8-4.4-.7-11.2 5.2-11.2h53.2c4.7 0 9.2 2 12.3 5.5l70.8 81.3 153.2-176c3.1-3.6 7.6-5.6 12.3-5.6h49.9c5.9 0 9 6.8 5.2 11.1z"/>
-                </svg>
                 <input id="invite-code" name="inviteCode" autocomplete="off" maxlength="64">
               </div>
             </div>
@@ -96,19 +86,12 @@
     <!-- ==================== MAIN WORKSPACE SHELL (home.vue) ==================== -->
     <section id="workspace" class="app-shell" hidden aria-label="智算工作台">
       <header class="workspace-topbar">
+        <strong class="workspace-brand">智算</strong>
         <nav class="sections workspace-tabs" aria-label="工作台页面">
-          <button type="button" class="nav-tab" data-view="task-board" title="面板" aria-current="page" aria-controls="task-board">
-            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M824.2 699.9a301.55 301.55 0 00-86.4-60.4C783.1 602.8 812 546.8 812 484c0-110.8-92.4-201.7-203.2-200-109.1 1.7-197 90.6-197 200 0 62.8 29 118.8 74.2 155.5a300.95 300.95 0 00-86.4 60.4C345 754.6 314 826.8 312 903.8a8 8 0 008 8.2h56c4.3 0 7.9-3.4 8-7.7 1.9-58 25.4-112.3 66.7-153.5A226.62 226.62 0 01612 684c60.9 0 118.2 23.7 161.3 66.8C814.5 792 838 846.3 840 904.3c.1 4.3 3.7 7.7 8 7.7h56a8 8 0 008-8.2c-2-77-33-149.2-87.8-203.9zM612 612c-70.7 0-128-57.3-128-128s57.3-128 128-128 128 57.3 128 128-57.3 128-128 128zm-320-44c57.4 0 104-46.6 104-104s-46.6-104-104-104-104 46.6-104 104 46.6 104 104 104zm48 64c-85.9 0-161.2 47.4-200.5 117.9A215.9 215.9 0 00112 856c0 4.4 3.6 8 8 8h56c4.4 0 8-3.6 8-8 0-83.9 68.1-152 152-152h8c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8h-4z"/></svg><span>面板</span>
-          </button>
-          <button type="button" class="nav-tab" data-view="templates" title="任务模板" aria-controls="templates">
-            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M880 112H144c-17.7 0-32 14.3-32 32v736c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V144c0-17.7-14.3-32-32-32zm-40 728H184V184h656v656zM304 304h416v56H304zm0 152h416v56H304zm0 152h280v56H304z"/></svg><span>任务模板</span>
-          </button>
-          <button type="button" class="nav-tab" data-view="history" title="统计" aria-controls="history">
-            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M888 792H200V168c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v688c0 4.4 3.6 8 8 8h752c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm-72-352h-96v280h96V440zm-160-96h-96v376h96V344zm-160 160h-96v216h96V504z"/></svg><span>统计</span>
-          </button>
-          <button type="button" class="nav-tab" data-view="backpack" title="我的背包" aria-controls="backpack">
-            <svg viewBox="64 64 896 896" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M880 310H732.4c13.6-21.4 21.6-46.8 21.6-74 0-76.1-61.9-138-138-138-41.4 0-78.7 18.4-104 47.4-25.3-29-62.6-47.4-104-47.4-76.1 0-138 61.9-138 138 0 27.2 7.9 52.6 21.6 74H144c-17.7 0-32 14.3-32 32v140c0 4.4 3.6 8 8 8h40v344c0 17.7 14.3 32 32 32h640c17.7 0 32-14.3 32-32V490h40c4.4 0 8-3.6 8-8V342c0-17.7-14.3-32-32-32zm-334-74c0-38.6 31.4-70 70-70s70 31.4 70 70-31.4 70-70 70h-70v-70zm-138-70c38.6 0 70 31.4 70 70v70h-70c-38.6 0-70-31.4-70-70s31.4-70 70-70zM180 422v-44h298v44H180zm48 404V490h250v336H228zm568 0H546V490h250v336zm48-404H546v-44h298v44z"/></svg><span>我的背包</span>
-          </button>
+          <button type="button" class="nav-tab" data-view="task-board" title="面板" aria-current="page" aria-controls="task-board">面板</button>
+          <button type="button" class="nav-tab" data-view="templates" title="任务模板" aria-controls="templates">任务模板</button>
+          <button type="button" class="nav-tab" data-view="history" title="统计" aria-controls="history">统计</button>
+          <button type="button" class="nav-tab" data-view="backpack" title="我的背包" aria-controls="backpack">我的背包</button>
         </nav>
 
         <div class="workspace-topbar__extra">
@@ -116,6 +99,7 @@
             <span id="browser-api-top-dot" class="browser-api-dot" aria-hidden="true"></span>
             <span id="browser-runtime-label" role="status">浏览器 API 未连接</span>
           </button>
+          <button id="board-open-settings" type="button" class="icon-btn" aria-label="设置" title="设置"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-gear"/></svg></button>
         </div>
       </header>
 
@@ -151,7 +135,8 @@
       <main class="workspace-frame">
         <!-- ==================== VIEW 1: 面板 (AccountWorkspace + Collect + ScheduledTasks) ==================== -->
         <section id="task-board" class="view account-tab-content" aria-labelledby="task-board-title">
-          <div class="collect-toolbar">
+          <div class="subnav collect-toolbar">
+            <h2 id="task-board-title" class="subnav__title" tabindex="-1">面板</h2>
             <div class="collect-toolbar__status">
               <span id="board-collect-dot" class="status-dot" aria-hidden="true"></span>
               <strong>直播间采集</strong>
@@ -176,7 +161,7 @@
               <div class="group-panel__header">
                 <h3 id="task-account-heading" class="group-panel__title">窗口分组</h3>
                 <div class="group-panel__actions">
-                  <button id="refresh-task-accounts" type="button" class="btn-xs icon-btn" aria-label="刷新分组" title="刷新分组">↻</button>
+                  <button id="refresh-task-accounts" type="button" class="btn-xs icon-btn" aria-label="刷新分组" title="刷新分组"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-refresh"/></svg></button>
                 </div>
               </div>
 
@@ -192,7 +177,7 @@
               <div id="task-schedules" class="scheduled-tasks">
                 <div class="scheduled-tasks__header">
                   <strong class="scheduled-tasks__title-label">定时任务</strong>
-                  <button id="new-task-schedule" type="button" class="btn-xs icon-btn primary" title="新增定时任务" aria-label="新增定时任务">＋</button>
+                  <button id="new-task-schedule" type="button" class="btn-xs icon-btn" title="新增定时任务" aria-label="新增定时任务"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-plus"/></svg></button>
                 </div>
                 <div id="task-schedules-filter" class="schedule-filter" role="tablist" aria-label="定时任务筛选">
                   <button type="button" class="btn-xs is-active" data-schedule-filter="all" role="tab" aria-selected="true">全部 (0)</button>
@@ -214,11 +199,11 @@
             <div class="account-page">
               <div class="account-toolbar">
                 <div class="account-toolbar__left">
-                  <h2 id="task-board-title" class="toolbar-label" tabindex="-1">已选分组 <span id="board-selected-meta">0 个</span></h2>
-                  <button id="task-account-open" type="button" class="btn-xs primary">加载窗口</button>
-                  <button id="remove-task-windows" type="button" class="btn-xs">移除窗口</button>
+                  <strong class="toolbar-label">已选分组 <span id="board-selected-meta">0 个</span></strong>
+                  <button id="task-account-open" type="button" class="secondary">加载窗口</button>
+                  <button id="remove-task-windows" type="button">移除窗口</button>
                   <div id="window-arrange" class="window-arrange">
-                    <button id="window-arrange-toggle" type="button" class="btn-xs" aria-expanded="false" aria-controls="window-arrange-panel">窗口排列</button>
+                    <button id="window-arrange-toggle" type="button" aria-expanded="false" aria-controls="window-arrange-panel">窗口排列</button>
                     <div id="window-arrange-panel" class="window-arrange-panel" hidden>
                       <label class="checkbox-row"><input id="window-arrange-auto" type="checkbox"><span>自动排列</span></label>
                       <div class="window-arrange-fields">
@@ -241,18 +226,18 @@
                     <input id="board-task-concurrency" type="number" min="1" max="200" step="1" value="20" disabled>
                     <span>个</span>
                   </label>
-                  <button id="save-board-task-concurrency" type="button" class="btn-xs primary" disabled>保存</button>
+                  <button id="save-board-task-concurrency" type="button" disabled>保存</button>
                 </div>
               </div>
 
               <form id="test-bag-start-form" class="task-template-toolbar">
                 <label for="test-bag-start-template" class="task-template-toolbar__title">分配任务</label>
                 <select id="test-bag-start-template" class="toolbar-select"></select>
-                <button id="edit-selected-template" type="button" class="btn-xs icon-btn" title="编辑模板" aria-label="编辑模板">✎</button>
-                <button id="bind-window-template" type="button" class="btn-sm primary">分配给勾选窗口</button>
+                <button id="edit-selected-template" type="button" class="btn-xs icon-btn" title="编辑模板" aria-label="编辑模板"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-edit"/></svg></button>
+                <button id="bind-window-template" type="button" class="secondary">分配给勾选窗口</button>
                 <div class="task-run-actions">
-                  <button id="start-live-lottery" type="button" class="btn-sm primary">开始任务</button>
-                  <button id="stop-selected-live-lottery" type="button" class="btn-sm danger">停止任务</button>
+                  <button id="stop-selected-live-lottery" type="button" class="danger">停止任务</button>
+                  <button id="start-live-lottery" type="button" class="primary">开始任务</button>
                 </div>
               </form>
 
@@ -285,24 +270,24 @@
                   </table>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <div class="account-summary" aria-label="面板汇总">
-                <div class="account-summary__grid">
-                  <div class="account-summary__cell">窗口数：<strong id="summary-windows">0</strong></div>
-                  <div class="account-summary__cell">参与次数：<strong id="summary-participation">0</strong></div>
-                  <div class="account-summary__cell">福袋中奖次数：<strong id="summary-lottery-wins">0</strong></div>
-                  <div class="account-summary__cell">福袋中奖钻石：<strong id="summary-lottery-diamonds">0</strong></div>
-                  <div class="account-summary__cell">福袋消耗钻石：<strong id="summary-lottery-spend">0</strong></div>
-                  <div class="account-summary__cell">红包中奖钻石：<strong id="summary-redbag-diamonds">0</strong></div>
-                  <div class="account-summary__cell">红包中奖次数：<strong id="summary-redbag-wins">0</strong></div>
-                  <div class="account-summary__cell">红包消耗钻石：<strong id="summary-redbag-spend">0</strong></div>
-                  <div class="account-summary__cell">实时钻石数：<strong id="summary-wallet">0</strong></div>
-                </div>
-                <div class="account-summary__user">
-                  <span>用户名：<strong id="summary-username">-</strong></span>
-                  <span>有效期至：<strong id="summary-expire-time">-</strong></span>
-                </div>
-              </div>
+          <div class="account-summary tile" aria-label="面板汇总">
+            <div class="account-summary__grid">
+              <div class="account-summary__cell"><span>窗口数</span><strong id="summary-windows">0</strong></div>
+              <div class="account-summary__cell"><span>参与次数</span><strong id="summary-participation">0</strong></div>
+              <div class="account-summary__cell"><span>福袋中奖次数</span><strong id="summary-lottery-wins">0</strong></div>
+              <div class="account-summary__cell"><span>福袋中奖钻石</span><strong id="summary-lottery-diamonds">0</strong></div>
+              <div class="account-summary__cell"><span>福袋消耗钻石</span><strong id="summary-lottery-spend">0</strong></div>
+              <div class="account-summary__cell"><span>红包中奖钻石</span><strong id="summary-redbag-diamonds">0</strong></div>
+              <div class="account-summary__cell"><span>红包中奖次数</span><strong id="summary-redbag-wins">0</strong></div>
+              <div class="account-summary__cell"><span>红包消耗钻石</span><strong id="summary-redbag-spend">0</strong></div>
+              <div class="account-summary__cell"><span>实时钻石数</span><strong id="summary-wallet">0</strong></div>
+            </div>
+            <div class="account-summary__user">
+              <span>用户名 <strong id="summary-username">-</strong></span>
+              <span>有效期至 <strong id="summary-expire-time">-</strong></span>
             </div>
           </div>
 
@@ -311,7 +296,7 @@
             <div class="schedule-modal__card">
               <div class="schedule-modal__titlebar">
                 <h4 id="task-schedule-editor-title">新增定时任务</h4>
-                <button id="close-task-schedule-modal" type="button" class="btn-xs" aria-label="关闭">✕</button>
+                <button id="close-task-schedule-modal" type="button" class="btn-xs icon-btn" aria-label="关闭"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-close"/></svg></button>
               </div>
               <form id="task-schedule-form" class="config-body stack" novalidate>
                 <label>任务名称<input id="task-schedule-name" maxlength="60" placeholder="例如：晚间小包场" required></label>
@@ -344,8 +329,8 @@
             <div class="task-template-sidebar__header">
               <h2 id="template-title" class="task-template-sidebar__title" tabindex="-1">任务模板</h2>
               <div class="task-template-sidebar__actions">
-                <button id="refresh-templates" type="button" class="btn-xs icon-btn" title="刷新模板列表" aria-label="刷新模板列表">↻</button>
-                <button id="reset-template" type="button" class="btn-xs icon-btn primary" title="新建模板" aria-label="新建模板">＋</button>
+                <button id="refresh-templates" type="button" class="btn-xs icon-btn" title="刷新模板列表" aria-label="刷新模板列表"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-refresh"/></svg></button>
+                <button id="reset-template" type="button" class="btn-xs icon-btn" title="新建模板" aria-label="新建模板"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-plus"/></svg></button>
               </div>
             </div>
             <div class="task-template-list">
@@ -723,7 +708,7 @@
                       <div id="template-rest-choice" class="config-row config-row--rest" hidden>
                         <span class="config-row__label">休息期间执行</span>
                         <select id="template-rest-template" class="rest-template-select" aria-label="休息期间执行模板"></select>
-                        <button id="jump-rest-template" type="button" class="btn-xs icon-btn" title="编辑模板" aria-label="编辑休息模板">✎</button>
+                        <button id="jump-rest-template" type="button" class="btn-xs icon-btn" title="编辑模板" aria-label="编辑休息模板"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-edit"/></svg></button>
                         <span class="config-row__hint">休息时间结束后自动恢复当前任务</span>
                       </div>
                     </fieldset>
@@ -764,13 +749,15 @@
 
         <!-- ==================== VIEW 3: 统计 (DataStatistics + WinningDetails) ==================== -->
         <section id="history" class="view data-statistics-page" aria-labelledby="history-title" hidden>
-          <h2 id="history-title" class="sr-only">统计</h2>
-          <div class="query-toolbar">
+          <div class="subnav">
+            <h2 id="history-title" class="subnav__title">统计</h2>
             <div class="mode-switch" role="group" aria-label="统计视图切换">
               <button type="button" class="mode-pill is-active" data-history-mode="daily">数据</button>
               <button type="button" class="mode-pill" data-history-mode="winning">中奖</button>
               <button type="button" class="mode-pill" data-history-mode="gift">送礼</button>
             </div>
+          </div>
+          <div class="query-toolbar">
             <form id="history-filter" class="query-form">
               <label class="query-item"><span class="query-item__label">分组</span>
                 <select id="history-groups" multiple size="1" title="全部分组"></select>
@@ -801,7 +788,7 @@
             </form>
           </div>
 
-          <div id="daily-statistics" class="summary-overview" aria-label="汇总概览">
+          <div id="daily-statistics" class="summary-overview tile" aria-label="汇总概览">
             <div class="kpi-card"><span>账号数</span><strong id="kpi-accounts">0</strong></div>
             <div class="kpi-card"><span>参与次数</span><strong id="kpi-participations">0</strong></div>
             <div class="kpi-card"><span>中奖次数</span><strong id="kpi-wins">0</strong></div>
@@ -842,7 +829,8 @@
         <!-- ==================== VIEW 4: 我的背包 (Backpack.vue) ==================== -->
         <section id="backpack" class="view backpack-page" aria-label="我的背包" hidden>
           <form id="backpack-room-probe-form" class="backpack-unified-toolbar">
-            <div class="backpack-toolbar__left">
+            <div class="subnav backpack-toolbar__left">
+              <h2 class="subnav__title">我的背包</h2>
               <label class="backpack-group-picker">分组
                 <select id="backpack-query-groups" multiple size="1" title="请选择窗口分组"></select>
               </label>
@@ -853,7 +841,7 @@
               <label>并发<input id="backpack-room-probe-concurrency" type="number" min="1" max="20" value="3" required></label>
               <label class="backpack-room-field">直播间<input id="backpack-room-probe-url" placeholder="https://live.douyin.com/123456"></label>
               <label class="checkbox-row"><input id="backpack-room-probe-close" type="checkbox" checked><span>跑完关闭窗口</span></label>
-              <button id="start-backpack-room-probe" type="submit" class="btn-sm primary" disabled>开始清空（0）</button>
+              <button id="start-backpack-room-probe" type="submit" class="secondary" disabled>开始清空（0）</button>
               <button id="stop-backpack-room-probe" type="button" class="btn-sm danger" hidden>停止</button>
             </div>
           </form>
@@ -929,7 +917,7 @@
         <section id="diagnostics" class="view settings-page settings-drawer" aria-labelledby="diagnostics-title" hidden>
           <div class="settings-header-bar">
             <h2 id="diagnostics-title">设置</h2>
-            <button id="close-settings" type="button" class="btn-xs icon-btn" aria-label="关闭设置" title="关闭（Esc）">✕</button>
+            <button id="close-settings" type="button" class="btn-xs icon-btn" aria-label="关闭设置" title="关闭（Esc）"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-close"/></svg></button>
           </div>
 
           <div class="settings-tabs" role="tablist" aria-label="设置分类">
@@ -1181,7 +1169,7 @@
           <div class="browser-cookie-dialog">
             <div class="browser-cookie-dialog__header">
               <strong id="ck-manager-title">CK 管理</strong>
-              <button id="close-ck-manager" type="button" class="btn-xs" aria-label="关闭 CK 管理">✕</button>
+              <button id="close-ck-manager" type="button" class="btn-xs icon-btn" aria-label="关闭 CK 管理"><svg class="icon" width="16" height="16" aria-hidden="true"><use href="#icon-close"/></svg></button>
             </div>
             <div class="browser-cookie-toolbar">
               <label class="task-concurrency-inline">分组
@@ -1239,9 +1227,6 @@
         <div id="statusbar-expire-item" class="statusbar-item statusbar-expiry" hidden>
           <strong id="statusbar-expire-time"></strong>
         </div>
-        <button id="board-open-settings" type="button" class="statusbar-gear-btn" aria-label="设置" title="设置">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
       </div>
     </footer>
   </div>

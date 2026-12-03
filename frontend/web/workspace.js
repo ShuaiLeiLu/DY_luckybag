@@ -640,7 +640,7 @@ function syncRestTemplate(config) {
   const match = choices.find(template => String(template.id) === selected)
     ?? choices.find(template => template.reference === selected || template.aliases?.includes(selected));
   const options = choices.map(template => {
-    const icon = opposite === 'redBag' ? '🧧 ' : '🎁 ';
+    const icon = opposite === 'redBag' ? '红包 · ' : '福袋 · ';
     return new Option(`${icon}${template.name}`, String(template.id));
   });
   if (selected && !match) options.push(new Option('模板不可用', selected));
@@ -757,7 +757,7 @@ function populateBagSyncTemplates(select, selected) {
   const choices = availableTemplates.filter(template => templateObject(template.payload));
   select.replaceChildren(...choices.map(template => {
     const isRed = template.payload.taskType?.value === 'redBag';
-    return new Option(`${isRed ? '🧧 ' : '🎁 '}${template.name}`, String(template.id));
+    return new Option(`${isRed ? '红包 · ' : '福袋 · '}${template.name}`, String(template.id));
   }));
   const current = choices.find(template => String(template.id) === selected) ?? choices[0];
   select.value = current ? String(current.id) : '';
@@ -987,7 +987,7 @@ function renderTemplates(templates) {
     button.dataset.templateId = String(template.id);
     const icon = document.createElement('span');
     icon.className = 'template-card__icon';
-    icon.textContent = isRed ? '🧧' : '🎁';
+    icon.textContent = isRed ? '红包' : '福袋';
     const name = document.createElement('span');
     name.className = 'template-card__name';
     name.textContent = template.name;
@@ -1781,7 +1781,7 @@ function syncAccountWorkspaceView() {
     const knownTemplate = availableTemplates.find(template => String(template.id) === String(win.templateId));
     for (const template of availableTemplates) {
       const isRed = templateObject(template.payload)?.taskType?.value === 'redBag';
-      templateSelect.append(new Option(`${isRed ? '🧧 ' : '🎁 '}${template.name}`, String(template.id)));
+      templateSelect.append(new Option(`${isRed ? '红包 · ' : '福袋 · '}${template.name}`, String(template.id)));
     }
     if (win.templateId && !knownTemplate && win.templateName) {
       templateSelect.append(new Option(win.templateName, String(win.templateId)));

@@ -1,142 +1,146 @@
 package main
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
-	"reflect"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
-)
-
-type dtoDirection uint8
-
-const (
-	dtoExact dtoDirection = iota
-	dtoAPISubset
-	dtoDesktopSubset
+	"time"
 )
 
 func TestBoundaryDTOContract(t *testing.T) {
-	root := architectureRoot(t)
-	desktopStructs := loadPackageStructs(t, filepath.Join(root, "backend", "desktop"))
-	apiStructs := loadPackageStructs(t, filepath.Join(root, "backend", "api"))
-
-	tests := []struct {
-		name        string
-		desktopType string
-		apiType     string
-		mode        dtoDirection
-	}{
-		{name: "activity timing range", desktopType: "activityTimingRange", apiType: "activityTimingRange", mode: dtoExact},
-		{name: "live account observation", desktopType: "liveAccountObservationResult", apiType: "liveAccountObservationResult", mode: dtoExact},
-		{name: "response envelope", desktopType: "apiResponse", apiType: "response", mode: dtoAPISubset},
-		{name: "live task account", desktopType: "liveTaskAccount", apiType: "liveTaskAccount", mode: dtoExact},
-		{name: "task room assignment", desktopType: "taskRoomAssignment", apiType: "assignedTaskRoom", mode: dtoExact},
-		{name: "task room", desktopType: "taskRoom", apiType: "collectedMatchRoom", mode: dtoDesktopSubset},
-		{name: "scheduled browser task", desktopType: "scheduledBrowserTask", apiType: "liveScheduleDispatchTask", mode: dtoExact},
-		{name: "collection room ids", desktopType: "collectionRoomIDs", apiType: "collectedBagRoomIDs", mode: dtoExact},
-		{name: "browser catalog sync window", desktopType: "syncBrowserCatalogWindow", apiType: "syncBrowserCatalogWindow", mode: dtoExact},
-		{name: "browser catalog sync group", desktopType: "syncBrowserCatalogGroup", apiType: "syncBrowserCatalogGroup", mode: dtoExact},
-		{name: "live lottery task state", desktopType: "liveLotteryTaskState", apiType: "liveLotteryTask", mode: dtoDesktopSubset},
-		{name: "live lottery prize", desktopType: "lotteryBrowserPrize", apiType: "liveLotteryPrize", mode: dtoExact},
+	address := os.Getenv("ZHISUAN_TEST_RUST_API")
+	if address == "" {
+		t.Skip("requires the disposable Rust API")
+	}
+	origin, err := url.Parse(address)
+	if err != nil || origin.Scheme != "http" || origin.Hostname() != "127.0.0.1" ||
+		origin.Port() == "" || origin.Port() == "8788" || origin.User != nil || origin.RequestURI() != "/" {
+		t.Fatal("use a disposable API on a separate loopback port")
 	}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			desktop := resolveStructJSONFields(t, desktopStructs, test.desktopType, make(map[string]bool))
-			api := resolveStructJSONFields(t, apiStructs, test.apiType, make(map[string]bool))
-			if test.mode != dtoDesktopSubset {
-				for jsonName := range api {
-					if _, ok := desktop[jsonName]; !ok {
-						t.Errorf("desktop %s is missing API JSON field %q", test.desktopType, jsonName)
-					}
-				}
-			}
-			if test.mode != dtoAPISubset {
-				for jsonName := range desktop {
-					if _, ok := api[jsonName]; !ok {
-						t.Errorf("API %s is missing desktop JSON field %q", test.apiType, jsonName)
-					}
-				}
-			}
-		})
-	}
-}
-
-func loadPackageStructs(t *testing.T, directory string) map[string]*ast.StructType {
-	t.Helper()
-	structs := make(map[string]*ast.StructType)
-	for _, filename := range goFiles(t, directory) {
-		if strings.HasSuffix(filename, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	workspace := newWorkspace()
+	upstream := workspace.client.Transport
+	workspace.client.Transport = matchResultTransport(func(request *http.Request) (*http.Response, error) {
+		local := request.Clone(request.Context())
+		local.URL.Host, local.Host = origin.Host, origin.Host
+		return upstream.RoundTrip(local)
+	})
+	call := func(route string, payload any, result any) apiResponse {
+		t.Helper()
+		body, err := json.Marshal(payload)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, declaration := range file.Decls {
-			general, ok := declaration.(*ast.GenDecl)
-			if !ok || general.Tok != token.TYPE {
-				continue
-			}
-			for _, spec := range general.Specs {
-				definition, ok := spec.(*ast.TypeSpec)
-				if !ok {
-					continue
-				}
-				if structure, ok := definition.Type.(*ast.StructType); ok {
-					structs[definition.Name.Name] = structure
-				}
+		reply := workspace.request(ctx, http.MethodPost, "/api/"+route, "application/json", bytes.NewReader(body), 5*time.Second)
+		if reply.Code != 200 {
+			t.Fatalf("%s returned %d: %s", route, reply.Code, reply.Message)
+		}
+		if result != nil {
+			if err := json.Unmarshal(reply.Data, result); err != nil {
+				t.Fatalf("%s response could not be read by the desktop: %v", route, err)
 			}
 		}
+		return reply
 	}
-	return structs
-}
 
-func resolveStructJSONFields(t *testing.T, structs map[string]*ast.StructType, typeName string, seen map[string]bool) map[string]string {
-	t.Helper()
-	structure, ok := structs[typeName]
-	if !ok {
-		t.Fatalf("struct type %s not found in package", typeName)
+	var random [6]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		t.Fatal(err)
 	}
-	if seen[typeName] {
-		return nil
+	name := "dto" + hex.EncodeToString(random[:])
+	account := map[string]string{"userName": name, "password": "fixture-password"}
+	call("user/register", account, nil)
+	reply := call("user/login", account, nil)
+	if len(workspace.sessionToken()) != 43 || workspace.userID <= 0 || strings.Contains(string(reply.Data), "session") {
+		t.Fatal("desktop must retain the token and hide it from the page")
 	}
-	seen[typeName] = true
-	fields := make(map[string]string)
-	for _, field := range structure.Fields.List {
-		if len(field.Names) == 0 {
-			embedded := field.Type
-			if pointer, ok := embedded.(*ast.StarExpr); ok {
-				embedded = pointer.X
-			}
-			if ident, ok := embedded.(*ast.Ident); ok {
-				for jsonName, goName := range resolveStructJSONFields(t, structs, ident.Name, seen) {
-					if _, exists := fields[jsonName]; !exists {
-						fields[jsonName] = goName
-					}
-				}
-			}
-			continue
-		}
-		for _, name := range field.Names {
-			if !ast.IsExported(name.Name) {
-				continue
-			}
-			jsonName := name.Name
-			if field.Tag != nil {
-				tag := reflect.StructTag(strings.Trim(field.Tag.Value, "`")).Get("json")
-				if tag == "-" {
-					continue
-				}
-				if prefix := strings.Split(tag, ",")[0]; prefix != "" {
-					jsonName = prefix
-				}
-			}
-			fields[jsonName] = name.Name
+	defer call("user/logout", struct{}{}, nil)
+
+	var template struct{ ID int64 }
+	call("lottery/taskTemplateSave", json.RawMessage(`{"name":"DTO 验证","payload":{
+		"taskType":{"value":"lottery"},"lotteryBagScope":"freeOnly","beforeJoinWait":{"enabled":true},
+		"beforeJoinWaitMinSeconds":{"value":2},"beforeJoinWaitMaxSeconds":{"value":4}
+	}}`), &template)
+
+	var catalog []struct {
+		ID      int64
+		Windows []struct {
+			ID         int64
+			ExternalID string
 		}
 	}
-	return fields
+	call("browser/syncCatalog", map[string]any{"groups": []syncBrowserCatalogGroup{{
+		ExternalID: "g", Name: "测试分组",
+		Windows: []syncBrowserCatalogWindow{{ExternalID: "w1", Name: "窗口一", Seq: 1}, {ExternalID: "w2", Name: "窗口二", Seq: 2}},
+	}}}, &catalog)
+	if len(catalog) != 1 || len(catalog[0].Windows) != 2 || catalog[0].Windows[0].ExternalID != "w1" {
+		t.Fatalf("unexpected browser catalog: %+v", catalog)
+	}
+	windowIDs := []int64{catalog[0].Windows[0].ID, catalog[0].Windows[1].ID}
+	if template.ID <= 0 || windowIDs[0] <= 0 || windowIDs[1] <= 0 {
+		t.Fatal("missing template or window identifier")
+	}
+	var batch struct {
+		BatchID int64
+		Tasks   []liveLotteryRunMember
+	}
+	call("manager/startLiveLotteryBatch", map[string]any{
+		"accounts": liveTaskAccountsForTemplate(windowIDs, template.ID), "taskType": "lottery",
+	}, &batch)
+	if batch.BatchID <= 0 || len(batch.Tasks) != 2 || batch.Tasks[0].TemplateID != template.ID {
+		t.Fatalf("unexpected task batch: %+v", batch)
+	}
+	task := batch.Tasks[0]
+
+	end := time.Now().Unix() + 120
+	call("v2/addLiveRoom", map[string]any{"lotteryList": []map[string]any{{
+		"lotteryId": "receipt-fixture", "roomId": "internal-room", "webRid": "81001", "endTime": end, "type": 3,
+	}}}, nil)
+	var needed collectionRoomIDs
+	call("v2/checkLiveRoom", collectionRoomIDs{Lottery: []string{"81001", "81002"}, RedBag: []string{"81001"}}, &needed)
+	if len(needed.Lottery) != 1 || needed.Lottery[0] != "81002" || len(needed.RedBag) != 1 || needed.RedBag[0] != "81001" {
+		t.Fatalf("unexpected collection response: %+v", needed)
+	}
+
+	var status liveLotteryTaskState
+	call("manager/liveLotteryStatus", map[string]any{"id": task.ID}, &status)
+	assignment, assignmentReply := workspace.requestTaskRoom(ctx, workspace.sessionToken(), task.WindowID, template.ID, nil, &status)
+	if assignmentReply.Code != 200 || !assignment.matched() || assignment.AssignmentKey == "" || assignment.Room == nil ||
+		assignment.Room.LotteryID != "receipt-fixture" || assignment.Room.EndTime != end ||
+		assignment.BeforeJoinWait == nil || *assignment.BeforeJoinWait != (activityTimingRange{Minimum: 2, Maximum: 4}) {
+		t.Fatalf("desktop could not decode Rust room assignment (%d): %s, %+v", assignmentReply.Code, assignmentReply.Message, assignment)
+	}
+
+	var observation liveAccountObservationResult
+	call("diagnostics/set", json.RawMessage(`{"value":{"offlineAction":"stop"}}`), nil)
+	call("manager/liveAccountObserved", map[string]any{
+		"id": task.ID, "status": "offline", "includeStopAction": true, "observedAt": time.Now().UnixMicro(),
+	}, &observation)
+	if !observation.FirstOffline || observation.StopAction != "stop" {
+		t.Fatalf("unexpected offline action: %+v", observation)
+	}
+	call("manager/stopLiveLotteryBatch", map[string]any{"batchId": batch.BatchID}, nil)
+
+	clock := time.Now().In(time.FixedZone("UTC+8", 8*60*60))
+	var plans []struct{ ID int64 }
+	call("taskSchedules/save", map[string]any{
+		"name": "DTO 计划", "browserGroupIds": []int64{catalog[0].ID}, "templateId": template.ID, "enabled": true,
+		"startTime": clock.Add(-3 * time.Minute).Format("15:04"), "endTime": clock.Add(12 * time.Minute).Format("15:04"),
+	}, &plans)
+	var scheduled []scheduledBrowserTask
+	call("taskSchedules/liveDispatch", json.RawMessage(`{"waitForWorkerStart":true,"activeWorkerRuns":[]}`), &scheduled)
+	if len(plans) != 1 || len(scheduled) != 2 || scheduled[0].ScheduleRunID <= 0 || scheduled[0].Status != "waiting" ||
+		scheduled[0].ProfileID == "" || scheduled[0].ScheduleDeadline == nil || len(scheduled[0].CollectionExternalIDs) != 2 {
+		t.Fatalf("unexpected schedule dispatch: %+v", scheduled)
+	}
+	call("taskSchedules/setEnabled", map[string]any{"id": plans[0].ID, "enabled": false}, nil)
 }

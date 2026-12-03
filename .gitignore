@@ -5,3 +5,4 @@
 /testdata/isolated-ambiguous-fixture/
 /logs/
 /node_modules/
+/target/

@@ -38,7 +38,7 @@ func TestArchitectureLayout(t *testing.T) {
 		"frontend/web/workspace.js",
 		"frontend/embed.go",
 		"backend/desktop",
-		"backend/api",
+		"backend/rust-api/Cargo.toml",
 		"mygo.json",
 		"docker-compose.yml",
 	} {
@@ -46,7 +46,7 @@ func TestArchitectureLayout(t *testing.T) {
 			t.Errorf("required architecture path %s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"public", "server"} {
+	for _, name := range []string{"public", "server", "backend/api"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
 			t.Errorf("legacy top-level directory %s must not return", name)
 		}
@@ -60,20 +60,13 @@ func TestArchitectureLayout(t *testing.T) {
 		t.Errorf("mygo.json main = %q, want ./backend/desktop", config.Main)
 	}
 	compose := readFile(t, filepath.Join(root, "docker-compose.yml"))
-	if !strings.Contains(compose, "context: ./backend/api") {
-		t.Error("docker-compose.yml must build the API from ./backend/api")
+	if !strings.Contains(compose, "dockerfile: backend/rust-api/Dockerfile") {
+		t.Error("docker-compose.yml must build the Rust API")
 	}
 }
 
 func TestArchitectureImports(t *testing.T) {
 	root := architectureRoot(t)
-	for _, file := range goFiles(t, filepath.Join(root, "backend", "api")) {
-		for _, imported := range goImports(t, file) {
-			if strings.HasPrefix(imported, "zhisuan.local/desktop") {
-				t.Errorf("%s imports desktop module %s", file, imported)
-			}
-		}
-	}
 	for _, file := range goFiles(t, filepath.Join(root, "backend", "desktop")) {
 		for _, imported := range goImports(t, file) {
 			if imported == "zhisuan.local/server" || strings.HasPrefix(imported, "zhisuan.local/server/") {
@@ -103,7 +96,7 @@ func TestWorkspaceRouteContract(t *testing.T) {
 		}
 	}
 
-	apiPaths := apiRoutePaths(t, filepath.Join(root, "backend", "api", "router.go"))
+	apiPaths := apiRoutePaths(t, filepath.Join(root, "backend", "rust-api", "src", "lib.rs"))
 	for action, route := range routes {
 		if !strings.HasPrefix(route, "/api/") {
 			t.Errorf("workspaceRoutes[%q] = %q is not an API path", action, route)
@@ -309,19 +302,19 @@ func TestFrontendFileBudget(t *testing.T) {
 	root := architectureRoot(t)
 	limits := map[string]int{
 		"frontend/web/workspace.js":                     2050,
-		"frontend/web/workspace.css":                    1600,
+		"frontend/web/workspace.css":                    700,
 		"frontend/web/workspace-backpack.js":            700,
 		"frontend/web/workspace-reports.js":             440,
 		"frontend/web/workspace-settings.js":            400,
 		"frontend/web/workspace-ck.js":                  380,
 		"frontend/web/workspace-schedules.js":           380,
 		"frontend/web/workspace-account-workspace.js":   340,
-		"frontend/web/workspace-shell.css":              360,
+		"frontend/web/workspace-shell.css":              240,
 		"frontend/web/workspace-template-config.js":     260,
-		"frontend/web/workspace-backpack.css":           240,
+		"frontend/web/workspace-backpack.css":           120,
 		"frontend/web/workspace-window-arrangement.js":  200,
 		"frontend/web/workspace-collection.js":          160,
-		"frontend/web/workspace-schedules.css":          160,
+		"frontend/web/workspace-schedules.css":          100,
 		"frontend/web/workspace-tokens.css":             100,
 		"frontend/web/workspace-template-fields.js":     100,
 		"frontend/web/workspace-window-arrangement.css": 80,
@@ -407,6 +400,54 @@ func TestFrontendStyleOrder(t *testing.T) {
 	}
 }
 
+func TestFrontendDesignRules(t *testing.T) {
+	root := architectureRoot(t)
+	web := filepath.Join(root, "frontend", "web")
+	banned := map[string]*regexp.Regexp{
+		"shadow":                    regexp.MustCompile(`(?:box-|drop-|text-)shadow`),
+		"gradient":                  regexp.MustCompile(`gradient\(`),
+		"font weight not 400/600":   regexp.MustCompile(`font-weight:\s*(?:[1-35789]\d\d|bold)`),
+		"font size outside --fs-*":  regexp.MustCompile(`font-size:\s*[0-9.]`),
+		"root tokens in stylesheet": regexp.MustCompile(`:root\b`),
+	}
+	defined := make(map[string]bool)
+	for _, match := range regexp.MustCompile(`(--[a-z0-9-]+):`).FindAllStringSubmatch(readFile(t, filepath.Join(web, "workspace-tokens.css")), -1) {
+		defined[match[1]] = true
+	}
+	usedToken := regexp.MustCompile(`var\((--[a-z0-9-]+)\)`)
+	for _, filename := range frontendFiles(t, web, "*.css") {
+		base, css := filepath.Base(filename), readFile(t, filename)
+		for _, match := range usedToken.FindAllStringSubmatch(css, -1) {
+			if !defined[match[1]] {
+				t.Errorf("%s uses undefined design token %s", base, match[1])
+			}
+		}
+		if base == "workspace-tokens.css" {
+			continue
+		}
+		for rule, pattern := range banned {
+			if found := pattern.FindString(css); found != "" {
+				t.Errorf("%s breaks docs/design/DESIGN.md (%s): %q", base, rule, found)
+			}
+		}
+	}
+	iconRef := regexp.MustCompile(`href="#(icon-[a-z]+)"`)
+	html := readFile(t, filepath.Join(web, "index.html"))
+	for _, match := range iconRef.FindAllStringSubmatch(html, -1) {
+		if !strings.Contains(html, `<symbol id="`+match[1]+`"`) {
+			t.Errorf("index.html references missing icon %s", match[1])
+		}
+	}
+	emoji := regexp.MustCompile(`[\x{1F300}-\x{1FAFF}]`)
+	for _, pattern := range []string{"*.html", "*.js"} {
+		for _, filename := range frontendFiles(t, web, pattern) {
+			if found := emoji.FindString(readFile(t, filename)); found != "" {
+				t.Errorf("%s uses emoji %q as interface icon", filepath.Base(filename), found)
+			}
+		}
+	}
+}
+
 func TestFrontendConfigBoundary(t *testing.T) {
 	root := architectureRoot(t)
 	source := readFile(t, filepath.Join(root, "frontend", "web", "workspace-template-config.js"))
@@ -419,12 +460,10 @@ func TestFrontendConfigBoundary(t *testing.T) {
 
 func TestGoFileLineBudget(t *testing.T) {
 	root := architectureRoot(t)
-	for _, directory := range []string{"backend/desktop", "backend/api"} {
-		for _, file := range goFiles(t, filepath.Join(root, filepath.FromSlash(directory))) {
-			lines := countLines(t, file)
-			if lines > architectureFileLineBudget {
-				t.Errorf("%s has %d lines, budget is %d; split it before adding more", file, lines, architectureFileLineBudget)
-			}
+	for _, file := range goFiles(t, filepath.Join(root, "backend", "desktop")) {
+		lines := countLines(t, file)
+		if lines > architectureFileLineBudget {
+			t.Errorf("%s has %d lines, budget is %d; split it before adding more", file, lines, architectureFileLineBudget)
 		}
 	}
 }
@@ -497,41 +536,21 @@ func readWorkspaceRoutes(t *testing.T, filename string) map[string]string {
 
 func apiRoutePaths(t *testing.T, filename string) map[string]bool {
 	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
-	if err != nil {
-		t.Fatal(err)
+	_, implementation, ok := strings.Cut(readFile(t, filename), "async fn dispatch(")
+	if !ok {
+		t.Fatal("Rust API dispatch is missing")
 	}
+	implementation, _, _ = strings.Cut(implementation, "async fn fields(")
+	arms := regexp.MustCompile(`(?m)^\s*((?:"[A-Za-z0-9/-]+"(?:\s*\|\s*)?)+)\s*=>`)
+	path := regexp.MustCompile(`"([A-Za-z0-9-]+/[A-Za-z0-9/-]+)"`)
 	paths := make(map[string]bool)
-	for _, declaration := range file.Decls {
-		general, ok := declaration.(*ast.GenDecl)
-		if !ok || general.Tok != token.VAR {
-			continue
-		}
-		for _, spec := range general.Specs {
-			value, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			for index, name := range value.Names {
-				if name.Name != "apiRoutes" || index >= len(value.Values) {
-					continue
-				}
-				literal, ok := value.Values[index].(*ast.CompositeLit)
-				if !ok {
-					t.Fatal("apiRoutes must be a composite literal")
-				}
-				for _, element := range literal.Elts {
-					pair, ok := element.(*ast.KeyValueExpr)
-					if !ok {
-						continue
-					}
-					paths[basicString(t, pair.Key)] = true
-				}
-			}
+	for _, arm := range arms.FindAllStringSubmatch(implementation, -1) {
+		for _, match := range path.FindAllStringSubmatch(arm[1], -1) {
+			paths[match[1]] = true
 		}
 	}
 	if len(paths) == 0 {
-		t.Fatal("apiRoutes is empty")
+		t.Fatal("Rust API has no dispatch cases")
 	}
 	return paths
 }

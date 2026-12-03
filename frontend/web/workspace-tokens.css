@@ -1,66 +1,74 @@
+/* 设计规范：docs/design/DESIGN.md */
 :root {
   color-scheme: light;
 
-  /* 文字（对应 macOS 的 label / secondaryLabel / tertiaryLabel） */
-  --text: #1d1d1f;
-  --text-2: #4a4a4f;
-  --text-3: #69696e;
+  /* 文字 */
+  --text: #16323a;
+  --text-2: #3f5a62;
+  --text-3: #587078;
 
-  /* 强调色：暖橙，只用于主要操作与选中状态 */
-  --accent: #c4500a;
-  --accent-hover: #b04707;
-  --accent-strong: #9a3d05;
-  --accent-soft: #fdf0e7;
-  --accent-line: #f0c4a4;
-  --accent-ring: #c4500a47;
-
-  /* 语义状态色 */
+  /* 唯一强调色：湖蓝，只表示可点击或已选中 */
+  --accent: #00739d;
+  --accent-hover: #006388;
+  --accent-soft: #e4f3f9;
   --on-accent: #ffffff;
-  --success: #1d7a36;
-  --success-bright: #34c759;
-  --success-soft: #eaf7ed;
-  --success-line: #c3e7cb;
-  --success-ring: #34c7592e;
-  --danger: #d1101f;
-  --danger-soft: #fff0f1;
-  --danger-line: #f6c4c8;
-  --dot-idle: #b4b4ba;
+  --focus: #0091c2;
 
-  /* 表面 */
-  --canvas: #f5f5f7;
-  --sidebar: #ececee;
+  /* 状态色 */
+  --success: #17704a;
+  --success-bright: #2fbf86;
+  --success-soft: #e2f6ed;
+  --danger: #c02c45;
+  --danger-soft: #fdecef;
+  --danger-line: #f3c3cc;
+  --dot-idle: #a9bfc3;
+
+  /* 底色 */
+  --canvas: #f2f9f9;
   --surface: #ffffff;
-  --surface-2: #f9f9fa;
-  --hover: #f2f2f4;
-  --fill: #0000000a;
-  --fill-2: #7676801f;
-  --switch-track: #78788042;
-  --scrollbar-thumb: #0000002e;
-  --scrim: #00000040;
-  --splash-start: #092b56;
-  --splash-end: #0d3d78;
-  --auth-glow: #ffe3cf;
-  --auth-glow-fade: #ffe3cf00;
+  --pearl: #f8fcfc;
+  --hover: #ebf5f5;
+  --tile: #dcf2ea;
+  --tile-line: #c0e2d6;
+  --tile-text: #3a5f58;
+  --tile-ink: #16323a;
+  --on-tile-ink: #ffffff;
+  --tile-ink-hover: #2b4a53;
+  --scrim: #16323a59;
+  --scrollbar-thumb: #16323a33;
 
-  /* 分隔线 */
-  --line: #00000017;
-  --line-strong: #00000029;
-  --line-soft: #0000000f;
+  /* 细线 */
+  --line: #dcebec;
+  --line-strong: #bfd6d9;
 
-  /* 同心圆角：控件 < 分组 < 窗口 */
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
-  --control: 28px;
-  --control-sm: 24px;
-  --shadow: 0 1px 2px #0000000a;
-  --shadow-control: 0 0.5px 2px #0000001f;
-  --shadow-inset: inset 0 0.5px 1.5px #0000001a;
-  --shadow-thumb: 0 1px 3px #0000004d;
-  --shadow-auth: 0 0 0 0.5px #0000001a, 0 18px 48px -20px #00000040;
-  --shadow-pop: 0 0 0 0.5px #00000024, 0 24px 64px -12px #00000052;
+  /* 圆角：紧凑控件 8，卡片 18，动作与选项为胶囊 */
+  --radius-sm: 8px;
+  --radius-lg: 18px;
+  --radius-pill: 9999px;
 
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
-  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  /* 高度 */
+  --nav: 44px;
+  --subnav: 52px;
+  --control: 32px;
+  --control-sm: 28px;
+
+  /* 间距 */
+  --gutter: 24px;
+
+  /* 字号 */
+  --fs-hero: 56px;
+  --fs-lead: 28px;
+  --fs-title: 21px;
+  --fs-strong: 17px;
+  --fs-body: 14px;
+  --fs-fine: 12px;
+
+  --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-body: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 下拉箭头：本地 CSP 不允许加载图片，用两块色角拼出 */
+  --select-caret:
+    linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
+    linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
 }
