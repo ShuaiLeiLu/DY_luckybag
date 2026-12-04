@@ -49,6 +49,7 @@ fn workbench_serves_the_embedded_frontend_with_its_original_content_types() {
             "html" => "text/html; charset=utf-8",
             "js" => "text/javascript; charset=utf-8",
             "css" => "text/css; charset=utf-8",
+            "mp3" => "audio/mpeg",
             other => panic!("missing content type for {other}"),
         };
         let response = asset(request(Method::GET, &format!("/{name}")));
