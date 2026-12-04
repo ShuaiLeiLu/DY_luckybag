@@ -277,11 +277,16 @@ impl CollectionNetwork {
         }
     }
 
-    pub(super) fn navigated(&mut self, frame: &str, url: &Value, successful: bool) {
+    pub(super) fn navigated(
+        &mut self,
+        frame: &str,
+        url: &Value,
+        successful: bool,
+        new_document: bool,
+    ) {
         if successful && let Some(watch) = self.watches.get_mut(frame) {
             if watch.mode == CollectionMode::Account {
-                watch.document += 1;
-                watch.active = url
+                let same_site = url
                     .as_str()
                     .and_then(|url| Url::parse(url).ok())
                     .is_some_and(|url| {
@@ -289,9 +294,19 @@ impl CollectionNetwork {
                             && url.username().is_empty()
                             && url.password().is_none()
                     });
-                self.pending.retain(|_, pending| pending.frame != frame);
+                if new_document || !same_site || !watch.active {
+                    watch.document += 1;
+                    watch.active = same_site;
+                    self.pending.retain(|_, pending| pending.frame != frame);
+                }
             } else if watch.active {
-                self.forget(frame);
+                let same_room = url
+                    .as_str()
+                    .and_then(|url| Url::parse(url).ok())
+                    .is_some_and(|url| watch.same_room(&url));
+                if new_document || !same_room {
+                    self.forget(frame);
+                }
             } else {
                 watch.active = url
                     .as_str()

@@ -262,9 +262,17 @@ impl Network {
         }
     }
 
-    pub(super) fn navigated(&mut self, frame: &str, url: &Value, successful: bool) {
-        self.collection.navigated(frame, url, successful);
-        self.accounts.navigated(frame, url, successful);
+    pub(super) fn navigated(
+        &mut self,
+        frame: &str,
+        url: &Value,
+        successful: bool,
+        new_document: bool,
+    ) {
+        self.collection
+            .navigated(frame, url, successful, new_document);
+        self.accounts
+            .navigated(frame, url, successful, new_document);
         if let Some(watch) = self.watchers.get_mut(frame) {
             let red_bag = matches!(watch.activity, Activity::RedBag { .. });
             if red_bag && !successful {
@@ -278,7 +286,7 @@ impl Network {
                         && url.path().strip_suffix('/').unwrap_or(url.path())
                             == watch.destination.path()
                 });
-            if watch.in_room && (red_bag || !in_room) {
+            if watch.in_room && ((red_bag && new_document) || !in_room) {
                 let _ = watch.tx.try_send(LotteryEvent::LeftRoom);
                 self.remove_activity(frame);
                 return;

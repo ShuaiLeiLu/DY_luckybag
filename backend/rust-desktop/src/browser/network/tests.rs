@@ -19,6 +19,7 @@ fn observer(lottery: Option<&str>) -> (Network, mpsc::Receiver<LotteryEvent>) {
         "frame",
         &json!("https://fixture.test/177/?entry=work"),
         true,
+        true,
     );
     (network, rx)
 }
@@ -113,7 +114,7 @@ fn verifies_the_join_form_and_drops_watches_when_the_user_leaves() {
         matches!(rx.try_recv().unwrap(), LotteryEvent::Response(receipt) if receipt.kind == LotteryReply::Joined)
     );
     network.created("request", Some("Request"), &init);
-    network.navigated("frame", &json!("https://fixture.test/178"), true);
+    network.navigated("frame", &json!("https://fixture.test/178"), true, true);
     assert!(matches!(rx.try_recv().unwrap(), LotteryEvent::LeftRoom));
     assert!(!network.in_room("frame"));
     assert!(network.requests.is_empty());
@@ -216,9 +217,14 @@ fn red_bag_uses_newest_request_start_and_invalidates_detail_when_the_document_ch
     assert!(rx.try_recv().is_err());
     network.created("request", Some("Request"), &init);
     let same_url = json!("https://fixture.test/177/?entry=work");
-    network.navigated("frame", &same_url, false);
+    network.navigated("frame", &same_url, false, true);
     assert!(network.in_room("frame"));
-    network.navigated("frame", &same_url, true);
+    // Same-document history.replaceState to the same room must not drop the watcher.
+    network.navigated("frame", &same_url, true, false);
+    assert!(network.in_room("frame"));
+    assert!(rx.try_recv().is_err());
+    // A real document reload (newDocument present) still triggers LeftRoom.
+    network.navigated("frame", &same_url, true, true);
     assert!(matches!(rx.try_recv().unwrap(), LotteryEvent::LeftRoom));
     assert!(!network.current_detail("frame", from_worker.revision));
     assert!(!network.in_room("frame"));
@@ -305,7 +311,7 @@ fn account_observer_follows_the_task_tab_and_rejects_other_pages_and_documents()
     reply["timing"]["startTime"] = json!(fractional);
     finish_collection(&mut network, &profile, &reply, "page");
     assert!(account.try_recv().is_err());
-    network.navigated("frame", &json!("https://fixture.test/177"), true);
+    network.navigated("frame", &json!("https://fixture.test/177"), true, true);
     assert!(network.collection_document("frame", CollectionMode::Account, &handle, 1));
     for (key, value) in [
         ("frame", json!({"guid":"child"})),
@@ -335,7 +341,7 @@ fn account_observer_follows_the_task_tab_and_rejects_other_pages_and_documents()
     assert!(network.in_room("frame"));
     network.created("request", Some("Request"), &profile);
     network.created("response", Some("Response"), &reply);
-    network.navigated("frame", &json!("https://fixture.test/home"), true);
+    network.navigated("frame", &json!("https://fixture.test/home"), true, true);
     assert!(matches!(
         activity.try_recv().unwrap(),
         LotteryEvent::LeftRoom
@@ -346,7 +352,7 @@ fn account_observer_follows_the_task_tab_and_rejects_other_pages_and_documents()
     assert!(account.try_recv().is_err());
     finish_collection(&mut network, &profile, &reply, "page");
     assert_eq!(account.try_recv().unwrap().kind, CollectionReply::Profile);
-    network.navigated("frame", &json!("https://other.test/home"), true);
+    network.navigated("frame", &json!("https://other.test/home"), true, true);
     finish_collection(&mut network, &profile, &reply, "page");
     assert!(account.try_recv().is_err());
 }
@@ -386,7 +392,7 @@ fn account_and_listing_observers_survive_each_others_cleanup() {
     feed_request["headers"] = json!([{"name":"Referer","value":home.as_str()}]);
     let account_request = request("https://fixture.test/webcast/user/me/".into(), "GET");
     let reply = collection_response(200, now_millis() + 1_000);
-    network.navigated("frame", &json!(home.as_str()), true);
+    network.navigated("frame", &json!(home.as_str()), true, true);
     finish_collection(&mut network, &feed_request, &reply, "page");
     finish_collection(&mut network, &account_request, &reply, "page");
     assert_eq!(account.try_recv().unwrap().kind, CollectionReply::Account);
@@ -418,7 +424,7 @@ fn account_and_listing_observers_survive_each_others_cleanup() {
         )
         .unwrap();
     network.remove_collection("frame", CollectionMode::Activities, &feed_handle);
-    network.navigated("frame", &json!(home.as_str()), true);
+    network.navigated("frame", &json!(home.as_str()), true, true);
     assert!(!network.collection_document("frame", CollectionMode::Account, &account_handle, 1));
     assert!(network.collection_document("frame", CollectionMode::Account, &account_handle, 2));
     assert!(network.collection_active("frame", CollectionMode::Activities, &replacement_handle));
@@ -442,7 +448,14 @@ fn backpack_observes_only_the_visible_page_routes_after_navigation() {
     let wallet = backpack_request("/webcast/wallet/info/", "GET");
     finish_collection(&mut network, &wallet, &reply, "page");
     assert!(rx.try_recv().is_err());
-    network.navigated("frame", &json!("https://fixture.test/177/"), true);
+    network.navigated("frame", &json!("https://fixture.test/177/"), true, true);
+    // Same-document history.replaceState on the same room must not clear the backpack watcher.
+    network.navigated(
+        "frame",
+        &json!("https://fixture.test/177/?spa=1"),
+        true,
+        false,
+    );
 
     for (path, method, kind) in [
         (
@@ -468,7 +481,7 @@ fn backpack_observes_only_the_visible_page_routes_after_navigation() {
     }
 
     let (mut activities, mut activity_rx) = collection_observer(CollectionMode::Activities);
-    activities.navigated("frame", &json!("https://fixture.test/177"), true);
+    activities.navigated("frame", &json!("https://fixture.test/177"), true, true);
     finish_collection(&mut activities, &wallet, &reply, "page");
     assert!(activity_rx.try_recv().is_err());
     let entry = backpack_request("/webcast/room/web/enter/?web_rid=177", "GET");
@@ -481,7 +494,7 @@ fn backpack_observes_only_the_visible_page_routes_after_navigation() {
 #[test]
 fn backpack_rejects_other_pages_methods_origins_workers_and_stale_responses() {
     let (mut network, mut rx) = collection_observer(CollectionMode::Backpack);
-    network.navigated("frame", &json!("https://fixture.test/177"), true);
+    network.navigated("frame", &json!("https://fixture.test/177"), true, true);
     let started = now_millis() + 1_000;
     let reply = collection_response(200, started);
     let init = backpack_request("/webcast/props/consume/", "POST");
@@ -533,7 +546,7 @@ fn backpack_rejects_other_pages_methods_origins_workers_and_stale_responses() {
     assert!(rx.try_recv().is_err());
     network.created("request", Some("Request"), &init);
     network.created("response", Some("Response"), &reply);
-    network.navigated("frame", &json!("https://fixture.test/178"), true);
+    network.navigated("frame", &json!("https://fixture.test/178"), true, true);
     finish(&mut network, "page");
     assert!(rx.try_recv().is_err());
     assert!(!network.watching("frame"));
@@ -542,7 +555,7 @@ fn backpack_rejects_other_pages_methods_origins_workers_and_stale_responses() {
 #[test]
 fn backpack_retains_explicit_denial_when_the_response_body_fails() {
     let (mut network, mut rx) = collection_observer(CollectionMode::Backpack);
-    network.navigated("frame", &json!("https://fixture.test/177"), true);
+    network.navigated("frame", &json!("https://fixture.test/177"), true, true);
     let init = backpack_request("/webcast/props/consume/", "POST");
     let started = now_millis() + 1_000;
     network.created("request", Some("Request"), &init);

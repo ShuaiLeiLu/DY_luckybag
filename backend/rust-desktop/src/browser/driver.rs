@@ -242,11 +242,15 @@ impl State {
             }
             Some("navigated") => {
                 let successful = params["error"].is_null();
+                let new_document = !params["newDocument"].is_null();
                 if successful && let Some(frame) = self.objects.get_mut(parent) {
-                    frame.frame_navigation = NonZeroI64::new(now_millis());
+                    if new_document {
+                        frame.frame_navigation = NonZeroI64::new(now_millis());
+                    }
                     frame.property = params["url"].clone();
                 }
-                self.network.navigated(parent, &params["url"], successful);
+                self.network
+                    .navigated(parent, &params["url"], successful, new_document);
             }
             _ => {}
         }
@@ -697,14 +701,22 @@ fn frame_navigation_timestamp_tracks_successful_events_until_detachment() {
         "guid":"child","type":"Frame","initializer":{}
     }}));
     assert_eq!(state.objects["child"].frame_navigation, None);
-    let mut event = json!({"guid":"child","method":"navigated","params":{"url":"about:blank","error":"fixture"}});
+    let mut event = json!({"guid":"child","method":"navigated","params":{"url":"about:blank","newDocument":{},"error":"fixture"}});
     state.receive(&event);
     assert_eq!(state.objects["child"].frame_navigation, None);
     event["params"].as_object_mut().unwrap().remove("error");
     let before = now_millis();
     state.receive(&event);
-    assert!(
-        (before..=now_millis()).contains(&state.objects["child"].frame_navigation.unwrap().get())
+    let first_nav = state.objects["child"].frame_navigation.unwrap();
+    assert!((before..=now_millis()).contains(&first_nav.get()));
+    // Same-document history.replaceState/pushState omits newDocument and keeps the document timestamp intact.
+    state.receive(
+        &json!({"guid":"child","method":"navigated","params":{"url":"https://live.douyin.com/177"}}),
+    );
+    assert_eq!(state.objects["child"].frame_navigation, Some(first_nav));
+    assert_eq!(
+        state.objects["child"].property,
+        json!("https://live.douyin.com/177")
     );
     state.receive(
         &json!({"guid":"page","method":"frameDetached","params":{"frame":{"guid":"child"}}}),
