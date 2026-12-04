@@ -411,11 +411,98 @@ async fn current_bounds(slot: &Slot) -> Bounds {
     serde_json::from_value(response["bounds"].clone()).unwrap()
 }
 
+async fn launch_arrangement_browser(
+    executable: &std::path::Path,
+    profile: &std::path::Path,
+) -> (tokio::process::Child, u16) {
+    let child = tokio::process::Command::new(executable)
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=0",
+        ])
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg("about:blank")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let active_port = profile.join("DevToolsActivePort");
+    let port = timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&active_port)
+                && let Some(port) = text.lines().next().and_then(|port| port.parse().ok())
+            {
+                break port;
+            }
+            sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .expect("arrangement Chromium did not publish its loopback CDP port");
+    (child, port)
+}
+
+async fn arrangement_provider(temp: &Temp) -> (Server, [tokio::process::Child; 2]) {
+    let bootstrap = temp.runtime().start(|| {}).await.unwrap();
+    let chrome = bootstrap.executable.clone();
+    drop(bootstrap);
+    let first = temp.0.join("arrangement-first");
+    let second = temp.0.join("arrangement-second");
+    let ((first, first_port), (second, second_port)) = tokio::join!(
+        launch_arrangement_browser(&chrome, &first),
+        launch_arrangement_browser(&chrome, &second),
+    );
+    let provider = Server::run(
+        Router::new()
+            .route(
+                "/group/list",
+                post(|| async { Json(json!({"success":true,"data":{"list":[]}})) }),
+            )
+            .route(
+                "/browser/open",
+                post(move |Json(request): Json<Value>| async move {
+                    let port = match request["id"].as_str() {
+                        Some(FIRST) => first_port,
+                        Some(SECOND) => second_port,
+                        _ => panic!("unexpected arrangement profile"),
+                    };
+                    Json(json!({"success":true,"data":{"http":format!("127.0.0.1:{port}")}}))
+                }),
+            )
+            .route(
+                "/browser/close",
+                post(|| async { Json(json!({"success":true})) }),
+            ),
+    )
+    .await;
+    (provider, [first, second])
+}
+
+async fn set_arrangement_endpoint(workspace: &Workspace, provider: Option<&Server>) {
+    // Exercise Chromium bounds when the provider is unavailable for arrangement.
+    let port = provider.map_or_else(
+        || "fixture-offline".into(),
+        |server| server.0.port().to_string(),
+    );
+    let result = workspace
+        .request(
+            "setValue",
+            &json!({"key":"browser_api_config","value":{"host":"127.0.0.1","port":port}}),
+        )
+        .await;
+    assert_eq!(result.code, 200);
+}
+
 #[tokio::test]
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn arranges_real_chromium_windows_in_all_three_modes() {
     let temp = Temp::new();
-    let (workspace, _backend) = setup(Some(temp.runtime()), None).await;
+    let (provider, _browsers) = arrangement_provider(&temp).await;
+    let (workspace, _backend) = setup(Some(temp.runtime()), Some(provider.0)).await;
     let site = Server::run(Router::new().route("/", get(|| async { "arrangement fixture" }))).await;
     login(&workspace).await;
     let home = site.url("/");
@@ -425,6 +512,7 @@ async fn arranges_real_chromium_windows_in_all_three_modes() {
     );
     assert_eq!(first.code, 200, "{first:?}");
     assert_eq!(second.code, 200, "{second:?}");
+    set_arrangement_endpoint(&workspace, None).await;
     let a = local_slot(&workspace, FIRST);
     let b = local_slot(&workspace, SECOND);
     let before = current_bounds(&b).await;
@@ -555,7 +643,8 @@ async fn arranges_real_chromium_windows_in_all_three_modes() {
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn automatic_layout_reflows_after_close_and_restores_saved_settings_on_login() {
     let temp = Temp::new();
-    let (workspace, _backend) = setup(Some(temp.runtime()), None).await;
+    let (provider, _browsers) = arrangement_provider(&temp).await;
+    let (workspace, _backend) = setup(Some(temp.runtime()), Some(provider.0)).await;
     let site =
         Server::run(Router::new().route("/", get(|| async { "automatic arrangement fixture" })))
             .await;
@@ -578,9 +667,11 @@ async fn automatic_layout_reflows_after_close_and_restores_saved_settings_on_log
     );
     assert_eq!(first.code, 200, "{first:?}");
     assert_eq!(second.code, 200, "{second:?}");
+    set_arrangement_endpoint(&workspace, None).await;
     let a = local_slot(&workspace, FIRST);
     let b = local_slot(&workspace, SECOND);
-    wait_for_position(&b, 582, 31).await;
+    wait_for_position(&a, 71, 31).await;
+    wait_for_position(&b, 71 + current_bounds(&a).await.width + 11, 31).await;
     {
         let guard = a.lock().await;
         let opened = guard.as_ref().unwrap();
@@ -603,8 +694,10 @@ async fn automatic_layout_reflows_after_close_and_restores_saved_settings_on_log
     assert_eq!(saved.code, 200);
     assert_eq!(workspace.logout().await.code, 200);
     login(&workspace).await;
+    set_arrangement_endpoint(&workspace, Some(&provider)).await;
     let reopened = open_with_home(&workspace, 2, None, &home).await;
     assert_eq!(reopened.code, 200);
+    set_arrangement_endpoint(&workspace, None).await;
     wait_for_position(&b, 194, 128).await;
     workspace.close_browsers().await;
 }
