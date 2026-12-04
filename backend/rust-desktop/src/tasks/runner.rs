@@ -1,4 +1,5 @@
 mod account;
+mod diag;
 mod lottery;
 mod red_bag;
 mod room;
@@ -1056,6 +1057,17 @@ async fn show_room(
             delay
         });
         let started_ms = now_millis();
+        diag::record(format!(
+            "room_start task={} kind={} web_rid={} room_id={} activity={} subtype={} end={} rem_s={}",
+            work.member.id,
+            if red_bag { "redBag" } else { "lottery" },
+            room.web_rid,
+            room.room_id,
+            room.activity_id(),
+            room.red_bag_sub_type,
+            room.end_time,
+            room.end_time.saturating_sub(started_ms / 1000)
+        ));
         // The page is closed on cancellation, including a navigation already sent to Chromium.
         let result = tokio::select! {
             biased;
@@ -1064,6 +1076,12 @@ async fn show_room(
             result = page.navigate(&url, load_timeout, assignment.auto_pause_live) => result,
         };
         if result.is_ok() {
+            diag::record(format!(
+                "room_loaded task={} web_rid={} elapsed_ms={}",
+                work.member.id,
+                room.web_rid,
+                now_millis().saturating_sub(started_ms)
+            ));
             let () = tokio::select! {
                 biased;
                 _ = cancelled.wait_for(|stop| *stop) => return RoomOutcome::Stop,
@@ -1133,6 +1151,13 @@ async fn show_room(
                 room::Outcome::CloseWindow => RoomOutcome::CloseWindow,
                 room::Outcome::KeepWindow => RoomOutcome::KeepWindow,
                 room::Outcome::Unobserved(reason) => {
+                    diag::record(format!(
+                        "room_skip task={} web_rid={} activity={} reason={reason} elapsed_ms={}",
+                        work.member.id,
+                        room.web_rid,
+                        room.activity_id(),
+                        now_millis().saturating_sub(started_ms)
+                    ));
                     let message = if matches!(
                         reason,
                         "多次点击福袋后容器仍未出现，更换直播间"

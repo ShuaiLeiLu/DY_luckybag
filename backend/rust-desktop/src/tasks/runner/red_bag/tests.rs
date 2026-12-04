@@ -38,8 +38,14 @@ fn red_bag_detail_requires_the_exact_id_time_and_one_active_packet() {
     );
 
     let active = packet(json!("1234"), "礼物红包", json!([[2]]));
-    assert_eq!(detail(&[target.clone(), active.clone()]), Detail::Unknown);
-    assert_eq!(detail(&[active, target.clone()]), Detail::Unknown);
+    assert_eq!(
+        detail(&[target.clone(), active.clone()]),
+        Detail::Matched(Some("common_diamond"))
+    );
+    assert_eq!(
+        detail(&[active, target.clone()]),
+        Detail::Matched(Some("common_diamond"))
+    );
     let mut other_time = target.clone();
     other_time["delay_time"] = json!(181);
     assert_eq!(detail(&[other_time]), Detail::Unknown);

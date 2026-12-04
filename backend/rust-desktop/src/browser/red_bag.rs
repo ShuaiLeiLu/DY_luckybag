@@ -12,6 +12,7 @@ use super::{CLOSE_TIMEOUT, Driver, TaskPage, guid};
 const ICON: &str = ".redpacket-short-touch";
 const SHELL: &str = "#short_touch_land_redpacket_land iframe";
 const PANEL: &str = ".scale_container";
+const PANEL_VISIBLE: &str = ".scale_container:visible";
 const CLAIM: &str =
     r#"x-view.snatch_button_container[accessibility-label="抢"][user-interaction-enabled="true"]"#;
 const FAN_SHELL: &str = "#RightPanelLayout iframe:visible";
@@ -38,12 +39,17 @@ struct Element {
 }
 
 impl Element {
-    async fn select(driver: &Arc<Driver>, parent: &str, selector: &str) -> Option<Self> {
+    async fn select_mode(
+        driver: &Arc<Driver>,
+        parent: &str,
+        selector: &str,
+        strict: bool,
+    ) -> Option<Self> {
         let result = driver
             .call(
                 parent,
                 "querySelector",
-                json!({"selector":selector,"strict":true}),
+                json!({"selector":selector,"strict":strict}),
                 POLL_TIMEOUT,
             )
             .await
@@ -52,6 +58,14 @@ impl Element {
             driver: Arc::clone(driver),
             id: guid(&result, "element").ok()?.into(),
         })
+    }
+
+    async fn select(driver: &Arc<Driver>, parent: &str, selector: &str) -> Option<Self> {
+        Self::select_mode(driver, parent, selector, true).await
+    }
+
+    async fn select_first(driver: &Arc<Driver>, parent: &str, selector: &str) -> Option<Self> {
+        Self::select_mode(driver, parent, selector, false).await
     }
 
     async fn find(&self, selector: &str) -> Option<Self> {
@@ -82,15 +96,45 @@ impl Element {
         Some(Frame::new(&self.driver, id))
     }
 
-    async fn click(&self, deadline: Instant, cap: Duration, trial: bool) -> bool {
+    async fn unoccluded(&self) -> bool {
+        self.read::<bool>(
+            r#"node => {
+                if (!node.isConnected) return 'false';
+                const rect = node.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return 'false';
+                const style = getComputedStyle(node);
+                if (style.visibility !== 'visible' || style.pointerEvents === 'none' || parseFloat(style.opacity) <= 0) {
+                    return 'false';
+                }
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                const root = node.getRootNode();
+                const hit = (root && typeof root.elementFromPoint === 'function' ? root : node.ownerDocument).elementFromPoint(cx, cy);
+                if (!hit) return 'false';
+                if (hit === node || node.contains(hit)) return 'true';
+                for (let cur = hit; cur; cur = cur.parentElement ?? cur.getRootNode?.()?.host) {
+                    if (cur === node) return 'true';
+                }
+                return 'false';
+            }"#,
+            json!({"value":{"v":"undefined"},"handles":[]}),
+        )
+        .await == Some(true)
+    }
+
+    async fn click(&self, deadline: Instant, cap: Duration, trial: bool, force: bool) -> bool {
         let remaining = cap.min(deadline.saturating_duration_since(Instant::now()));
+        let mut params = json!({"timeout":remaining.as_millis().max(1),"trial":trial});
+        if force {
+            params["force"] = json!(true);
+        }
         !remaining.is_zero()
             && self
                 .driver
                 .call(
                     &self.id,
                     "click",
-                    json!({"timeout":remaining.as_millis().max(1),"trial":trial}),
+                    params,
                     remaining + Duration::from_millis(500),
                 )
                 .await
@@ -134,6 +178,10 @@ impl Frame {
 
     async fn find(&self, selector: &str) -> Option<Element> {
         Element::select(&self.driver, &self.id, selector).await
+    }
+
+    async fn find_first(&self, selector: &str) -> Option<Element> {
+        Element::select_first(&self.driver, &self.id, selector).await
     }
 }
 
@@ -188,7 +236,7 @@ impl RedBagRoom {
             .await
             .is_some_and(|room| room.icon && !room.verification)
             && self.frame.current()
-            && icon.click(deadline, Duration::MAX, false).await
+            && icon.click(deadline, Duration::MAX, false, false).await
     }
 
     pub(crate) async fn capture_panel(&self) -> Option<RedBagPanel<'_>> {
@@ -197,7 +245,10 @@ impl RedBagRoom {
         }
         let shell = self.document.find(SHELL).await?;
         let frame = shell.content_frame().await?;
-        let panel = frame.find(PANEL).await?;
+        let panel = match frame.find_first(PANEL_VISIBLE).await {
+            Some(panel) => panel,
+            None => frame.find_first(PANEL).await?,
+        };
         let captured = RedBagPanel {
             room: self,
             shell,
@@ -232,10 +283,12 @@ pub(crate) struct RedBagPanel<'a> {
 }
 
 impl RedBagPanel<'_> {
+    #[cfg(test)]
     pub(crate) fn same_frame(&self, other: &Self) -> bool {
         self.frame.id == other.frame.id
     }
 
+    #[cfg(test)]
     pub(crate) fn navigation_ms(&self) -> Option<i64> {
         self.frame.navigation_ms
     }
@@ -271,10 +324,7 @@ impl RedBagPanel<'_> {
             .await
     }
 
-    pub(crate) async fn click_claim(
-        &self,
-        current_deadline: impl FnOnce() -> Option<Instant>,
-    ) -> bool {
+    pub(crate) async fn click_claim(&self, current_deadline: impl Fn() -> Option<Instant>) -> bool {
         self.click_claim_with_timeout(CLAIM_TIMEOUT, current_deadline)
             .await
     }
@@ -282,7 +332,7 @@ impl RedBagPanel<'_> {
     pub(crate) async fn click_claim_with_timeout(
         &self,
         timeout: Duration,
-        current_deadline: impl FnOnce() -> Option<Instant>,
+        current_deadline: impl Fn() -> Option<Instant>,
     ) -> bool {
         self.claim(timeout, false, current_deadline).await
     }
@@ -291,7 +341,7 @@ impl RedBagPanel<'_> {
         &self,
         timeout: Duration,
         trial: bool,
-        current_deadline: impl FnOnce() -> Option<Instant>,
+        current_deadline: impl Fn() -> Option<Instant>,
     ) -> bool {
         let Some(control) = self.panel.find(CLAIM).await else {
             return false;
@@ -304,7 +354,21 @@ impl RedBagPanel<'_> {
             && self.current()
             && let Some(deadline) = current_deadline()
         {
-            control.click(deadline, timeout, trial).await
+            if trial {
+                return control.click(deadline, timeout, true, false).await
+                    || (self.current() && control.unoccluded().await);
+            }
+            let soft = timeout.min(Duration::from_millis(900));
+            if control.click(deadline, soft, false, false).await {
+                return true;
+            }
+            if self.current()
+                && control.unoccluded().await
+                && let Some(retry_deadline) = current_deadline()
+            {
+                return control.click(retry_deadline, timeout, false, true).await;
+            }
+            false
         } else {
             false
         }
@@ -413,7 +477,9 @@ impl<'a> RedBagGift<'a> {
                 .is_none_or(|(_, frame)| frame.current())
             && let Some(deadline) = current_deadline()
         {
-            self.control.click(deadline, self.timeout, false).await
+            self.control
+                .click(deadline, self.timeout, false, false)
+                .await
         } else {
             false
         }

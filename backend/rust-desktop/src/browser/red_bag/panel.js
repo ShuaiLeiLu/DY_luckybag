@@ -1,6 +1,5 @@
 (nodes, panel) => {
-    const matches = panel.getRootNode().querySelectorAll('.scale_container');
-    if (!panel.isConnected || matches.length !== 1 || matches[0] !== panel) {
+    if (!panel.isConnected) {
         return 'null';
     }
     const visible = element => {

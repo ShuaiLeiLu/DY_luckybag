@@ -25,7 +25,6 @@ enum Fault {
 struct Seen {
     detail: Detail,
     revision: u64,
-    started_ms: i64,
 }
 
 struct Worker<'a, 'round> {
@@ -118,6 +117,13 @@ impl<'a, 'round> Worker<'a, 'round> {
 
     async fn receive(&mut self, response: LotteryResponse) {
         if response.started_ms < self.round.started_ms {
+            diag::record(format!(
+                "rb_detail_stale task={} web_rid={} started={} round_started={}",
+                self.round.work.member.id,
+                self.round.room.web_rid,
+                response.started_ms,
+                self.round.started_ms
+            ));
             return;
         }
         let room = self.round.room;
@@ -133,6 +139,10 @@ impl<'a, 'round> Worker<'a, 'round> {
                     self.round.started_ms / 1000,
                 )
             });
+        diag::record(format!(
+            "rb_detail task={} web_rid={} rev={} detail={detail:?} expected_subtype={}",
+            self.round.work.member.id, room.web_rid, response.revision, room.red_bag_sub_type
+        ));
         if self.watch_draw {
             match detail {
                 Detail::Matched(_) => {}
@@ -151,7 +161,6 @@ impl<'a, 'round> Worker<'a, 'round> {
             self.latest = Some(Seen {
                 detail,
                 revision: response.revision,
-                started_ms: response.started_ms,
             });
         }
     }
@@ -227,6 +236,14 @@ impl<'a, 'round> Worker<'a, 'round> {
                     return Ok(panel);
                 }
                 if Instant::now() >= reveal {
+                    diag::record(format!(
+                        "rb_open_timeout task={} web_rid={} attempt={attempt} icon={} shell_visible={} verif={}",
+                        self.round.work.member.id,
+                        self.round.room.web_rid,
+                        live.icon,
+                        live.shell_visible,
+                        live.verification
+                    ));
                     return Err(Fault::Unconfirmed("未打开红包面板"));
                 }
                 if attempt == 0 && live.shell_visible {
@@ -277,9 +294,13 @@ impl<'a, 'round> Worker<'a, 'round> {
     ) -> Result<(RedBagPanel<'a>, Participation<'round>), Fault> {
         let browser = self.browser;
         let marker_until = self.expiry.min(Instant::now() + Duration::from_secs(10));
-        let initial_revision = self.latest.as_ref().map_or(0, |seen| seen.revision);
         let mut ready_until = None;
         let mut replacement = None;
+        let mut last_claim_count = 0usize;
+        let mut last_claim_visible = false;
+        let mut last_parts: Vec<String> = Vec::new();
+        let mut last_terms_err: Option<PanelError> = None;
+        let mut last_trial_failed = false;
         loop {
             self.room_state().await?;
             let mut state = replacement.as_ref().unwrap_or(&initial).read().await;
@@ -290,57 +311,79 @@ impl<'a, 'round> Worker<'a, 'round> {
                 }
             }
             let panel = replacement.as_ref().unwrap_or(&initial);
-            if let Some(state) = state
-                && state.claim_count == 1
-            {
-                let until = *ready_until.get_or_insert_with(|| {
-                    self.expiry.min(Instant::now() + Duration::from_secs(10))
-                });
-                if state.claim_visible
-                    && self.current_detail().is_some_and(|seen| {
-                        initial.same_frame(panel)
-                            && initial.navigation_ms() == panel.navigation_ms()
-                            || seen.revision != initial_revision
-                                && panel.navigation_ms().is_none_or(|at| seen.started_ms >= at)
-                    })
-                {
-                    match self.terms(&state.parts) {
-                        Ok(terms)
-                            if panel
-                                .trial_claim(until.min(Instant::now() + DRAW_POLL))
-                                .await =>
-                        {
-                            self.room_state().await?;
-                            let current = panel.read().await.ok_or(Fault::Changed)?;
-                            if self.current_detail().is_none()
-                                || !current.claim_visible
-                                || self.terms(&current.parts) != Ok(terms)
-                            {
-                                return Err(Fault::Changed);
+            if let Some(state) = state {
+                last_claim_count = state.claim_count;
+                last_claim_visible = state.claim_visible;
+                last_parts = state.parts.clone();
+                if state.claim_count == 1 {
+                    let until = *ready_until.get_or_insert_with(|| {
+                        self.expiry.min(Instant::now() + Duration::from_secs(10))
+                    });
+                    if state.claim_visible && self.current_detail().is_some() {
+                        match self.terms(&state.parts) {
+                            Ok(terms) => {
+                                if panel
+                                    .trial_claim(until.min(Instant::now() + DRAW_POLL))
+                                    .await
+                                {
+                                    self.room_state().await?;
+                                    let current = panel.read().await.ok_or(Fault::Changed)?;
+                                    if self.current_detail().is_none()
+                                        || !current.claim_visible
+                                        || self.terms(&current.parts) != Ok(terms)
+                                    {
+                                        return Err(Fault::Changed);
+                                    }
+                                    if current.countdown.is_some()
+                                        || panel_draw(&current.parts).is_some()
+                                    {
+                                        return Err(Fault::Unconfirmed(
+                                            "红包面板已有倒计时或开奖提示",
+                                        ));
+                                    }
+                                    diag::record(format!(
+                                        "rb_ready task={} web_rid={} terms={terms:?}",
+                                        self.round.work.member.id, self.round.room.web_rid
+                                    ));
+                                    return Ok((replacement.unwrap_or(initial), terms));
+                                }
+                                last_trial_failed = true;
                             }
-                            if current.countdown.is_some() || panel_draw(&current.parts).is_some() {
-                                return Err(Fault::Unconfirmed("红包面板已有倒计时或开奖提示"));
+                            Err(
+                                error @ (PanelError::Expired
+                                | PanelError::TooEarly
+                                | PanelError::LikesPending),
+                            ) => {
+                                diag::record(format!(
+                                    "rb_terms_reject task={} web_rid={} err={error:?} parts={:?}",
+                                    self.round.work.member.id, self.round.room.web_rid, state.parts
+                                ));
+                                return Err(Fault::Unconfirmed(error.message()));
                             }
-                            return Ok((replacement.unwrap_or(initial), terms));
+                            Err(error) => {
+                                last_terms_err = Some(error);
+                            }
                         }
-                        Err(
-                            error @ (PanelError::Expired
-                            | PanelError::TooEarly
-                            | PanelError::LikesPending),
-                        ) => {
-                            return Err(Fault::Unconfirmed(error.message()));
-                        }
-                        _ => {}
                     }
                 }
             }
             let until = ready_until.unwrap_or(marker_until);
             if Instant::now() >= until {
-                return Err(Fault::Unconfirmed(if ready_until.is_some() {
+                let reason = if ready_until.is_some() {
                     "未核对到可领取的同一红包"
                 } else {
                     "未找到当前红包的领取控件"
-                }));
+                };
+                diag::record(format!(
+                    "rb_ready_timeout task={} web_rid={} reason={reason} claim_count={last_claim_count} claim_visible={last_claim_visible} has_detail={} latest={:?} terms_err={last_terms_err:?} trial_failed={last_trial_failed} parts={last_parts:?}",
+                    self.round.work.member.id,
+                    self.round.room.web_rid,
+                    self.current_detail().is_some(),
+                    self.latest
+                        .as_ref()
+                        .map(|seen| (seen.revision, seen.detail))
+                ));
+                return Err(Fault::Unconfirmed(reason));
             }
             self.poll(until, POLL).await?;
         }
@@ -431,8 +474,16 @@ impl<'a, 'round> Worker<'a, 'round> {
         self.active()?;
         if !panel.click_claim(|| self.click_deadline(self.expiry)).await {
             self.room_state().await?;
+            diag::record(format!(
+                "rb_claim_click_failed task={} web_rid={}",
+                self.round.work.member.id, self.round.room.web_rid
+            ));
             return Err(Fault::Unconfirmed("红包领取控件未完成点击"));
         }
+        diag::record(format!(
+            "rb_claim_clicked task={} web_rid={} spend={}",
+            self.round.work.member.id, self.round.room.web_rid, terms.spend_diamonds
+        ));
         self.after_click(panel, Duration::from_secs(1), terms.spend_diamonds == 1)
             .await?;
         if gift.is_some() || club {

@@ -159,12 +159,22 @@ impl Round<'_> {
                         return Observed::Exception("verification", VERIFICATION_MESSAGE);
                     }
                     Next::Missing => {
+                        diag::record(format!(
+                            "lot_missing task={} web_rid={} activity={}",
+                            self.work.member.id, self.room.web_rid, self.room.lottery_id
+                        ));
                         return Observed::Exception("missingLottery", "直播间看不到福袋图标");
                     }
                     Next::InsufficientBalance => {
                         return Observed::Exception("insufficientBalance", "");
                     }
-                    Next::Skip(reason) => return Observed::Unconfirmed(stage, reason),
+                    Next::Skip(reason) => {
+                        diag::record(format!(
+                            "lot_skip task={} web_rid={} activity={} detail={detail:?} reason={reason}",
+                            self.work.member.id, self.room.web_rid, self.room.lottery_id
+                        ));
+                        return Observed::Unconfirmed(stage, reason);
+                    }
                     Next::Prepare { spend_diamond } => {
                         let mut fields = self.identity();
                         if !self.assignment.assignment_key.is_empty() {
@@ -297,6 +307,13 @@ impl Round<'_> {
                             .and_then(|body| body["data"].get("lottery_info"))
                             .is_some_and(Value::is_null);
                     detail = (matching || cleared).then_some(response.revision);
+                    diag::record(format!(
+                        "lot_detail task={} web_rid={} activity={} rev={} matching={matching} cleared={cleared} club={club:?} expected_fans={fans_club}",
+                        self.work.member.id,
+                        self.room.web_rid,
+                        self.room.lottery_id,
+                        response.revision
+                    ));
                     if stage == Stage::Joined && !matching && !cleared {
                         return Observed::Unconfirmed(stage, "未在当前福袋面板确认开奖");
                     }

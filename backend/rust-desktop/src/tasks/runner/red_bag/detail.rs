@@ -29,13 +29,10 @@ pub(in crate::tasks::runner) fn decode_detail(
     let mut matched = None;
     for row in rows {
         let Some(packet) = Packet::read(row) else {
-            return Detail::Unknown;
-        };
-        if packet.end_time < since {
             continue;
-        }
-        if packet.id != activity_id || packet.end_time != end_time {
-            return Detail::Unknown;
+        };
+        if packet.end_time < since || packet.id != activity_id || packet.end_time != end_time {
+            continue;
         }
         let subtype = packet.subtype();
         matched = Some(match matched {
