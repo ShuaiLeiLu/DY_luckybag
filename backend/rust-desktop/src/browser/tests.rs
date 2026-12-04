@@ -57,7 +57,7 @@ fn saved_browser_slots_are_only_reused_by_their_own_account_and_current_session(
     assert!(Arc::ptr_eq(&reopened, &original));
 }
 
-pub(crate) struct Temp(PathBuf);
+pub(crate) struct Temp(pub(super) PathBuf);
 
 impl Temp {
     pub(crate) fn new() -> Self {

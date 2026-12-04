@@ -35,7 +35,7 @@ func TestServiceConfigurationContract(t *testing.T) {
 	}
 	var metadata struct{ Version string }
 	readJSON(t, filepath.Join(root, "mygo.json"), &metadata)
-	if !strings.Contains(compose, "image: zhisuan-api:"+metadata.Version+"\n") {
+	if !strings.Contains(strings.ReplaceAll(compose, "\r\n", "\n"), "image: zhisuan-api:"+metadata.Version+"\n") {
 		t.Error("Rust API image tag must use the desktop package version")
 	}
 
