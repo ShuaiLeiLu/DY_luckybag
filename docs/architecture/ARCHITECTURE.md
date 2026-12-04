@@ -7,7 +7,7 @@
 ```text
 C:\workspace\dy\
 ├─ qihang-replica\        # 复刻软件主仓库
-│  ├─ frontend\web\       # 前端静态资源（index.html + 11 JS + 7 CSS）
+│  ├─ frontend\web\       # 前端静态资源（index.html + 17 模块 JS + 12 层 CSS）
 │  ├─ backend\desktop\    # 桌面宿主、任务执行、Playwright/BitBrowser、纯 HTTP 采集
 │  ├─ backend\rust-api\    # Rust API、数据库迁移与容器镜像
 │  ├─ backend\rust-desktop\ # Rust WebView2 宿主和桌面桥接
@@ -44,7 +44,7 @@ C:\workspace\dy\
 
 | 模块 | 唯一职责 | 拥有 | 允许依赖 | 禁止 |
 | --- | --- | --- | --- | --- |
-| `frontend/web/` | 桌面界面、表单、列表和视图状态 | 页面 DOM、草稿、选中项、视图状态、设计令牌 | `invoke(action)`、`Workspace.*` 绑定 | 直接访问 HTTP API、数据库、Playwright 或绕过 `invoke` 调 `Workspace.Request` |
+| `frontend/web/` | 桌面界面、组件原语、表单、列表和视图状态 | `ZUI` 组件库、页面 DOM、草稿、选中项、视图状态、设计令牌 | `invoke(action)`、`Workspace.*` 绑定 | 直接访问 HTTP API、数据库、Playwright 或绕过 `invoke` 调 `Workspace.Request` |
 | `frontend/embed.go` | 把前端静态资源嵌入桌面二进制 | 静态资源清单 | `embed` | 业务逻辑 |
 | `backend/desktop/` | MyGo 窗口、任务执行（`liveTaskRunner`）、Playwright/BitBrowser 浏览器控制、纯 HTTP/浏览器采集、桌面会话 | 登录 token、Playwright/BitBrowser 会话、采集/直播运行态、窗口置顶文件 | `frontend`、本机 API、Playwright、BitBrowser API、文件系统 | 直接访问 PostgreSQL、原厂远程服务 |
 | `backend/rust-desktop/` | 迁移中的 WebView2 宿主、本机 API 调用和 BitBrowser 目录 | 预览窗口的登录会话、WebView2 配置和原生绑定 | `frontend/web`、本机 API、BitBrowser API、Windows 平台接口 | 直接访问 PostgreSQL |
@@ -56,7 +56,7 @@ C:\workspace\dy\
 
 1. 依赖方向固定为：`frontend → desktop → api → PostgreSQL`，以及 `desktop → BitBrowser / Playwright / 抖音接口`。
 2. 桌面与 API 分进程部署，通过本机 HTTP 和 JSON 通信。
-3. 前端不得直接调用 API 的 HTTP 路径；所有 HTTP API 代理必须经由 `workspace.js` 的 `invoke(action, payload)`；桌面原生能力经由静态字面量 `window.mygo.call('Workspace.*')`。
+3. 前端不得直接调用 API 的 HTTP 路径；所有 HTTP API 代理必须经由 `core-bridge.js` 的 `invoke(action, payload)`；桌面原生能力经由静态字面量 `window.mygo.call('Workspace.*')`。
 4. 桌面端不保存可恢复的业务真相。模板、计划、历史、采集房间、浏览器目录和直播任务以 PostgreSQL 为准。
 5. 桌面端只保存执行期状态和本机文件状态（例如 Playwright 资料目录、BitBrowser 元数据缓存、窗口置顶）。
 6. API 不感知 WebView2、Playwright 页面、BitBrowser 或桌面窗口句柄。
@@ -92,7 +92,7 @@ handler → PostgreSQL
 | Rust 桌面宿主 | Rust / Tao / Wry | `backend/rust-desktop/`，Windows WebView2 |
 | 数据库 | PostgreSQL | 16-alpine，Docker Compose |
 | 数据访问 | SQLx | Rust API 的 PostgreSQL 连接池与事务 |
-| 前端 | 原生 HTML / 7 层 CSS / 11 模块 JS（无构建链） | `frontend/web/` |
+| 前端 | 原生 HTML / 12 层 CSS / 17 模块组件化 JS（无构建链） | `frontend/web/` |
 | 发布与验证 | MyGo + Docker + PowerShell | `scripts/`、`build/` |
 
 ## 6. 复杂度热点（已治理与持续观察）
@@ -102,8 +102,8 @@ handler → PostgreSQL
 | `backend/desktop/live_lottery_task.go` + `live_lottery_runner.go` | 317 + 456 | 已拆分 | 原 581 行 `executeLiveLotteryTask` 已拆分为 `liveTaskRunner` 阶段方法与主状态循环 |
 | `backend/desktop/live_red_bag_browser.go` | 719 | 观察 | 单文件在 800 行预算内；`runBrowserRedBag` 涉及多段 iframe/ElementHandle 身份绑定（见 ADR-0004） |
 | `backend/desktop/live_lottery_browser.go` | 653 | 观察 | 单文件在 800 行预算内；`runBrowserLottery` 与平台回执监听强相关，保持稳定 |
-| `frontend/web/workspace.js` | 2008 | 预算 2050 | 承载登录、模板编辑与任务主编排；视图私有状态已归还各自模块 |
-| `frontend/web/workspace.css` | 589 | 预算 700 | 按 `docs/design/DESIGN.md` 整份重写（ADR-0007）；设计规则由 `TestFrontendDesignRules` 自动校验 |
+| `frontend/web/workspace.js` | 21 | 入口编排 | 精简至启动时钟、初始恢复与加载页收尾；业务拆分为 `core-*` 与 `component-*`（见 ADR-0008） |
+| `frontend/web/ui-primitives.css` + `core-ui.js` | 646 + 460 | 组件库 | macOS 暖色原语样式与 `ZUI` 可复用组件库（ADR-0008） |
 
 ## 7. 非目标
 

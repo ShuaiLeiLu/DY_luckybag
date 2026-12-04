@@ -9,7 +9,7 @@ use tokio::{
 };
 
 use super::*;
-use crate::browser::tests::{FIRST, SECOND, Server, Temp, call, login, page_count};
+use crate::browser::tests::{FIRST, FakeBitBrowser, SECOND, Server, Temp, call, login, page_count};
 
 mod browser_start;
 mod offline;
@@ -64,7 +64,7 @@ fn collection_scope_combines_live_and_queued_jobs_until_their_original_cleanup()
     assert_eq!(queue.collection_kinds(1), Kinds::BOTH);
     assert_eq!(
         queue.with_collection_jobs(1, std::convert::identity),
-        Some(false)
+        Some(Vec::new())
     );
     assert_eq!(queue.with_collection_jobs(2, Some), Some(None));
 
@@ -134,7 +134,7 @@ async fn window_removal_stops_existing_and_acknowledged_jobs_without_stopping_ne
                 post(|headers: HeaderMap, Json(body): Json<Value>| async move {
                     authorize(&headers);
                     assert_eq!(body, json!({"windowId":1}));
-                    Json(json!({"code":200,"data":{"profileId":FIRST}}))
+                    Json(json!({"code":200,"data":{"externalId":FIRST}}))
                 }),
             ),
     )
@@ -192,7 +192,7 @@ async fn rejects_an_individual_start_response_for_a_different_window() {
             .route("/api/browser/openAccountBrowser", post(|headers: HeaderMap, Json(input): Json<Value>| async move {
                 authorize(&headers);
                 assert_eq!(input["windowId"], 1);
-                Json(json!({"code":200,"data":{"profileId":FIRST}}))
+                Json(json!({"code":200,"data":{"externalId":FIRST}}))
             }))
             .route("/api/manager/startTask", post(|headers: HeaderMap, Json(input): Json<Value>| async move {
                 authorize(&headers);
@@ -273,9 +273,11 @@ async fn browser_start_failure_rechecks_a_conflict_then_releases_its_slot() {
 #[tokio::test]
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn worker_replaces_its_collection_scope_from_current_status_before_assignment() {
+    let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
     let assigned = Arc::new(Notify::new());
     let server = Server::run(
-        auth()
+        auth_with_provider(bit.address())
             .route(
                 "/api/manager/liveLotteryStatus",
                 post(|headers: HeaderMap, Json(body): Json<Value>| async move {
@@ -302,14 +304,13 @@ async fn worker_replaces_its_collection_scope_from_current_status_before_assignm
             ),
     )
     .await;
-    let temp = Temp::new();
     let mut workspace = Workspace::connect(server.0, String::new()).unwrap();
     workspace.tasks.home = Cow::Owned(server.url("/"));
     workspace.browsers = Arc::new(temp.pool());
     let workspace = Arc::new(workspace);
     login(&workspace).await;
     let generation = workspace.session_generation().unwrap();
-    let target = crate::browser::scheduled_account(&workspace, 1, FIRST, "", 0).unwrap();
+    let target = crate::browser::scheduled_account(&workspace, 1, FIRST, FIRST, 0).unwrap();
     let work = workspace
         .tasks
         .enqueue(generation, 0, vec![member(20, 1)])
@@ -351,7 +352,9 @@ async fn chromium_rechecks_matching_immediately_after_the_assignment_version_cha
                 "status":"waiting","progress":{"templateRevision":revision}}})
         }
     };
-    let server = Server::run(auth()
+    let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let server = Server::run(auth_with_provider(bit.address())
         .route("/api/manager/liveLotteryStatus", post({
             let state = state.clone();
             move || { let reply = state(); async { Json(reply) } }
@@ -386,14 +389,13 @@ async fn chromium_rechecks_matching_immediately_after_the_assignment_version_cha
                 async move { Json(json!({"code":200,"data":result})) }
             }
         }))).await;
-    let temp = Temp::new();
     let mut workspace = Workspace::connect(server.0, String::new()).unwrap();
     workspace.tasks.home = Cow::Owned(server.url("/"));
     workspace.browsers = Arc::new(temp.pool());
     let workspace = Arc::new(workspace);
     login(&workspace).await;
     let generation = workspace.session_generation().unwrap();
-    let account = crate::browser::scheduled_account(&workspace, 1, FIRST, "", 0).unwrap();
+    let account = crate::browser::scheduled_account(&workspace, 1, FIRST, FIRST, 0).unwrap();
     let work = workspace
         .tasks
         .enqueue(generation, 0, vec![member(20, 1)])
@@ -666,6 +668,21 @@ pub(super) fn auth() -> Router {
         }))
 }
 
+pub(super) fn auth_with_provider(provider: std::net::SocketAddrV4) -> Router {
+    auth().route(
+        "/api/database/jsondb/get",
+        post(move |Json(body): Json<Value>| {
+            assert_eq!(body["key"], "browser_api_config");
+            let config = json!({
+                "host": provider.ip().to_string(),
+                "port": provider.port().to_string(),
+                "token": "provider-test-token"
+            });
+            async move { Json(json!({"code":200,"data":config})) }
+        }),
+    )
+}
+
 fn authorize(headers: &HeaderMap) {
     assert_eq!(
         headers["authorization"],
@@ -772,14 +789,16 @@ async fn starts_selected_accounts_with_parallel_validation_and_stops_only_reques
     let watched = Arc::new(Mutex::new(Vec::new()));
     let stopped = Arc::new(Mutex::new(Vec::new()));
     let assigned = Arc::new(Mutex::new(Vec::new()));
-    let server = Server::run(auth()
+    let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let server = Server::run(auth_with_provider(bit.address())
         .route("/api/browser/openAccountBrowser", post(move |headers: HeaderMap, Json(body): Json<Value>| {
             authorize(&headers);
             let id = body["windowId"].as_i64().unwrap();
             let barrier = barrier.clone();
             async move {
                 barrier.wait().await;
-                Json(json!({"code":200,"data":{"profileId":if id == 1 { FIRST } else { SECOND }}}))
+                Json(json!({"code":200,"data":{"externalId":if id == 1 { FIRST } else { SECOND }}}))
             }
         }))
         .route("/api/manager/startLiveLotteryBatch", post(|headers: HeaderMap, Json(body): Json<Value>| async move {
@@ -823,7 +842,6 @@ async fn starts_selected_accounts_with_parallel_validation_and_stops_only_reques
                 async { Json(json!({"code":200})) }
             }
         }))).await;
-    let temp = Temp::new();
     let mut workspace = Workspace::connect(server.0, String::new()).unwrap();
     workspace.tasks.home = Cow::Owned(server.url("/"));
     workspace.browsers = Arc::new(temp.pool());

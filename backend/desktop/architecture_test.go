@@ -165,7 +165,7 @@ func TestWorkspaceBindingContract(t *testing.T) {
 		for _, match := range callPattern.FindAllStringSubmatch(source, -1) {
 			totalCalls++
 			called[match[1]] = true
-			if match[1] == "Request" && base != "workspace.js" {
+			if match[1] == "Request" && base != "core-bridge.js" {
 				t.Errorf("%s calls Workspace.Request directly; use invoke(action, payload) instead", base)
 			}
 			if !methods[match[1]] {
@@ -234,20 +234,34 @@ func TestFrontendScriptOrder(t *testing.T) {
 		loaded = append(loaded, match[1])
 		order[match[1]] = index
 	}
-	wantBefore := []string{"workspace-template-config.js", "workspace-template-fields.js"}
-	wantAfter := []string{
-		"workspace-account-workspace.js",
-		"workspace-backpack.js",
-		"workspace-collection.js",
-		"workspace-settings.js",
-		"workspace-ck.js",
-		"workspace-window-arrangement.js",
-		"workspace-reports.js",
-		"workspace-schedules.js",
+	wantBefore := []string{
+		"workspace-template-config.js",
+		"workspace-template-fields.js",
+		"core-ui.js",
+		"core-bridge.js",
+	}
+	wantComponents := []string{
+		"component-shell.js",
+		"component-auth.js",
+		"component-collection.js",
+		"component-ck-manager.js",
+		"component-window-arrangement.js",
+		"component-schedules.js",
+		"component-task-board-state.js",
+		"component-task-board.js",
+		"component-templates-form.js",
+		"component-templates.js",
+		"component-reports.js",
+		"component-backpack.js",
+		"component-settings.js",
 	}
 	workspace, ok := order["workspace.js"]
 	if !ok {
 		t.Fatal("index.html does not load workspace.js")
+	}
+	bridge, ok := order["core-bridge.js"]
+	if !ok {
+		t.Fatal("index.html does not load core-bridge.js")
 	}
 	for _, name := range wantBefore {
 		pos, ok := order[name]
@@ -257,12 +271,17 @@ func TestFrontendScriptOrder(t *testing.T) {
 			t.Errorf("%s must load before workspace.js", name)
 		}
 	}
-	for _, name := range wantAfter {
+	for _, name := range wantComponents {
 		pos, ok := order[name]
 		if !ok {
 			t.Errorf("index.html does not load %s", name)
-		} else if pos <= workspace {
-			t.Errorf("%s must load after workspace.js", name)
+		} else {
+			if pos <= bridge {
+				t.Errorf("%s must load after core-bridge.js", name)
+			}
+			if pos >= workspace {
+				t.Errorf("%s must load before workspace.js", name)
+			}
 		}
 	}
 	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.js") {
@@ -283,8 +302,27 @@ func TestFrontendDOMContract(t *testing.T) {
 	for _, match := range regexp.MustCompile(`\bid="([A-Za-z0-9_-]+)"`).FindAllStringSubmatch(html, -1) {
 		ids[match[1]] = true
 	}
+	jsIDPatterns := []*regexp.Regexp{
+		regexp.MustCompile(`\b(?:id|valueId|titleId|descriptionId|closeButtonId|selectId)\s*:\s*['"]([A-Za-z0-9_-]+)['"]`),
+		regexp.MustCompile(`\b(?:num|checkRow|rangeRow|switchRow)\(\s*['"]([A-Za-z0-9_-]+)['"]`),
+		regexp.MustCompile(`\brangeRow\([^,]+,[^,]+,\s*['"]([A-Za-z0-9_-]+)['"]\s*,[^,]+,\s*['"]([A-Za-z0-9_-]+)['"]`),
+		regexp.MustCompile(`\b(?:checkRow|rangeRow|switchRow)\([^)]*\{\s*id:\s*['"]([A-Za-z0-9_-]+)['"]`),
+		regexp.MustCompile(`\[\s*['"]([A-Za-z0-9_-]+)['"]\s*,`),
+	}
+	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.js") {
+		source := readFile(t, filename)
+		for _, pattern := range jsIDPatterns {
+			for _, match := range pattern.FindAllStringSubmatch(source, -1) {
+				for _, group := range match[1:] {
+					if group != "" {
+						ids[group] = true
+					}
+				}
+			}
+		}
+	}
 	if len(ids) == 0 {
-		t.Fatal("index.html has no element ids")
+		t.Fatal("frontend has no declared element ids")
 	}
 	getPattern := regexp.MustCompile(`\bget\(\s*['"]([A-Za-z0-9_-]+)['"]\s*\)`)
 	for _, filename := range frontendFiles(t, filepath.Join(root, "frontend", "web"), "*.js") {
@@ -292,7 +330,7 @@ func TestFrontendDOMContract(t *testing.T) {
 		source := readFile(t, filename)
 		for _, match := range getPattern.FindAllStringSubmatch(source, -1) {
 			if !ids[match[1]] {
-				t.Errorf("%s calls get(%q) but id=%q does not exist in index.html", base, match[1], match[1])
+				t.Errorf("%s calls get(%q) but id=%q is not declared in index.html or mounted components", base, match[1], match[1])
 			}
 		}
 	}
@@ -300,27 +338,39 @@ func TestFrontendDOMContract(t *testing.T) {
 
 func TestFrontendFileBudget(t *testing.T) {
 	root := architectureRoot(t)
-	limits := map[string]int{
-		"frontend/web/workspace.js":                     2050,
-		"frontend/web/workspace.css":                    700,
-		"frontend/web/workspace-backpack.js":            700,
-		"frontend/web/workspace-reports.js":             440,
-		"frontend/web/workspace-settings.js":            400,
-		"frontend/web/workspace-ck.js":                  380,
-		"frontend/web/workspace-schedules.js":           380,
-		"frontend/web/workspace-account-workspace.js":   340,
-		"frontend/web/workspace-shell.css":              240,
-		"frontend/web/workspace-template-config.js":     260,
-		"frontend/web/workspace-backpack.css":           120,
-		"frontend/web/workspace-window-arrangement.js":  200,
-		"frontend/web/workspace-collection.js":          160,
-		"frontend/web/workspace-schedules.css":          100,
-		"frontend/web/workspace-tokens.css":             100,
-		"frontend/web/workspace-template-fields.js":     100,
-		"frontend/web/workspace-window-arrangement.css": 80,
-		"frontend/web/workspace-account-workspace.css":  60,
+	expectedFiles := []string{
+		"frontend/web/workspace-tokens.css",
+		"frontend/web/ui-primitives.css",
+		"frontend/web/workspace.css",
+		"frontend/web/workspace-shell.css",
+		"frontend/web/workspace-account-workspace.css",
+		"frontend/web/workspace-templates.css",
+		"frontend/web/workspace-reports.css",
+		"frontend/web/workspace-backpack.css",
+		"frontend/web/workspace-window-arrangement.css",
+		"frontend/web/workspace-schedules.css",
+		"frontend/web/workspace-settings.css",
+		"frontend/web/workspace-ck.css",
+		"frontend/web/workspace-template-config.js",
+		"frontend/web/workspace-template-fields.js",
+		"frontend/web/core-ui.js",
+		"frontend/web/core-bridge.js",
+		"frontend/web/component-shell.js",
+		"frontend/web/component-auth.js",
+		"frontend/web/component-collection.js",
+		"frontend/web/component-ck-manager.js",
+		"frontend/web/component-window-arrangement.js",
+		"frontend/web/component-schedules.js",
+		"frontend/web/component-task-board-state.js",
+		"frontend/web/component-task-board.js",
+		"frontend/web/component-templates-form.js",
+		"frontend/web/component-templates.js",
+		"frontend/web/component-reports.js",
+		"frontend/web/component-backpack.js",
+		"frontend/web/component-settings.js",
+		"frontend/web/workspace.js",
 	}
-	for name := range limits {
+	for _, name := range expectedFiles {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); err != nil {
 			t.Errorf("frontend budget entry for missing file %s: %v", name, err)
 		}
@@ -336,12 +386,8 @@ func TestFrontendFileBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			relative = filepath.ToSlash(relative)
-			limit, ok := limits[relative]
-			if !ok {
-				limit = 800
-			}
-			if lines := countLines(t, filename); lines > limit {
-				t.Errorf("%s has %d lines, budget %d", relative, lines, limit)
+			if lines := countLines(t, filename); lines > architectureFileLineBudget {
+				t.Errorf("%s has %d lines, budget %d", relative, lines, architectureFileLineBudget)
 			}
 		}
 	}
@@ -353,12 +399,17 @@ func TestFrontendStyleOrder(t *testing.T) {
 	matches := regexp.MustCompile(`<link[^>]+href="\./([^"]+\.css)"`).FindAllStringSubmatch(source, -1)
 	wantOrder := []string{
 		"workspace-tokens.css",
+		"ui-primitives.css",
 		"workspace.css",
 		"workspace-shell.css",
 		"workspace-account-workspace.css",
+		"workspace-templates.css",
+		"workspace-reports.css",
 		"workspace-backpack.css",
 		"workspace-window-arrangement.css",
 		"workspace-schedules.css",
+		"workspace-settings.css",
+		"workspace-ck.css",
 	}
 	gotOrder := make([]string, 0, len(matches))
 	loaded := make(map[string]bool, len(matches))
@@ -393,7 +444,7 @@ func TestFrontendStyleOrder(t *testing.T) {
 		}
 	}
 	tokenSource := readFile(t, filepath.Join(root, "frontend", "web", "workspace-tokens.css"))
-	for _, required := range []string{"--accent:", "--on-accent:", "--surface:", "--scrim:"} {
+	for _, required := range []string{"--accent:", "--on-accent:", "--surface:", "--sidebar:", "--canvas:", "--scrim:"} {
 		if !strings.Contains(tokenSource, required) {
 			t.Errorf("workspace-tokens.css is missing required token %s", required)
 		}
@@ -404,12 +455,14 @@ func TestFrontendDesignRules(t *testing.T) {
 	root := architectureRoot(t)
 	web := filepath.Join(root, "frontend", "web")
 	banned := map[string]*regexp.Regexp{
-		"shadow":                    regexp.MustCompile(`(?:box-|drop-|text-)shadow`),
-		"gradient":                  regexp.MustCompile(`gradient\(`),
-		"font weight not 400/600":   regexp.MustCompile(`font-weight:\s*(?:[1-35789]\d\d|bold)`),
-		"font size outside --fs-*":  regexp.MustCompile(`font-size:\s*[0-9.]`),
-		"root tokens in stylesheet": regexp.MustCompile(`:root\b`),
+		"raw rgb/hsl color":            regexp.MustCompile(`\b(?:rgba?|hsla?)\(`),
+		"raw gradient":                 regexp.MustCompile(`gradient\(`),
+		"drop-shadow or text-shadow":   regexp.MustCompile(`(?:drop|text)-shadow`),
+		"font weight not 400/500/600":  regexp.MustCompile(`font-weight:\s*(?:[123789]\d\d|bold|bolder|lighter)`),
+		"font size outside --fs-*":     regexp.MustCompile(`font-size:\s*[0-9.]`),
+		"root tokens in stylesheet":    regexp.MustCompile(`:root\b`),
 	}
+	shadowDecl := regexp.MustCompile(`box-shadow:\s*([^;]+);`)
 	defined := make(map[string]bool)
 	for _, match := range regexp.MustCompile(`(--[a-z0-9-]+):`).FindAllStringSubmatch(readFile(t, filepath.Join(web, "workspace-tokens.css")), -1) {
 		defined[match[1]] = true
@@ -430,12 +483,28 @@ func TestFrontendDesignRules(t *testing.T) {
 				t.Errorf("%s breaks docs/design/DESIGN.md (%s): %q", base, rule, found)
 			}
 		}
+		for _, match := range shadowDecl.FindAllStringSubmatch(css, -1) {
+			val := strings.TrimSpace(match[1])
+			if val != "none" && !strings.HasPrefix(val, "var(--shadow-") {
+				t.Errorf("%s breaks docs/design/DESIGN.md (box-shadow must use --shadow-* token or none): %q", base, val)
+			}
+		}
 	}
-	iconRef := regexp.MustCompile(`href="#(icon-[a-z]+)"`)
 	html := readFile(t, filepath.Join(web, "index.html"))
+	iconRef := regexp.MustCompile(`href="#(icon-[a-z-]+)"`)
 	for _, match := range iconRef.FindAllStringSubmatch(html, -1) {
 		if !strings.Contains(html, `<symbol id="`+match[1]+`"`) {
 			t.Errorf("index.html references missing icon %s", match[1])
+		}
+	}
+	jsIconRef := regexp.MustCompile(`(?:iconName:\s*|icon\()\s*['"]([a-z-]+)['"]`)
+	for _, filename := range frontendFiles(t, web, "*.js") {
+		source := readFile(t, filename)
+		for _, match := range jsIconRef.FindAllStringSubmatch(source, -1) {
+			sym := "icon-" + match[1]
+			if !strings.Contains(html, `<symbol id="`+sym+`"`) {
+				t.Errorf("%s references missing icon %s", filepath.Base(filename), sym)
+			}
 		}
 	}
 	emoji := regexp.MustCompile(`[\x{1F300}-\x{1FAFF}]`)
@@ -454,6 +523,12 @@ func TestFrontendConfigBoundary(t *testing.T) {
 	for _, forbidden := range []string{"document.", "window.", "get("} {
 		if strings.Contains(source, forbidden) {
 			t.Errorf("workspace-template-config.js must stay DOM-free, found %q", forbidden)
+		}
+	}
+	uiSource := readFile(t, filepath.Join(root, "frontend", "web", "core-ui.js"))
+	for _, forbidden := range []string{"invoke(", "window.mygo"} {
+		if strings.Contains(uiSource, forbidden) {
+			t.Errorf("core-ui.js must stay backend-agnostic, found %q", forbidden)
 		}
 	}
 }

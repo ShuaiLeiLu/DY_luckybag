@@ -117,7 +117,12 @@ impl AccountFixture {
     }
 }
 
-async fn api(fixture: Arc<AccountFixture>, action: &'static str, started: i64) -> Server {
+async fn api(
+    fixture: Arc<AccountFixture>,
+    action: &'static str,
+    started: i64,
+    provider: std::net::SocketAddrV4,
+) -> Server {
     Server::run(auth().route(
         "/api/{*path}",
         post(move |Path(path): Path<String>, headers: HeaderMap, Json(body): Json<Value>| {
@@ -125,8 +130,13 @@ async fn api(fixture: Arc<AccountFixture>, action: &'static str, started: i64) -
             let result = match path.as_str() {
                 "browser/openAccountBrowser" => {
                     assert_eq!(body["windowId"], 1);
-                    Ok(json!({"profileId":FIRST}))
+                    Ok(json!({"externalId":FIRST}))
                 }
+                "database/jsondb/get" => Ok(json!({
+                    "host": provider.ip().to_string(),
+                    "port": provider.port().to_string(),
+                    "token": "provider-test-token"
+                })),
                 "manager/startLiveLotteryBatch" => Ok(json!({"tasks":[accounts()[0].clone()]})),
                 "manager/liveLotteryStatus" => {
                     assert_eq!(body["id"], 201);
@@ -173,9 +183,10 @@ async fn api(fixture: Arc<AccountFixture>, action: &'static str, started: i64) -
 async fn chromium_observes_account_changes_and_applies_each_original_offline_action() {
     for (action, remaining_pages) in [("ignore", 0), ("stop", 1), ("stop-close", 0)] {
         let fixture = Arc::new(AccountFixture::default());
-        let api = api(fixture.clone(), action, now_micros()).await;
-        let site = site(fixture.clone()).await;
         let temp = Temp::new();
+        let bit = FakeBitBrowser::start(&temp).await;
+        let api = api(fixture.clone(), action, now_micros(), bit.address()).await;
+        let site = site(fixture.clone()).await;
         let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
         workspace.tasks.home = Cow::Owned(site.url("/"));
         workspace.browsers = Arc::new(temp.pool());

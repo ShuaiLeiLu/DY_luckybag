@@ -52,7 +52,8 @@ async fn evaluate(page: &TaskPage, expression: &str) -> Value {
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn red_bag_reads_visible_controls_and_uses_only_the_pinned_frame_and_offer() {
     let temp = Temp::new();
-    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
+    let bit = crate::browser::tests::FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     let server = Server::run(
         Router::new()

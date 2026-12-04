@@ -37,7 +37,7 @@ func rememberLoginReply(reply apiResponse, request []byte) apiResponse {
 	return reply
 }
 
-func (workspace *Workspace) RestoreRememberedPassword(ctx context.Context, user, protected string) apiResponse {
+func (workspace *Workspace) restoreRememberedPassword(ctx context.Context, user, protected string) apiResponse {
 	if !workspace.trustedCaller(ctx) {
 		return apiResponse{Code: 403, Message: "只允许从本地登录页读取记忆密码"}
 	}

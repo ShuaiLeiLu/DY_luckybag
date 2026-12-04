@@ -18,33 +18,18 @@ impl Pool {
         if !self.active(workspace, generation) {
             return false;
         }
-        let Some(browser) = opened.as_ref().filter(|browser| {
-            browser.generation == generation
-                && page.is_none_or(|page| {
-                    Arc::ptr_eq(&browser.driver, &page.driver) && browser.context == page.context
-                })
-        }) else {
-            return true;
-        };
-        if let Some(collector) = browser
-            .collection_page
+        if opened
             .as_ref()
-            .filter(|id| browser.driver.contains(id))
+            .filter(|browser| {
+                browser.generation == generation
+                    && page.is_none_or(|page| {
+                        Arc::ptr_eq(&browser.driver, &page.driver)
+                            && browser.context == page.context
+                    })
+            })
+            .is_none()
         {
-            let Some(page) = page.filter(|page| &page.id != collector) else {
-                return true;
-            };
-            return !page.is_open()
-                || page
-                    .driver
-                    .call(
-                        &page.id,
-                        "close",
-                        serde_json::json!({}),
-                        super::CLOSE_TIMEOUT,
-                    )
-                    .await
-                    .is_ok();
+            return true;
         }
         opened.take().unwrap().close().await
     }

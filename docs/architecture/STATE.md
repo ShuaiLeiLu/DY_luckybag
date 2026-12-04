@@ -6,7 +6,7 @@
 | --- | --- | --- | --- | --- |
 | 本地用户、密码、会话、设备解绑 | `backend/rust-api` + PostgreSQL `users` / `local_sessions` | PostgreSQL | 桌面登录、API 鉴权 | API |
 | 模板、模板别名 | `task_templates` / `task_template_aliases` | PostgreSQL | 前端模板页、桌面任务启动 | API |
-| 全局诊断与窗口排列配置 | `diagnostics` | PostgreSQL | 前端 `workspace-settings.js`（唯一前端持有者）、桌面任务/排列 | API（前端统一经 `workspace-settings.js` 的 `loadDiagnosticsSettings` / `patchDiagnosticsSettings` 读写） |
+| 全局诊断与窗口排列配置 | `diagnostics` | PostgreSQL | 前端 `component-settings.js`（唯一前端持有者）、桌面任务/排列 | API（前端统一经 `component-settings.js` 的 `loadDiagnosticsSettings` / `patchDiagnosticsSettings` 读写） |
 | JSON 键值存储（如 BitBrowser API 配置） | `json_store` | PostgreSQL | 桌面/前端 | API |
 | 历史、日报、中奖与送礼统计 | `local_history` | PostgreSQL | 前端统计页、飞书日报 | API |
 | 定时计划、运行记录 | `local_task_schedules` / `local_task_schedule_runs` | PostgreSQL | 前端定时侧栏、桌面调度 | API |
@@ -18,11 +18,11 @@
 | 采集运行状态 | 桌面 `Workspace.collection` | 内存 | 桌面状态查询、前端采集条 | 桌面（`recordCollectionProgress` 统一累加） |
 | 直播运行状态 | 桌面 `Workspace.liveLottery` | 内存 | 桌面状态查询、前端任务板 | 桌面 |
 | 窗口置顶 | `window-topmost` 文件 | 本机文件 | 桌面启动 | 桌面设置 |
-| 采集 CK 列表 | 浏览器 `localStorage['cookieList']` | WebView2 localStorage | 前端 `collectionCookieList()` / `availableCollectionCookies()`（单一读取来源） | `workspace-ck.js`（并同步给桌面定时采集） |
-| 背包视图状态（库存、勾选、送礼进度） | `workspace-backpack.js` | 内存 | 背包视图 | `workspace-backpack.js`（登出时由 `resetBackpackView()` 彻底清空） |
-| 定时计划视图状态（编辑态、轮询、分组） | `workspace-schedules.js` | 内存 | 定时任务侧栏与弹窗 | `workspace-schedules.js`（登出时由 `resetTaskSchedulesView()` 清空） |
-| 统计查询状态（`historyQuery`/`historyResult`） | `workspace-reports.js` | 内存 | 统计页 | `workspace-reports.js`（登出时由 `resetHistory()` 清空） |
-| 模板编辑与工作台核心状态 | `workspace.js` | 内存 + 账号级模板缓存 | 前端主控 | `workspace.js` |
+| 采集 CK 列表 | 浏览器 `localStorage['cookieList']` | WebView2 localStorage | 前端 `collectionCookieList()` / `availableCollectionCookies()`（单一读取来源） | `component-ck-manager.js`（并同步给桌面定时采集） |
+| 背包视图状态（库存、勾选、送礼进度） | `component-backpack.js` | 内存 | 背包视图 | `component-backpack.js`（登出时由 `resetBackpackView()` 彻底清空） |
+| 定时计划视图状态（编辑态、轮询、分组） | `component-schedules.js` | 内存 | 定时任务侧栏与弹窗 | `component-schedules.js`（登出时由 `resetTaskSchedulesView()` 清空） |
+| 统计查询状态（`historyQuery`/`historyResult`） | `component-reports.js` | 内存 | 统计页 | `component-reports.js`（登出时由 `resetHistory()` 清空） |
+| 模板编辑与工作台核心状态 | `component-templates.js`、`component-task-board.js` | 内存 + 账号级模板缓存 | 模板与任务工作台 | 对应组件模块（由 `ZApp.runResets()` 统一重置） |
 
 ## 2. 生命周期
 

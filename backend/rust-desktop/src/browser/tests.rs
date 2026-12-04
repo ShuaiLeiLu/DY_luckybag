@@ -11,7 +11,7 @@ use axum::{
 };
 use tokio::{
     net::TcpListener,
-    sync::{Barrier, Notify},
+    sync::Notify,
     task::JoinHandle,
     time::{sleep, timeout},
 };
@@ -23,23 +23,12 @@ pub(crate) const FIRST: &str = "00000000-0000-0000-0000-000000000001";
 pub(crate) const SECOND: &str = "00000000-0000-0000-0000-000000000002";
 const TOKEN: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-pub(crate) fn collection_home<T>(page: T) -> (HeaderMap, axum::response::Html<T>) {
-    let mut headers = HeaderMap::new();
-    for cookie in [
-        "sessionid=collection-fixture; Path=/",
-        "csrf_session_id=collection-csrf; Path=/",
-    ] {
-        headers.append("set-cookie", cookie.parse().unwrap());
-    }
-    (headers, axum::response::Html(page))
-}
-
 static TEMP_ID: AtomicUsize = AtomicUsize::new(0);
 
 #[test]
 fn saved_browser_slots_are_only_reused_by_their_own_account_and_current_session() {
     let pool = Arc::new(Pool::default());
-    let profile = Profile::BitBrowser("same-external-id".into());
+    let profile = Profile("same-external-id".into());
     pool.set_arrangement(1, Some(11), None);
     let original = pool.slot(&profile, 1).unwrap();
 
@@ -75,14 +64,12 @@ impl Temp {
 
     pub(super) fn runtime(&self) -> Runtime {
         Runtime {
-            storage: self.0.clone(),
             bundle: std::env::var_os("ZHISUAN_BROWSER_TEST_ROOT")
                 .expect("set ZHISUAN_BROWSER_TEST_ROOT to a Playwright 1.61.1 runtime")
                 .into(),
             node: std::env::var_os("ZHISUAN_BROWSER_TEST_NODE")
                 .expect("set ZHISUAN_BROWSER_TEST_NODE to the Playwright Node executable")
                 .into(),
-            headless: true,
         }
     }
 
@@ -122,6 +109,231 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.1.abort();
+    }
+}
+
+static TEST_CHROME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+async fn resolve_test_chrome(temp: &Temp) -> PathBuf {
+    if let Some(path) = TEST_CHROME.get() {
+        return path.clone();
+    }
+    let bootstrap = temp.runtime().start(|| {}).await.unwrap();
+    let chrome = bootstrap.executable.clone();
+    drop(bootstrap);
+    let _ = TEST_CHROME.set(chrome.clone());
+    chrome
+}
+
+async fn spawn_isolated_chromium(
+    executable: &std::path::Path,
+    profile: &std::path::Path,
+) -> (tokio::process::Child, u16) {
+    let _ = std::fs::create_dir_all(profile);
+    let active_port = profile.join("DevToolsActivePort");
+    let _ = std::fs::remove_file(&active_port);
+    let child = tokio::process::Command::new(executable)
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=0",
+        ])
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg("about:blank")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let port = timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&active_port)
+                && let Some(port) = text.lines().next().and_then(|line| line.parse().ok())
+            {
+                break port;
+            }
+            sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .expect("isolated Chromium did not publish its loopback CDP port");
+    let probe = Client::builder().no_proxy().build().unwrap();
+    let targets_url = format!("http://127.0.0.1:{port}/json/list");
+    let _ = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(resp) = probe.get(&targets_url).send().await
+                && let Ok(list) = resp.json::<Vec<Value>>().await
+                && list.iter().any(|t| t["type"] == "page")
+            {
+                break;
+            }
+            sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await;
+    (child, port)
+}
+
+pub(crate) struct FakeBitBrowserDetail {
+    pub(crate) cookies: HashMap<String, Value>,
+    pub(crate) default_cookie: Value,
+    pub(crate) reads: AtomicUsize,
+    pub(crate) first_entered: Notify,
+    pub(crate) release_first: Option<Notify>,
+}
+
+impl Default for FakeBitBrowserDetail {
+    fn default() -> Self {
+        Self {
+            cookies: HashMap::new(),
+            default_cookie: json!([{"name":"inventory_fixture","value":"confirmed"}]),
+            reads: AtomicUsize::new(0),
+            first_entered: Notify::new(),
+            release_first: None,
+        }
+    }
+}
+
+pub(crate) struct FakeBitBrowser {
+    server: Server,
+    browsers: Arc<Mutex<HashMap<String, (tokio::process::Child, u16)>>>,
+}
+
+impl FakeBitBrowser {
+    pub(crate) async fn start(temp: &Temp) -> Self {
+        Self::with_detail(temp, Arc::new(FakeBitBrowserDetail::default())).await
+    }
+
+    pub(crate) async fn with_detail(temp: &Temp, detail: Arc<FakeBitBrowserDetail>) -> Self {
+        let chrome = resolve_test_chrome(temp).await;
+        let root = temp.0.join("fake-bitbrowser");
+        let browsers: Arc<Mutex<HashMap<String, (tokio::process::Child, u16)>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let open_lock = Arc::new(tokio::sync::Mutex::new(()));
+        let launch_seq = Arc::new(AtomicUsize::new(0));
+        let server = Server::run(
+            Router::new()
+                .route(
+                    "/group/list",
+                    post(|| async { Json(json!({"success":true,"data":{"list":[]}})) }),
+                )
+                .route(
+                    "/browser/list",
+                    post(|| async { Json(json!({"success":true,"data":{"list":[]}})) }),
+                )
+                .route(
+                    "/browser/detail",
+                    post(move |Json(request): Json<Value>| {
+                        let detail = detail.clone();
+                        async move {
+                            let id = request["id"].as_str().unwrap_or("");
+                            if detail.reads.fetch_add(1, Ordering::AcqRel) == 0 {
+                                detail.first_entered.notify_one();
+                                if let Some(release) = &detail.release_first {
+                                    release.notified().await;
+                                }
+                            }
+                            let cookie = detail
+                                .cookies
+                                .get(id)
+                                .unwrap_or(&detail.default_cookie)
+                                .clone();
+                            Json(json!({"success":true,"data":{"cookie":cookie}}))
+                        }
+                    }),
+                )
+                .route(
+                    "/browser/open",
+                    post({
+                        let browsers = browsers.clone();
+                        let open_lock = open_lock.clone();
+                        let launch_seq = launch_seq.clone();
+                        let chrome = chrome.clone();
+                        let root = root.clone();
+                        move |Json(request): Json<Value>| {
+                            let browsers = browsers.clone();
+                            let open_lock = open_lock.clone();
+                            let launch_seq = launch_seq.clone();
+                            let chrome = chrome.clone();
+                            let root = root.clone();
+                            async move {
+                                let _guard = open_lock.lock().await;
+                                let id = request["id"].as_str().unwrap_or(FIRST).to_owned();
+                                let existing_port = {
+                                    let mut map = browsers.lock().unwrap();
+                                    let alive_port = map.get_mut(&id).and_then(|(child, port)| {
+                                        matches!(child.try_wait(), Ok(None)).then_some(*port)
+                                    });
+                                    if alive_port.is_none() {
+                                        map.remove(&id);
+                                    }
+                                    alive_port
+                                };
+                                let port = if let Some(port) = existing_port {
+                                    port
+                                } else {
+                                    let safe: String = id
+                                        .chars()
+                                        .map(|c| {
+                                            if c.is_ascii_alphanumeric() || c == '-' {
+                                                c
+                                            } else {
+                                                '_'
+                                            }
+                                        })
+                                        .collect();
+                                    let seq = launch_seq.fetch_add(1, Ordering::Relaxed);
+                                    let profile = root.join(format!("{safe}-{seq}"));
+                                    let (child, port) =
+                                        spawn_isolated_chromium(&chrome, &profile).await;
+                                    browsers.lock().unwrap().insert(id, (child, port));
+                                    port
+                                };
+                                Json(json!({"success":true,"data":{"http":format!("127.0.0.1:{port}")}}))
+                            }
+                        }
+                    }),
+                )
+                .route(
+                    "/browser/close",
+                    post({
+                        let browsers = browsers.clone();
+                        let open_lock = open_lock.clone();
+                        move |Json(request): Json<Value>| {
+                            let browsers = browsers.clone();
+                            let open_lock = open_lock.clone();
+                            async move {
+                                let _guard = open_lock.lock().await;
+                                if let Some(id) = request["id"].as_str() {
+                                    let entry = browsers.lock().unwrap().remove(id);
+                                    if let Some((mut child, _)) = entry {
+                                        let _ = child.kill().await;
+                                    }
+                                }
+                                Json(json!({"success":true}))
+                            }
+                        }
+                    }),
+                ),
+        )
+        .await;
+        Self { server, browsers }
+    }
+
+    pub(crate) fn address(&self) -> SocketAddrV4 {
+        self.server.0
+    }
+}
+
+impl Drop for FakeBitBrowser {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.browsers.lock() {
+            for (_, (mut child, _)) in map.drain() {
+                let _ = child.start_kill();
+            }
+        }
     }
 }
 
@@ -177,9 +389,9 @@ pub(super) async fn setup(
         .route("/api/browser/openAccountBrowser", post(|headers: HeaderMap, Json(body): Json<Value>| async move {
             assert_eq!(headers["authorization"], format!("Bearer {TOKEN}"));
             let data = match body["windowId"].as_i64().unwrap() {
-                1 => json!({"profileId": FIRST}),
-                2 => json!({"profileId": SECOND}),
-                3 => json!({"profileId": "../escape"}),
+                1 => json!({"externalId": FIRST}),
+                2 => json!({"externalId": SECOND}),
+                3 => json!({"externalId": ""}),
                 4 => json!({"profileId":"", "externalId":" bit-profile ", "seq":22}),
                 _ => return (StatusCode::NOT_FOUND, Json(json!({"code":404,"message":"未找到账号窗口"}))),
             };
@@ -252,7 +464,7 @@ pub(crate) async fn page_count(workspace: &Workspace, profile: &str) -> usize {
     };
     let slot = workspace
         .browsers
-        .existing_slot(&Profile::Local(profile.into()), generation);
+        .existing_slot(&Profile(profile.into()), generation);
     let Some(slot) = slot else {
         return 0;
     };
@@ -266,7 +478,8 @@ pub(crate) async fn page_count(workspace: &Workspace, profile: &str) -> usize {
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn task_video_pause_runs_before_playback_releases_replaced_players_and_restores_media() {
     let temp = Temp::new();
-    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
+    let bit = FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     let room = Server::run(Router::new().route("/177", get(|| async {
         axum::response::Html(r#"<!DOCTYPE html>
@@ -490,81 +703,6 @@ async fn bridge_checks_session_ownership_parameters_and_missing_runtime() {
     );
 }
 
-#[test]
-#[cfg(unix)]
-fn profile_path_refuses_redirected_directories_before_creating_outside_storage() {
-    use std::os::unix::fs::symlink;
-    let temp = Temp::new();
-    let outside = Temp::new();
-    let runtime = Runtime::local(temp.0.clone());
-    let profiles = temp.0.join("PlaywrightProfiles");
-    symlink(&outside.0, &profiles).unwrap();
-    assert!(runtime.profile_directory(FIRST, true).is_none());
-    assert!(!outside.0.join(FIRST).exists());
-    std::fs::remove_file(&profiles).unwrap();
-    assert_eq!(
-        runtime.profile_directory(FIRST, true).unwrap(),
-        profiles.join(FIRST)
-    );
-    symlink(&outside.0, profiles.join(SECOND)).unwrap();
-    assert!(runtime.profile_directory(SECOND, true).is_none());
-}
-
-#[tokio::test]
-#[ignore = "requires installed Playwright Chromium; see README"]
-async fn chromium_cookie_import_reuses_open_profiles_and_closes_temporary_reads() {
-    let temp = Temp::new();
-    let runtime = temp.runtime();
-    let (workspace, _server) = setup(Some(runtime.clone()), None).await;
-    login(&workspace).await;
-    let generation = workspace.session_generation().unwrap();
-    let (profile, window) = owned_profile(&workspace, generation, 1).await.unwrap();
-    let pool = &workspace.browsers;
-    let slot = pool.slot(&profile, generation).unwrap();
-    {
-        let browser = pool
-            .start(&workspace, generation, profile.clone(), window)
-            .await
-            .unwrap();
-        let expiry = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-            + 3600;
-        browser.driver.call(&browser.context, "addCookies", json!({"cookies":[
-            {"name":"sample","value":"fixture","domain":"live.douyin.com","path":"/","expires":expiry,"secure":true},
-            {"name":"other","value":"outside","domain":"example.test","path":"/","expires":expiry,"secure":true}
-        ]}), PAGE_TIMEOUT).await.unwrap();
-        *slot.lock().await = Some(browser);
-    }
-    let mut endpoint = None;
-    for running in [true, false] {
-        if !running {
-            assert!(pool.close_window(&workspace, generation, &profile).await);
-        }
-        assert_eq!(
-            account_cookies(&workspace, generation, 1, &mut endpoint)
-                .await
-                .unwrap(),
-            AccountCookies::Header("sample=fixture".into())
-        );
-        assert_eq!(slot.lock().await.is_some(), running);
-    }
-    assert!(
-        account_cookies(&workspace, generation, 2, &mut endpoint)
-            .await
-            .is_err()
-    );
-    assert!(
-        !runtime
-            .storage
-            .join("PlaywrightProfiles")
-            .join(SECOND)
-            .exists()
-    );
-    workspace.close_browsers().await;
-}
-
 #[tokio::test]
 async fn external_page_and_room_use_the_authorized_provider_without_starting_local_chromium() {
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -709,150 +847,6 @@ async fn document_replacement_closes_a_managed_provider_window_that_opens_late()
     assert_eq!(closed.load(Ordering::Relaxed), 1);
     workspace.close_browsers().await;
     assert_eq!(closed.load(Ordering::Relaxed), 1);
-}
-
-#[tokio::test]
-#[ignore = "requires the Playwright runtime and Chromium fixture"]
-async fn chromium_preserves_account_tabs_across_logout_and_ignores_stale_replies() {
-    let temp = Temp::new();
-    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
-    let home_hits = Arc::new(AtomicUsize::new(0));
-    let arrived = Arc::new(Notify::new());
-    let release = Arc::new(Notify::new());
-    let site = Server::run(
-        Router::new()
-            .route(
-                "/home",
-                get({
-                    let home_hits = home_hits.clone();
-                    move || {
-                        home_hits.fetch_add(1, Ordering::Relaxed);
-                        async { "home" }
-                    }
-                }),
-            )
-            .route("/page", get(|| async { "page" }))
-            .route("/room", get(|| async { "room" }))
-            .route(
-                "/missing",
-                get(|| async { (StatusCode::NOT_FOUND, "fixture 404") }),
-            )
-            .route(
-                "/slow",
-                get({
-                    let (arrived, release) = (arrived.clone(), release.clone());
-                    move || {
-                        let (arrived, release) = (arrived.clone(), release.clone());
-                        async move {
-                            arrived.notify_one();
-                            release.notified().await;
-                            "slow"
-                        }
-                    }
-                }),
-            ),
-    )
-    .await;
-    login(&workspace).await;
-    let home = site.url("/home");
-    ok(open_with_home(&workspace, 1, None, &home).await);
-    let driver = workspace.browsers.driver.lock().await.clone().unwrap();
-    let generation = workspace.session_generation().unwrap();
-    let slot = workspace
-        .browsers
-        .existing_slot(&Profile::Local(FIRST.into()), generation)
-        .unwrap();
-    let first_context = slot.lock().await.as_ref().unwrap().context.clone();
-    let first_page = driver.first_page(&first_context).unwrap();
-    ok(open_with_home(&workspace, 1, None, &home).await);
-    assert_eq!(home_hits.load(Ordering::Relaxed), 1);
-    assert_eq!(
-        driver.first_page(&first_context).as_deref(),
-        Some(first_page.as_str())
-    );
-
-    for (method, path) in [("OpenAccountPage", "/page"), ("OpenAccountRoom", "/room")] {
-        ok(call(&workspace, method, vec![json!(1), json!(site.url(path))]).await);
-    }
-    let pages = driver.page_ids(&first_context);
-    assert_eq!(pages.len(), 3);
-    driver
-        .call(&first_page, "close", json!({}), CLOSE_TIMEOUT)
-        .await
-        .unwrap();
-    ok(open_with_home(&workspace, 1, None, &home).await);
-    assert_eq!(home_hits.load(Ordering::Relaxed), 1);
-    assert_eq!(driver.page_ids(&first_context), pages[1..]);
-    let bad = call(
-        &workspace,
-        "OpenAccountRoom",
-        vec![json!(1), json!(site.url("/missing"))],
-    )
-    .await;
-    assert_eq!(bad.code, 502, "{bad:?}");
-    assert!(bad.message.contains("HTTP 404"), "{bad:?}");
-    assert_eq!(driver.page_ids(&first_context).len(), 3);
-    let malformed = call(
-        &workspace,
-        "OpenAccountPage",
-        vec![json!(1), json!("https://")],
-    )
-    .await;
-    assert_eq!(malformed.code, 502, "{malformed:?}");
-    assert_eq!(driver.page_ids(&first_context).len(), 4);
-
-    let slow = site.url("/slow");
-    let open = open_with_home(&workspace, 1, Some((&slow, false)), &home);
-    let logout_in_flight = async {
-        timeout(Duration::from_secs(5), arrived.notified())
-            .await
-            .unwrap();
-        assert_eq!(workspace.logout().await.code, 200);
-        assert_eq!(open_with_home(&workspace, 1, None, &home).await.code, 401);
-        login(&workspace).await;
-        release.notify_one();
-    };
-    let (stale, ()) = tokio::join!(open, logout_in_flight);
-    assert_eq!(stale.code, 409);
-    assert!(driver.contains(&first_context));
-
-    ok(open_with_home(&workspace, 1, None, &home).await);
-    assert_eq!(home_hits.load(Ordering::Relaxed), 1);
-    let second_context = slot.lock().await.as_ref().unwrap().context.clone();
-    assert_eq!(first_context, second_context);
-    workspace.close_browsers().await;
-    assert!(!driver.contains(&second_context));
-    assert!(temp.0.join("PlaywrightProfiles").join(FIRST).is_dir());
-}
-
-#[tokio::test]
-#[ignore = "requires the Playwright runtime and Chromium fixture"]
-async fn independent_local_profiles_launch_and_navigate_concurrently() {
-    let temp = Temp::new();
-    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
-    let barrier = Arc::new(Barrier::new(2));
-    let site = Server::run(Router::new().route(
-        "/parallel",
-        get(move || {
-            let barrier = barrier.clone();
-            async move {
-                barrier.wait().await;
-                "parallel"
-            }
-        }),
-    ))
-    .await;
-    login(&workspace).await;
-    let page = site.url("/parallel");
-    let (first, second) = tokio::join!(
-        open_with_home(&workspace, 1, None, &page),
-        open_with_home(&workspace, 2, None, &page)
-    );
-    ok(first);
-    ok(second);
-    assert!(temp.0.join("PlaywrightProfiles").join(FIRST).is_dir());
-    assert!(temp.0.join("PlaywrightProfiles").join(SECOND).is_dir());
-    workspace.close_browsers().await;
 }
 
 #[tokio::test]
@@ -1121,7 +1115,7 @@ async fn attaches_to_bitbrowser_cdp_and_closes_only_its_managed_profile() {
 
     let slot = workspace
         .browsers
-        .slot(&Profile::BitBrowser("bit-profile".into()), generation)
+        .slot(&Profile("bit-profile".into()), generation)
         .unwrap();
     let (driver, connected, previous) = {
         let opened = slot.lock().await;

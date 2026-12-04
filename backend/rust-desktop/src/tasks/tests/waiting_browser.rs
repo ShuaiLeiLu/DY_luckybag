@@ -96,6 +96,7 @@ impl RoomLoads {
 
 struct Fixture {
     _temp: Temp,
+    _bit: FakeBitBrowser,
     _server: Server,
     workspace: Arc<Workspace>,
     work: Arc<Work>,
@@ -112,13 +113,15 @@ impl Fixture {
     }
 
     async fn with_room(room_loads: RoomLoads) -> Self {
+        let temp = Temp::new();
+        let bit = FakeBitBrowser::start(&temp).await;
         let workspace_ref = Arc::new(OnceLock::<Weak<Workspace>>::new());
         let navigate_manually = Arc::new(Notify::new());
         let (assignment_tx, assignments) = mpsc::unbounded_channel();
         let (navigation_tx, navigations) = mpsc::unbounded_channel();
         let (update_tx, updates) = mpsc::unbounded_channel();
         let server = Server::run(
-            auth()
+            auth_with_provider(bit.address())
                 .route(
                     "/api/diagnostics/get",
                     post(|| async { Json(json!({"code": 200, "data": {}})) }),
@@ -276,7 +279,6 @@ impl Fixture {
                 })),
         )
         .await;
-        let temp = Temp::new();
         let mut workspace = Workspace::connect(server.0, String::new()).unwrap();
         workspace.tasks.home = Cow::Owned(server.url("/"));
         workspace.browsers = Arc::new(temp.pool());
@@ -284,7 +286,7 @@ impl Fixture {
         workspace_ref.set(Arc::downgrade(&workspace)).unwrap();
         login(&workspace).await;
         let generation = workspace.session_generation().unwrap();
-        let account = crate::browser::scheduled_account(&workspace, 1, FIRST, "", 0).unwrap();
+        let account = crate::browser::scheduled_account(&workspace, 1, FIRST, FIRST, 0).unwrap();
         let work = workspace
             .tasks
             .enqueue(generation, 0, vec![member(201, 1)])
@@ -295,6 +297,7 @@ impl Fixture {
 
         Self {
             _temp: temp,
+            _bit: bit,
             _server: server,
             workspace,
             work,
@@ -416,7 +419,7 @@ async fn chromium_no_match_releases_a_replaced_window_before_the_next_assignment
     let first_match = fixture.assignment(BROWSER_TIMEOUT, 1).await;
     let workspace = &fixture.workspace;
     let generation = workspace.session_generation().unwrap();
-    let account = crate::browser::scheduled_account(workspace, 1, FIRST, "", 0).unwrap();
+    let account = crate::browser::scheduled_account(workspace, 1, FIRST, FIRST, 0).unwrap();
     assert!(
         workspace
             .browsers
@@ -516,7 +519,7 @@ async fn chromium_preserves_original_exception_window_disposition() {
         let assignment = fixture.assignment(BROWSER_TIMEOUT, 1).await;
         let workspace = &fixture.workspace;
         let generation = workspace.session_generation().unwrap();
-        let account = crate::browser::scheduled_account(workspace, 1, FIRST, "", 0).unwrap();
+        let account = crate::browser::scheduled_account(workspace, 1, FIRST, FIRST, 0).unwrap();
         let other = workspace
             .browsers
             .task_page(workspace, generation, &account)

@@ -108,16 +108,21 @@ struct InventoryItem<'a> {
     description: Value,
     count: Value,
     next_expire: Value,
+    icon: Option<String>,
     #[serde(borrow)]
     gift: Option<&'a RawValue>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct InventoryItemGift {
+struct InventoryItemGift<'a> {
     id: Value,
     name: Value,
     diamond_count: Value,
+    icon: Option<String>,
+    image_url: Option<String>,
+    #[serde(borrow)]
+    image: Option<&'a RawValue>,
 }
 
 #[derive(Serialize)]
@@ -134,6 +139,8 @@ pub(super) struct InventoryGift {
     gift_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     next_expire: Option<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    image_list: Vec<String>,
 }
 
 fn inventory_number(value: &Value) -> f64 {
@@ -177,7 +184,7 @@ pub(super) fn inventory(body: &[u8], now: i64) -> Option<Vec<InventoryGift>> {
         if count <= 0.0 || (expires != 0.0 && expires <= now as f64) {
             continue;
         }
-        let Some(gift) = optional_object::<InventoryItemGift>(item.gift) else {
+        let Some(gift) = optional_object::<InventoryItemGift<'_>>(item.gift) else {
             continue;
         };
         let name = [&item.name, &gift.name, &item.description]
@@ -200,6 +207,23 @@ pub(super) fn inventory(body: &[u8], now: i64) -> Option<Vec<InventoryGift>> {
         let diamond_count = number_text(&gift.diamond_count)
             .filter(|raw| finite(raw).is_some_and(|number| number >= 0.0))
             .map(str::to_owned);
+        let mut image_list: Vec<String> = optional_object::<ClearImage>(gift.image)
+            .and_then(|img| img.url_list)
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .map(|url| url.trim().to_owned())
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+            .collect();
+        if image_list.is_empty() {
+            for fallback in [gift.image_url, gift.icon, item.icon].into_iter().flatten() {
+                let url = fallback.trim();
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    image_list.push(url.to_owned());
+                    break;
+                }
+            }
+        }
         gifts.push(InventoryGift {
             key,
             name: name.into(),
@@ -208,6 +232,7 @@ pub(super) fn inventory(body: &[u8], now: i64) -> Option<Vec<InventoryGift>> {
             prop_def_id: prop_def_id.into(),
             gift_id: inventory_id(&gift.id).into(),
             next_expire: (expires != 0.0).then_some(expires),
+            image_list,
         });
     }
     Some(gifts)

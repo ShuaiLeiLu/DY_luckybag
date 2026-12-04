@@ -1,11 +1,13 @@
-use axum::extract::Path;
 use tokio::sync::mpsc;
 
 use super::*;
 
-async fn workbench_with_two_sources(uploads: mpsc::UnboundedSender<Value>) -> Server {
+async fn workbench_with_two_sources(
+    uploads: mpsc::UnboundedSender<Value>,
+    provider: std::net::SocketAddrV4,
+) -> Server {
     Server::run(
-        auth()
+        auth_with_provider(provider)
             .route(
                 "/api/manager/getGroupList",
                 post(|| async {
@@ -20,7 +22,7 @@ async fn workbench_with_two_sources(uploads: mpsc::UnboundedSender<Value>) -> Se
                         Some(2) => SECOND,
                         _ => panic!("unexpected source: {input}"),
                     };
-                    Json(json!({"code":200,"data":{"profileId":profile}}))
+                    Json(json!({"code":200,"data":{"externalId":profile}}))
                 }),
             )
             .route(
@@ -68,65 +70,54 @@ async fn workbench_with_two_sources(uploads: mpsc::UnboundedSender<Value>) -> Se
 }
 
 async fn website_with_source_markers(observed: mpsc::UnboundedSender<(String, String)>) -> Server {
-    let ready = Arc::new(Barrier::new(2));
-    let listings = Arc::new(AtomicUsize::new(0));
-    Server::run(Router::new()
-        .route("/", get(move || {
-            let marker = listings.fetch_add(1, Ordering::Relaxed) + 1;
-            async move { collection_home(format!(r#"<!doctype html><script>
-                if (!localStorage.getItem('listing')) localStorage.setItem('listing', 'source-{marker}');
-                fetch('{ACCOUNT}'); fetch('{FEED}');
-            </script>"#)) }
-        }))
-        .route(ACCOUNT, get(|| async {
-            Json(json!({"status_code":0,"data":{"id_str":"42","is_anonymous":false}}))
-        }))
-        .route(FEED, get(|| async {
-            let row = |web_rid: &str, room_id: &str| json!({"data":{
-                "id_str":room_id,"owner":{"web_rid":web_rid},
-                "others":{"web_enter_benefit_point_data":{"has_ongoing_lottery":true}}
-            }});
-            Json(json!({"status_code":0,"data":[row("177","456"),row("178","457")]}))
-        }))
-        .route("/room-source/{room}/{marker}", get(move |Path(pair): Path<(String, String)>| {
-            let ready = ready.clone();
-            observed.send(pair).unwrap();
-            async move {
-                // Both tabs must reach the room before either worker can submit an activity.
-                ready.wait().await;
-                StatusCode::NO_CONTENT
-            }
-        }))
-        .route("/{web_rid}", get(|Path(web_rid): Path<String>| async move {
-            let room_id = match web_rid.as_str() {
-                "177" => "456",
-                "178" => "457",
-                _ => return (StatusCode::NOT_FOUND, Html(String::new())),
-            };
-            (StatusCode::OK, Html(format!(r#"<!doctype html><script>
-                const marker = localStorage.getItem('listing') || 'missing';
-                fetch('/room-source/{web_rid}/' + marker).then(() => {{
-                    fetch('{ENTRY}?web_rid={web_rid}');
-                    fetch('{LOTTERY}?room_id={room_id}');
-                }});
-            </script>"#)))
-        }))
-        .route(ENTRY, get(|uri: Uri| async move {
-            let room_id = match uri.query() {
-                Some("web_rid=177") => "456",
-                Some("web_rid=178") => "457",
-                _ => panic!("unexpected fixture entry: {uri}"),
-            };
-            Json(json!({"status_code":0,"data":{"data":[{"id_str":room_id,"user_count":"90"}]}}))
-        }))
-        .route(LOTTERY, get(|uri: Uri| async move {
-            let room_id = uri.query().unwrap().strip_prefix("room_id=").unwrap();
-            let draw = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 180;
-            Json(json!({"status_code":0,"data":{"lottery_info":{
-                "lottery_id_str":room_id,"draw_time":draw,"lucky_count":4,
-                "prize_info":{"name":"采集测试","type":2},"conditions":[{"type":3},{"type":6}]
-            }}}))
-        }))).await
+    Server::run(
+        Router::new()
+            .route(
+                FEED,
+                get(|| async {
+                    let row = |web_rid: &str, room_id: &str| {
+                        json!({"data":{
+                            "id_str":room_id,"user_count":"90","owner":{"web_rid":web_rid},
+                            "others":{"web_enter_benefit_point_data":{"has_ongoing_lottery":true}}
+                        }})
+                    };
+                    Json(json!({"status_code":0,"data":[row("177","456"),row("178","457")]}))
+                }),
+            )
+            .route(
+                LOTTERY,
+                get(move |headers: HeaderMap, uri: Uri| {
+                    let query = uri.query().unwrap_or_default();
+                    let room_id = query
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix("room_id="))
+                        .unwrap()
+                        .to_owned();
+                    let web_rid = if room_id == "456" { "177" } else { "178" };
+                    let cookie = headers["cookie"].to_str().unwrap().to_owned();
+                    let marker = if cookie.contains("source-1") {
+                        "source-1"
+                    } else if cookie.contains("source-2") {
+                        "source-2"
+                    } else {
+                        "unknown"
+                    };
+                    let _ = observed.send((web_rid.to_owned(), marker.to_owned()));
+                    async move {
+                        let draw = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap()
+                            .as_secs()
+                            + 180;
+                        Json(json!({"status_code":0,"data":{"lottery_info":{
+                            "lottery_id_str":room_id,"draw_time":draw,"lucky_count":4,
+                            "prize_info":{"name":"采集测试","type":2},"conditions":[{"type":3},{"type":6}]
+                        }}}))
+                    }
+                }),
+            ),
+    )
+    .await
 }
 
 #[tokio::test]
@@ -134,9 +125,29 @@ async fn website_with_source_markers(observed: mpsc::UnboundedSender<(String, St
 async fn chromium_distributes_room_workers_across_both_open_group_listings() {
     let (uploads, mut posted) = mpsc::unbounded_channel();
     let (observed, mut markers) = mpsc::unbounded_channel();
-    let api = workbench_with_two_sources(uploads).await;
-    let site = website_with_source_markers(observed).await;
     let temp = Temp::new();
+    let detail = Arc::new(FakeBitBrowserDetail {
+        cookies: HashMap::from([
+            (
+                FIRST.into(),
+                json!([
+                    {"name":"sessionid","value":"source-1","domain":".douyin.com"},
+                    {"name":"msToken","value":"ms1","domain":".douyin.com"}
+                ]),
+            ),
+            (
+                SECOND.into(),
+                json!([
+                    {"name":"sessionid","value":"source-2","domain":".douyin.com"},
+                    {"name":"msToken","value":"ms2","domain":".douyin.com"}
+                ]),
+            ),
+        ]),
+        ..FakeBitBrowserDetail::default()
+    });
+    let bit = FakeBitBrowser::with_detail(&temp, detail).await;
+    let api = workbench_with_two_sources(uploads, bit.address()).await;
+    let site = website_with_source_markers(observed).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.browsers = Arc::new(temp.pool());
     workspace.tasks.home = Cow::Owned(site.url("/"));
@@ -160,37 +171,44 @@ async fn chromium_distributes_room_workers_across_both_open_group_listings() {
     let state = call(&workspace, "LotteryCollectionStatus", vec![]).await;
     assert_eq!(state.data["sourceCount"], 2);
 
-    let [(first_room, first_profile), (second_room, second_profile)] =
-        timeout(Duration::from_secs(8), async {
-            [markers.recv().await.unwrap(), markers.recv().await.unwrap()]
-        })
-        .await
-        .unwrap();
-    let mut rooms = [first_room.as_str(), second_room.as_str()];
-    rooms.sort_unstable();
-    assert_eq!(rooms, ["177", "178"]);
-    let mut profiles = [first_profile.as_str(), second_profile.as_str()];
-    profiles.sort_unstable();
-    assert_eq!(profiles, ["source-1", "source-2"]);
+    let (rooms, profiles) = timeout(Duration::from_secs(8), async {
+        let mut rooms = HashSet::new();
+        let mut profiles = HashSet::new();
+        while rooms.len() < 2 || profiles.len() < 2 {
+            let (room, profile) = markers.recv().await.unwrap();
+            rooms.insert(room);
+            profiles.insert(profile);
+        }
+        (rooms, profiles)
+    })
+    .await
+    .unwrap();
+    assert_eq!(rooms, HashSet::from(["177".to_owned(), "178".to_owned()]));
+    assert_eq!(
+        profiles,
+        HashSet::from(["source-1".to_owned(), "source-2".to_owned()])
+    );
 
-    let mut uploaded = timeout(Duration::from_secs(8), async {
-        let mut uploaded = Vec::new();
+    let uploaded = timeout(Duration::from_secs(8), async {
+        let mut uploaded = HashSet::new();
         while uploaded.len() < 2 {
             let batch = posted.recv().await.unwrap();
             uploaded.extend(
                 batch["lotteryList"]
                     .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|row| row["webRid"].as_str().unwrap().to_owned()),
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item["webRid"].as_str().map(str::to_owned)),
             );
         }
         uploaded
     })
     .await
     .unwrap();
-    uploaded.sort_unstable();
-    assert_eq!(uploaded, ["177", "178"]);
+    assert_eq!(
+        uploaded,
+        HashSet::from(["177".to_owned(), "178".to_owned()])
+    );
 
     assert_eq!(
         call(&workspace, "StopAllLiveLotteryTasks", vec![])
@@ -199,5 +217,16 @@ async fn chromium_distributes_room_workers_across_both_open_group_listings() {
         200
     );
     wait_for(|| workspace.tasks.state.lock().unwrap().work.is_empty()).await;
+    timeout(Duration::from_secs(5), async {
+        while call(&workspace, "LotteryCollectionStatus", vec![])
+            .await
+            .data["status"]
+            != "stopped"
+        {
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
     workspace.close_browsers().await;
 }

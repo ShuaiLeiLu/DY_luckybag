@@ -366,14 +366,15 @@ impl Queue {
     pub(crate) fn with_collection_jobs<T>(
         &self,
         generation: u64,
-        f: impl FnOnce(Option<bool>) -> T,
+        f: impl FnOnce(Option<Vec<String>>) -> T,
     ) -> T {
         let state = self.state.lock().unwrap();
         let prepared_cookies = state.live_jobs(generation).next().map(|_| {
             state
                 .schedules
                 .as_ref()
-                .is_some_and(|dispatch| dispatch.has_prepared_cookies())
+                .map(|dispatch| dispatch.prepared_cookies())
+                .unwrap_or_default()
         });
         f(prepared_cookies)
     }
@@ -690,7 +691,6 @@ pub(crate) async fn start(
             .expect("validated account window");
         tokio::spawn(runner::execute(workspace.clone(), job, target));
     }
-    crate::collection::start_for_tasks(workspace, generation);
     workspace.current_reply(generation, result)
 }
 

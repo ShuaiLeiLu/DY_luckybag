@@ -1,0 +1,651 @@
+/* macOS 暖色桌面可复用原语组件库（ZUI / .mac-*） */
+
+/* ==================== 按钮（Push / Primary / Secondary / Danger / Icon） ==================== */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control);
+  min-height: var(--control);
+  padding: 0 13px;
+  color: var(--text);
+  background: var(--grad-push-btn);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-control);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease, transform .1s ease;
+}
+button:not(:disabled):hover { background: var(--grad-push-btn-hover); }
+button:not(:disabled):active { transform: scale(.98); }
+button:disabled { cursor: not-allowed; opacity: .45; }
+
+button.primary {
+  color: var(--on-accent);
+  background: var(--grad-accent-btn);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-accent-btn);
+  font-weight: 500;
+}
+button.primary:not(:disabled):hover {
+  background: var(--grad-accent-btn-hover);
+  border-color: var(--accent-hover);
+}
+
+button.secondary {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  box-shadow: none;
+}
+button.secondary:not(:disabled):hover {
+  background: var(--accent-soft-hover);
+  border-color: var(--accent);
+}
+
+button.danger {
+  color: var(--danger);
+  background: var(--surface);
+  border-color: var(--danger-line);
+  box-shadow: none;
+}
+button.danger:not(:disabled):hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.btn-sm { height: var(--control); min-height: var(--control); padding: 0 12px; font-size: var(--fs-body); }
+.btn-xs { height: var(--control-sm); min-height: var(--control-sm); padding: 0 10px; font-size: var(--fs-fine); }
+
+button.icon-btn {
+  width: var(--control);
+  min-width: var(--control);
+  padding: 0;
+  color: var(--text-2);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+button.icon-btn:not(:disabled):hover { color: var(--text); background: var(--surface-hover); }
+button.icon-btn.btn-xs { width: var(--control-sm); min-width: var(--control-sm); }
+
+/* ==================== 表单输入与选择控件 ==================== */
+input:where(:not([type="checkbox"], [type="radio"])),
+select {
+  height: var(--control);
+  min-width: 0;
+  padding: 0 10px;
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-body);
+  transition: border-color .14s ease, box-shadow .14s ease;
+}
+input[type="number"] { appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button { appearance: none; margin: 0; }
+textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  resize: vertical;
+}
+:is(input:where(:not([type="checkbox"], [type="radio"])), select, textarea):focus {
+  border-color: var(--focus);
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+:is(input, select, textarea):disabled {
+  color: var(--text-3);
+  background-color: var(--surface-2);
+  cursor: not-allowed;
+}
+
+select:is(:not([multiple]), [size="1"]) {
+  appearance: none;
+  padding-right: 26px;
+  background-image: var(--select-caret);
+  background-position: calc(100% - 14px) 52%, calc(100% - 10px) 52%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: 0 0 auto;
+  vertical-align: middle;
+  background-color: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease;
+}
+input[type="checkbox"]:is(:checked, :indeterminate) {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+input[type="checkbox"]:checked::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+input[type="checkbox"]:indeterminate::after {
+  content: "";
+  width: 8px;
+  height: 2px;
+  background: var(--on-accent);
+}
+input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
+input[type="radio"] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+
+/* macOS Switch 滑块开关 */
+input[type="checkbox"].mac-switch {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 20px;
+  flex: 0 0 34px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-recessed);
+  box-shadow: var(--shadow-inset);
+}
+input[type="checkbox"].mac-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-segment-thumb);
+  transform: none;
+  transition: transform .18s ease;
+}
+input[type="checkbox"].mac-switch:checked {
+  background-color: var(--accent);
+}
+input[type="checkbox"].mac-switch:checked::after {
+  transform: translateX(14px);
+}
+
+.checkbox-row,
+.radio-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+progress {
+  appearance: none;
+  width: 130px;
+  height: 5px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--surface-recessed);
+}
+progress::-webkit-progress-bar { background: var(--surface-recessed); }
+progress::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-pill); }
+
+/* ==================== Segmented Control（macOS 分段控制器） ==================== */
+.mac-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-recessed);
+  border-radius: var(--radius-sm);
+}
+.mac-segmented--pill { border-radius: var(--radius-pill); padding: 3px; }
+.mac-segmented--fill { display: flex; width: 100%; }
+.mac-segmented--fill .mac-segmented__item { flex: 1; }
+
+.mac-segmented__item {
+  height: var(--control-sm);
+  min-height: var(--control-sm);
+  padding: 0 11px;
+  color: var(--text-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  box-shadow: none;
+  font-size: var(--fs-fine);
+  font-weight: 500;
+}
+.mac-segmented--pill .mac-segmented__item { border-radius: var(--radius-pill); height: var(--control); min-height: var(--control); }
+.mac-segmented__item:not(:disabled):hover {
+  color: var(--text);
+  background: transparent;
+}
+.mac-segmented__item:not(:disabled):active { transform: none; }
+.mac-segmented__item:is(.is-active, [aria-selected="true"], [aria-pressed="true"]) {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow-segment-thumb);
+  font-weight: 600;
+}
+
+/* ==================== GroupBox & FormRow（macOS 分组白卡） ==================== */
+.mac-group-box {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+.mac-group-box__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 10px;
+}
+.mac-group-box__title { font-size: var(--fs-strong); font-weight: 600; line-height: 1.3; }
+.mac-group-box__desc { margin-top: 2px; color: var(--text-3); font-size: var(--fs-fine); }
+
+.mac-form-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 42px;
+  padding: 7px 18px;
+  border-top: 1px solid var(--line-soft);
+}
+.mac-form-row--borderless { border-top: 0; }
+.mac-form-row--split { justify-content: space-between; gap: 16px; }
+
+/* ==================== 状态徽标（Status Badge） ==================== */
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  color: var(--text-2);
+  background: var(--surface-hover);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-fine);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status-tag--running { color: var(--success); background: var(--success-soft); }
+.status-tag--warning { color: var(--warning); background: var(--warning-soft); }
+.status-tag--error { color: var(--danger); background: var(--danger-soft); }
+
+/* ==================== 暖香槟 KPI 汇总通栏 ==================== */
+.mac-summary-strip {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 20px;
+  padding: 12px var(--gutter);
+  color: var(--text);
+  background: var(--surface-summary);
+  border-top: 1px solid var(--surface-summary-line);
+  border-bottom: 1px solid var(--surface-summary-line);
+}
+.mac-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mac-kpi > span {
+  color: var(--text-2);
+  font-size: var(--fs-fine);
+  white-space: nowrap;
+}
+.mac-kpi > strong {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+}
+
+/* ==================== 窗口工具栏（macOS Frosted Toolbar） ==================== */
+.mac-toolbar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: var(--toolbar);
+  gap: 14px;
+  padding: 8px var(--gutter);
+  background: var(--surface-glass);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(16px) saturate(150%);
+}
+.mac-toolbar__title {
+  font-family: var(--font-display);
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+}
+
+/* ==================== 数据表格（macOS Table） ==================== */
+.mac-table { width: 100%; border-collapse: collapse; }
+.mac-table :is(th, td) { padding: 0 8px; text-align: left; white-space: nowrap; }
+.mac-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-fine);
+  font-weight: 500;
+}
+.mac-table tbody td {
+  height: 38px;
+  max-width: 240px;
+  overflow: hidden;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-soft);
+  text-overflow: ellipsis;
+}
+.mac-table tbody tr:hover td { background: var(--surface-hover); }
+.mac-table tbody tr.is-selected td { background: var(--accent-soft); }
+.mac-table :is(th, td):first-child { padding-left: 16px; }
+.mac-table :is(th, td):last-child { padding-right: var(--gutter); }
+.mac-table .col-select { width: 48px; min-width: 48px; }
+.mac-table .col-seq { width: 44px; min-width: 44px; color: var(--text-3); }
+.mac-table :is(th, td).col-num { text-align: right; }
+.mac-table .col-earned { color: var(--success); font-weight: 600; }
+.mac-table .is-sortable { cursor: pointer; user-select: none; }
+.mac-table .is-sortable:hover { color: var(--accent-text); }
+.mac-table :is(.ag-empty-row td, td.empty) {
+  height: 160px;
+  border-bottom: 0;
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* ==================== 模态窗与 Popover（macOS Sheet） ==================== */
+.mac-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--scrim);
+  backdrop-filter: blur(8px);
+}
+.mac-sheet {
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
+}
+.mac-sheet--sm { width: min(420px, 100%); }
+.mac-sheet--md { width: min(500px, 100%); }
+.mac-sheet--lg { width: min(820px, 100%); max-height: min(760px, 90vh); }
+.mac-sheet__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+.mac-sheet__title {
+  font-family: var(--font-display);
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.mac-sheet__body {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+}
+.mac-sheet__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
+}
+
+dialog.mac-sheet { padding: 0; border: 1px solid var(--line); }
+dialog.mac-sheet::backdrop { background: var(--scrim); backdrop-filter: blur(8px); }
+
+.mac-popover {
+  position: absolute;
+  z-index: 70;
+  background: var(--surface-popover);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* ==================== MultiSelect（可复用多选下拉） ==================== */
+.mac-multiselect { position: relative; min-width: 0; }
+.mac-multiselect__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control);
+  height: auto;
+  padding: 3px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  font-weight: 400;
+  text-align: left;
+}
+.mac-multiselect__trigger:not(:disabled):hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+.mac-multiselect__trigger:not(:disabled):active { transform: none; }
+.mac-multiselect__trigger[aria-expanded="true"] {
+  border-color: var(--focus);
+  box-shadow: var(--shadow-focus);
+}
+.mac-multiselect__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.mac-multiselect__placeholder { color: var(--text-3); font-size: var(--fs-fine); }
+.mac-multiselect__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-fine);
+  line-height: 1.4;
+}
+.mac-multiselect__tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  min-height: 14px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: inherit;
+  font-size: var(--fs-fine);
+}
+.mac-multiselect__tag-remove:not(:disabled):hover { background: transparent; color: var(--danger); }
+.mac-multiselect__caret {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-right: 1.5px solid var(--text-3);
+  border-bottom: 1.5px solid var(--text-3);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform .15s ease;
+}
+.mac-multiselect__trigger[aria-expanded="true"] .mac-multiselect__caret { transform: rotate(-135deg) translateY(-1px); }
+.mac-multiselect__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface-popover);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+}
+.mac-multiselect__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: 5px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  box-shadow: none;
+  color: var(--text);
+  font-size: var(--fs-fine);
+  font-weight: 400;
+  text-align: left;
+}
+.mac-multiselect__option:not(:disabled):hover { background: var(--surface-hover); }
+.mac-multiselect__option.is-selected {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.mac-multiselect__empty { padding: 10px 12px; color: var(--text-3); font-size: var(--fs-fine); text-align: center; }
+
+/* ==================== 右键菜单与 HUD Toast ==================== */
+.task-context-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 156px;
+  padding: 5px;
+  background: var(--surface-popover);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+.task-context-menu__item {
+  justify-content: flex-start;
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  box-shadow: none;
+  font-size: var(--fs-body);
+  font-weight: 400;
+}
+.task-context-menu__item:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.toast-container {
+  position: fixed;
+  bottom: 38px;
+  left: 50%;
+  z-index: 220;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.floating-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  color: var(--on-dark);
+  background: var(--surface-dark);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.floating-toast.is-error { background: var(--danger); color: var(--on-accent); }
+.floating-toast.is-leaving { opacity: 0; transform: translateY(6px); }
+
+/* ==================== 折叠详情与表单字段 ==================== */
+.stack-field { display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: var(--fs-fine); }
+.stack-field input, .stack-field select { width: 100%; }
+
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 10px;
+  vertical-align: 2px;
+  border: solid var(--text-3);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  transition: transform .15s ease;
+}
+details[open] > summary::before { transform: rotate(135deg); }

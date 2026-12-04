@@ -13,8 +13,10 @@ use windows_sys::Win32::{
         HiDpi::GetDpiForWindow,
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            IsIconic, MINMAXINFO, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-            SetForegroundWindow, SetWindowPos, ShowWindow, WM_GETMINMAXINFO, WM_NCDESTROY,
+            AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, IsIconic, MF_STRING,
+            MINMAXINFO, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
+            SetWindowPos, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+            TrackPopupMenuEx, WM_GETMINMAXINFO, WM_NCDESTROY,
         },
     },
 };
@@ -27,7 +29,7 @@ pub(super) fn create<T>(
     topmost: bool,
 ) -> Result<Window, Box<dyn Error>> {
     let window = WindowBuilder::new()
-        .with_title("智算")
+        .with_title("启航")
         .with_visible(false)
         .with_position(PhysicalPosition::new(0, 0))
         .with_always_on_top(topmost)
@@ -77,6 +79,43 @@ pub(super) fn activate(window: &Window) {
             ShowWindow(hwnd, SW_RESTORE);
         }
         SetForegroundWindow(hwnd);
+    }
+}
+
+pub(super) fn show_context_menu(window: &Window, items: &[(String, String)]) -> Option<String> {
+    if items.is_empty() {
+        return None;
+    }
+    let hwnd = window.hwnd() as HWND;
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return None;
+        }
+        for (index, (_, label)) in items.iter().enumerate() {
+            let mut wide: Vec<u16> = label.encode_utf16().collect();
+            wide.push(0);
+            AppendMenuW(menu, MF_STRING, index + 1, wide.as_ptr());
+        }
+        let mut point = POINT::default();
+        GetCursorPos(&mut point);
+        SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenuEx(
+            menu,
+            TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+            point.x,
+            point.y,
+            hwnd,
+            ptr::null(),
+        );
+        DestroyMenu(menu);
+        if cmd > 0 {
+            items
+                .get((cmd - 1) as usize)
+                .map(|(action, _)| action.clone())
+        } else {
+            None
+        }
     }
 }
 

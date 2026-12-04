@@ -9,7 +9,9 @@ use serde_json::{Value, json, value::RawValue};
 
 use crate::{Reply, Workspace};
 
-use super::details::{RoomEntry, numeric_id, valid_room_id};
+#[cfg(test)]
+use super::details::valid_room_id;
+use super::details::{RoomEntry, numeric_id};
 
 const CHECK_ROOMS: &str = "/api/v2/checkLiveRoom";
 const MAX_FEED_DEPTH: usize = 128;
@@ -63,6 +65,7 @@ pub(crate) struct RoomWork {
 }
 
 impl Rooms {
+    #[cfg(test)]
     pub(crate) fn from_visible_links(links: Vec<String>) -> Self {
         let mut lottery = Vec::new();
         extend_unique(
@@ -94,6 +97,7 @@ impl Rooms {
         self.red_bag.retain(|id| self.entries.contains_key(id));
     }
 
+    #[cfg(test)]
     pub(crate) fn merge(&mut self, next: Self) {
         extend_unique(&mut self.lottery, next.lottery);
         extend_unique(&mut self.red_bag, next.red_bag);
@@ -183,6 +187,7 @@ impl Rooms {
     }
 }
 
+#[cfg(test)]
 fn extend_unique(target: &mut Vec<String>, incoming: Vec<String>) {
     if incoming.is_empty() {
         return;
@@ -261,16 +266,43 @@ struct Benefit {
     has_ongoing_lucky_money: Value,
 }
 
+#[cfg(test)]
 pub(crate) fn decode_feed(body: &[u8]) -> (Rooms, bool) {
+    let (rooms, _scanned, marked) = decode_feed_inner(body);
+    (rooms, marked)
+}
+
+pub(crate) fn decode_feed_with_count(body: &[u8]) -> (Rooms, usize, bool) {
     let Ok(reply) = serde_json::from_slice::<FeedEnvelope<'_>>(body) else {
-        return (Rooms::default(), false);
+        return (Rooms::default(), 0, false);
     };
     if reply.status_code.is_some_and(|code| code != 0) {
-        return (Rooms::default(), false);
+        return (Rooms::default(), 0, false);
     }
     let Some(rows) = reply.data.and_then(|data| feed_rows(data, 0)) else {
-        return (Rooms::default(), false);
+        return (Rooms::default(), 0, false);
     };
+    let scanned = rows.len();
+    let (rooms, _, _) = decode_feed_rows(reply.status_code, rows);
+    (rooms, scanned, true)
+}
+
+#[cfg(test)]
+fn decode_feed_inner(body: &[u8]) -> (Rooms, usize, bool) {
+    let Ok(reply) = serde_json::from_slice::<FeedEnvelope<'_>>(body) else {
+        return (Rooms::default(), 0, false);
+    };
+    if reply.status_code.is_some_and(|code| code != 0) {
+        return (Rooms::default(), 0, false);
+    }
+    let Some(rows) = reply.data.and_then(|data| feed_rows(data, 0)) else {
+        return (Rooms::default(), 0, false);
+    };
+    decode_feed_rows(reply.status_code, rows)
+}
+
+fn decode_feed_rows(status_code: Option<i64>, rows: Vec<&RawValue>) -> (Rooms, usize, bool) {
+    let scanned = rows.len();
     let mut seen_lottery = HashSet::with_capacity(rows.len());
     let mut seen_red_bag = HashSet::with_capacity(rows.len());
     let mut rooms = Rooms::default();
@@ -295,7 +327,7 @@ pub(crate) fn decode_feed(body: &[u8]) -> (Rooms, bool) {
         let Some(web_rid) = web_rid else {
             continue;
         };
-        if let (Some(0), Some(room_id)) = (reply.status_code, room_id) {
+        if let (Some(0), Some(room_id)) = (status_code, room_id) {
             rooms.add_entry(
                 web_rid.to_owned(),
                 RoomEntry {
@@ -311,7 +343,7 @@ pub(crate) fn decode_feed(body: &[u8]) -> (Rooms, bool) {
             rooms.red_bag.push(web_rid.to_owned());
         }
     }
-    (rooms, marked)
+    (rooms, scanned, marked)
 }
 
 fn room_id(value: &Value) -> Result<Option<&str>, ()> {

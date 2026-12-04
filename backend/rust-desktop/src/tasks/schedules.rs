@@ -12,7 +12,7 @@ const DISPATCH: &str = "/api/taskSchedules/liveDispatch";
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 pub(super) struct Dispatch {
-    prepared_cookies: bool,
+    prepared_cookies: Vec<String>,
     wake: Arc<Notify>,
     closed: watch::Sender<bool>,
 }
@@ -22,8 +22,8 @@ impl Dispatch {
         self.wake.notify_one();
     }
 
-    pub(super) fn has_prepared_cookies(&self) -> bool {
-        self.prepared_cookies
+    pub(super) fn prepared_cookies(&self) -> Vec<String> {
+        self.prepared_cookies.clone()
     }
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn set_collection_cookies(workspace: &Arc<Workspace>, input: &[Value]
         Ok(generation) => generation,
         Err(reply) => return reply,
     };
-    let Some(prepared_cookies) = collection::prepared_cookie_input(input) else {
+    let Some(prepared_cookies) = collection::normalize_cookie_headers(input) else {
         return Reply::error(400, "桌面命令参数无效");
     };
     let mut state = workspace.tasks.state.lock().unwrap();
@@ -313,7 +313,8 @@ async fn dispatch(workspace: &Arc<Workspace>, generation: u64) {
         let prepared_cookies = state
             .schedules
             .as_ref()
-            .is_some_and(Dispatch::has_prepared_cookies);
+            .map(Dispatch::prepared_cookies)
+            .unwrap_or_default();
         collection::start_scheduled(
             workspace,
             generation,

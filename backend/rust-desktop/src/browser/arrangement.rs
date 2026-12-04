@@ -196,6 +196,11 @@ impl Pool {
                 };
             }
         }
+        if let Some(value) = settings
+            && value.get("windowAutoArrangeEnabled").is_none()
+        {
+            return;
+        }
         let enabled = settings.filter(|value| match &value["windowAutoArrangeEnabled"] {
             Value::Bool(value) => *value,
             Value::Number(value) => value.as_f64().is_some_and(|value| value != 0.0),
@@ -204,6 +209,17 @@ impl Pool {
             Value::Null => false,
         });
         let layout = enabled.map(|value| Layout::read(&value["windowBoundsConfig"], true));
+        let mut automatic = self.automatic.lock().unwrap();
+        if automatic.generation != generation || automatic.layout != layout {
+            automatic.generation = generation;
+            automatic.layout = layout;
+            self.schedule(&mut automatic);
+        }
+    }
+
+    pub(crate) fn set_auto_arrange_config(self: &Arc<Self>, generation: u64, config: &Value) {
+        let enabled = config["enabled"].as_bool() == Some(true);
+        let layout = enabled.then(|| Layout::read(config, true));
         let mut automatic = self.automatic.lock().unwrap();
         if automatic.generation != generation || automatic.layout != layout {
             automatic.generation = generation;
@@ -229,15 +245,13 @@ impl Pool {
             return;
         }
         let previous = profiles.arrangement.windows.insert(profile.clone(), window);
-        if let Profile::BitBrowser(id) = profile {
-            profiles.arrangement.external.insert(
-                window.id,
-                External {
-                    window,
-                    id: id.clone(),
-                },
-            );
-        }
+        profiles.arrangement.external.insert(
+            window.id,
+            External {
+                window,
+                id: profile.0.clone(),
+            },
+        );
         let changed = previous.is_none_or(|previous| previous.id != window.id)
             && profiles.slots.contains_key(&(owner, profile.clone()));
         drop(profiles);
@@ -371,11 +385,7 @@ impl Pool {
                 .filter(|&(_, window)| selected.is_none_or(|ids| ids.contains(&window.id)))
                 .filter_map(|(profile, window)| {
                     let slot = profiles.slots.get(&(owner, profile.clone()))?.clone();
-                    let external = if matches!(profile, Profile::BitBrowser(_)) {
-                        profiles.arrangement.external.get(&window.id).cloned()
-                    } else {
-                        None
-                    };
+                    let external = profiles.arrangement.external.get(&window.id).cloned();
                     Some((*window, slot, external))
                 })
                 .collect()

@@ -564,7 +564,7 @@ async fn chromium_backpack_observes_the_main_frame_and_limits_response_bodies() 
 
     use crate::browser::{
         scheduled_account,
-        tests::{FIRST, Server, Temp, login, setup},
+        tests::{FIRST, FakeBitBrowser, Server, Temp, login, setup},
     };
     use axum::{Router, http::Uri, response::Html, routing::get};
 
@@ -600,10 +600,11 @@ async fn chromium_backpack_observes_the_main_frame_and_limits_response_bodies() 
     )
     .await;
     let temp = Temp::new();
-    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
+    let bit = FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     let generation = workspace.session_generation().unwrap();
-    let account = scheduled_account(&workspace, 1, FIRST, "", 0).unwrap();
+    let account = scheduled_account(&workspace, 1, FIRST, FIRST, 0).unwrap();
     let page = workspace
         .browsers
         .task_page(&workspace, generation, &account)

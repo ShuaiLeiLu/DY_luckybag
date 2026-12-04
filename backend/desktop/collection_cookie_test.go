@@ -418,27 +418,29 @@ func TestCollectionAccountConfirmationPreservesRateLimit(t *testing.T) {
 }
 
 func TestTaskStartUsesOriginalNoCKCookiePrompt(t *testing.T) {
-	source := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "workspace.js"))
+	source := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "component-task-board.js"))
+	collection := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "component-collection.js"))
 	for _, prompt := range []string{
 		"未添加采集 CK，是否继续使用当前运行的账号 CK 进行采集并开始任务？",
 		"可用采集 CK 为 0，是否继续使用当前运行的账号 CK 进行采集并开始任务？",
-		"按确定后，请耐心等待导入CK后自动开始任务",
 	} {
 		if !strings.Contains(source, prompt) {
-			t.Errorf("workspace.js is missing the original no-CK prompt %q", prompt)
+			t.Errorf("component-task-board.js is missing the original no-CK prompt %q", prompt)
 		}
 	}
+	if !strings.Contains(collection, "按确定后，请耐心等待导入CK后自动开始任务") {
+		t.Errorf("component-collection.js is missing the original no-CK confirmation prompt")
+	}
 	if !strings.Contains(source, "if (!collecting && availableCollectionCookies().length === 0)") {
-		t.Error("workspace.js must check usable CKs before preparing collection for a task")
+		t.Error("component-task-board.js must check usable CKs before preparing collection for a task")
 	}
 	if !strings.Contains(source, "await importCollectionCookiesForTask(checked)") {
-		t.Error("workspace.js must import group CKs after the original no-CK confirmation")
+		t.Error("component-task-board.js must import group CKs after the original no-CK confirmation")
 	}
-	helper := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "workspace-account-workspace.js"))
+	helper := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "component-task-board-state.js"))
 	if !strings.Contains(helper, "window.importCollectionCookiesFromGroups") {
-		t.Error("workspace-account-workspace.js must use the group CK importer after confirmation")
+		t.Error("component-task-board-state.js must use the group CK importer after confirmation")
 	}
-	collection := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "workspace-collection.js"))
 	cancelStops := []string{
 		"async function stopTasksAndCollectionAfterCancelledStart()",
 		"await window.mygo.call('Workspace.StopAllLiveLotteryTasks')",
@@ -449,16 +451,16 @@ func TestTaskStartUsesOriginalNoCKCookiePrompt(t *testing.T) {
 	for _, call := range cancelStops {
 		offset := strings.Index(collection, call)
 		if offset < 0 {
-			t.Errorf("workspace-collection.js is missing the original cancel call %q", call)
+			t.Errorf("component-collection.js is missing the original cancel call %q", call)
 			continue
 		}
 		if offset <= previous {
-			t.Errorf("workspace-collection.js cancel calls are out of order at %q", call)
+			t.Errorf("component-collection.js cancel calls are out of order at %q", call)
 		}
 		previous = offset
 	}
 	if !strings.Contains(source, "return window.stopTasksAndCollectionAfterCancelledStart()") {
-		t.Error("workspace.js must stop tasks and collection after the original no-CK cancel")
+		t.Error("component-task-board.js must stop tasks and collection after the original no-CK cancel")
 	}
 }
 
@@ -538,14 +540,14 @@ func TestTaskStartAppliesSavedCollectionScopeBeforeStarting(t *testing.T) {
 }
 
 func TestGroupCKImportSummaryMatchesOriginal(t *testing.T) {
-	source := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "workspace-ck.js"))
+	source := readFile(t, filepath.Join(architectureRoot(t), "frontend", "web", "component-ck-manager.js"))
 	for _, text := range []string{
 		"没有获取到可导入的 CK（空值 ${empty} 个，格式错误 ${malformed} 个，读取失败 ${detailFailed} 个）",
 		"新增 ${added.length} 个，可用 ${newlyUsable} 个，失效 ${invalid} 个，空值 ${empty} 个，格式错误 ${malformed} 个，读取失败 ${detailFailed} 个，重复 ${duplicates} 个",
 		"导入完成，但没有可用 CK：${summary}",
 	} {
 		if !strings.Contains(source, text) {
-			t.Errorf("workspace-ck.js is missing the original import summary %q", text)
+			t.Errorf("component-ck-manager.js is missing the original import summary %q", text)
 		}
 	}
 }
@@ -553,7 +555,7 @@ func TestGroupCKImportSummaryMatchesOriginal(t *testing.T) {
 func TestTaskStartHasNoActivityDispatchStage(t *testing.T) {
 	root := architectureRoot(t)
 	for _, name := range []string{
-		"frontend/web/workspace.js",
+		"frontend/web/component-task-board.js",
 		"frontend/web/index.html",
 		"backend/desktop/collection_group_job.go",
 		"backend/desktop/live_lottery_commands.go",
@@ -566,7 +568,7 @@ func TestTaskStartHasNoActivityDispatchStage(t *testing.T) {
 		}
 	}
 
-	source := readFile(t, filepath.Join(root, "frontend", "web", "workspace.js"))
+	source := readFile(t, filepath.Join(root, "frontend", "web", "component-task-board.js"))
 	for _, required := range []string{
 		"Workspace.LotteryCollectionStatus",
 		"Workspace.SetLotteryCollectionScope",
@@ -574,12 +576,12 @@ func TestTaskStartHasNoActivityDispatchStage(t *testing.T) {
 		"Workspace.StartLiveTasksUsingGroupCollection",
 	} {
 		if !strings.Contains(source, required) {
-			t.Errorf("workspace.js is missing original start branch %q", required)
+			t.Errorf("component-task-board.js is missing original start branch %q", required)
 		}
 	}
 	for _, forbidden := range []string{"activityList", "activityBatch", "sessionBatch", "sceneBatch"} {
 		if strings.Contains(source, forbidden) {
-			t.Errorf("workspace.js sends unsupported start field %q", forbidden)
+			t.Errorf("component-task-board.js sends unsupported start field %q", forbidden)
 		}
 	}
 }
@@ -599,7 +601,7 @@ func TestOriginalWorkspaceOmitsLocalTestDrawerAndScheduleViewControls(t *testing
 		}
 	}
 
-	workspace := readFile(t, filepath.Join(root, "frontend", "web", "workspace.js"))
+	board := readFile(t, filepath.Join(root, "frontend", "web", "component-task-board.js"))
 	for _, forbidden := range []string{
 		"testBagTask",
 		"showTestBagTask",
@@ -607,12 +609,12 @@ func TestOriginalWorkspaceOmitsLocalTestDrawerAndScheduleViewControls(t *testing
 		"syncTestBagTemplateChoices",
 		"loadBagBatchTargets",
 	} {
-		if strings.Contains(workspace, forbidden) {
-			t.Errorf("workspace.js still contains non-original local test logic %q", forbidden)
+		if strings.Contains(board, forbidden) {
+			t.Errorf("component-task-board.js still contains non-original local test logic %q", forbidden)
 		}
 	}
 
-	schedules := readFile(t, filepath.Join(root, "frontend", "web", "workspace-schedules.js"))
+	schedules := readFile(t, filepath.Join(root, "frontend", "web", "component-schedules.js"))
 	for _, forbidden := range []string{
 		"查看直播窗口",
 		"getTestBagTask",
@@ -622,7 +624,7 @@ func TestOriginalWorkspaceOmitsLocalTestDrawerAndScheduleViewControls(t *testing
 		"本机测试",
 	} {
 		if strings.Contains(schedules, forbidden) {
-			t.Errorf("workspace-schedules.js still exposes non-original schedule action %q", forbidden)
+			t.Errorf("component-schedules.js still exposes non-original schedule action %q", forbidden)
 		}
 	}
 }
@@ -630,32 +632,36 @@ func TestOriginalWorkspaceOmitsLocalTestDrawerAndScheduleViewControls(t *testing
 func TestTaskSchedulesMatchOriginalUserFlow(t *testing.T) {
 	root := architectureRoot(t)
 	index := readFile(t, filepath.Join(root, "frontend", "web", "index.html"))
+	schedules := readFile(t, filepath.Join(root, "frontend", "web", "component-schedules.js"))
 	for _, required := range []string{
-		`data-schedule-filter="all"`,
-		`data-schedule-filter="running"`,
-		`id="retry-task-schedules"`,
-		`id="task-schedule-error"`,
-		`novalidate`,
-		`>窗口分组<`,
-		`>任务模板<`,
-		`>启用<`,
+		`datasetKey: 'scheduleFilter'`,
+		`value: 'all'`,
+		`value: 'running'`,
+		`id: 'retry-task-schedules'`,
+		`id: 'task-schedule-error'`,
+		`novalidate: ''`,
+		`text: '窗口分组'`,
+		`text: '任务模板'`,
+		`text: '启用'`,
 	} {
-		if !strings.Contains(index, required) {
-			t.Errorf("index.html is missing original schedule control %q", required)
+		if !strings.Contains(schedules, required) {
+			t.Errorf("component-schedules.js is missing original schedule control %q", required)
 		}
 	}
 	for _, forbidden := range []string{
 		`id="task-schedule-execution"`,
 		`id="import-legacy-task-schedules"`,
 		`id="refresh-task-schedules"`,
+		`task-schedule-execution`,
+		`import-legacy-task-schedules`,
+		`refresh-task-schedules`,
 		"执行方式",
 	} {
-		if strings.Contains(index, forbidden) {
-			t.Errorf("index.html still exposes non-original schedule control %q", forbidden)
+		if strings.Contains(index, forbidden) || strings.Contains(schedules, forbidden) {
+			t.Errorf("schedule view still exposes non-original schedule control %q", forbidden)
 		}
 	}
 
-	schedules := readFile(t, filepath.Join(root, "frontend", "web", "workspace-schedules.js"))
 	for _, required := range []string{
 		"全部 (${taskSchedulePlans.length})",
 		"运行中 (${runningCount})",
@@ -671,14 +677,14 @@ func TestTaskSchedulesMatchOriginalUserFlow(t *testing.T) {
 		"未启用",
 	} {
 		if !strings.Contains(schedules, required) {
-			t.Errorf("workspace-schedules.js is missing original schedule behavior %q", required)
+			t.Errorf("component-schedules.js is missing original schedule behavior %q", required)
 		}
 	}
 }
 
 func TestWindowArrangementUsesOriginalSelectedWindowIDs(t *testing.T) {
 	root := architectureRoot(t)
-	source := readFile(t, filepath.Join(root, "frontend", "web", "workspace-window-arrangement.js"))
+	source := readFile(t, filepath.Join(root, "frontend", "web", "component-window-arrangement.js"))
 	for _, required := range []string{
 		"ids: loadedTaskAccountWindows().map(entry => Number(entry.window.id))",
 		"['window-arrange-apply', 'box']",

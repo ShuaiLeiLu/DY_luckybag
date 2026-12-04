@@ -198,10 +198,10 @@ impl TaskBrowser {
 }
 
 async fn profile_json(page: &TaskPage, home: &Url, path: &str) -> Option<Value> {
-    let response = page
-        .collection_request(&home.join(path).ok()?, &[], PROFILE_LIMIT)
+    let body = page
+        .context_get(&home.join(path).ok()?, PROFILE_LIMIT)
         .await?;
-    serde_json::from_slice(response.body.as_deref()?).ok()
+    serde_json::from_slice(&body).ok()
 }
 
 async fn startup_profile(page: &TaskPage, home: &str) -> Option<(bool, f64)> {

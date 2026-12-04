@@ -1,0 +1,69 @@
+/* 数据统计视图：筛选栏、8项 KPI 通栏、明细表与页脚 */
+.query-toolbar {
+  flex: 0 0 auto;
+  padding: 8px var(--gutter);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.query-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: var(--control); }
+.query-item { display: inline-flex; align-items: center; gap: 6px; }
+.query-item__label { color: var(--text-3); font-size: var(--fs-fine); white-space: nowrap; }
+.query-item select { width: 120px; }
+#history-window { width: 148px; }
+.query-item input[type="date"] { width: 134px; }
+.date-sep { color: var(--text-3); }
+.query-actions { display: flex; gap: 6px; margin-left: auto; }
+
+.summary-overview {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px var(--gutter);
+}
+.summary-overview .mac-kpi > strong { font-size: var(--fs-lead); letter-spacing: -0.3px; }
+
+.table-panel { display: flex; flex: 1; flex-direction: column; min-height: 140px; overflow: hidden; background: var(--surface); }
+.table-content { flex: 1; min-height: 0; overflow: auto; }
+.history-table .mac-table :is(th, td):first-child { padding-left: var(--gutter); }
+.history-table .mac-table tbody td { height: 44px; }
+.history-table .mac-table td.empty { height: 200px; }
+.history-table thead th.is-sortable { text-align: right; }
+.history-table td.col-num:first-child { text-align: left; color: var(--text-3); }
+
+.table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-height: 44px;
+  padding: 8px var(--gutter);
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
+}
+.footer-summary,
+.page-hint { color: var(--text-3); font-size: var(--fs-fine); }
+.footer-pager { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.footer-pager select { height: var(--control-sm); font-size: var(--fs-fine); }
+.footer-pager__jump { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); font-size: var(--fs-fine); }
+.footer-pager__jump input { width: 52px; height: var(--control-sm); text-align: center; font-size: var(--fs-fine); }
+.gift-cell { display: inline-flex; align-items: center; gap: 6px; }
+.gift-cell__icon { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; flex-shrink: 0; }
+.gift-cell__fallback {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1120px) {
+  .summary-overview { grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); }
+  .summary-overview .mac-kpi > strong { font-size: var(--fs-title); }
+}

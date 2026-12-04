@@ -52,21 +52,8 @@ fn enabled(reply: &Reply, sound: Sound) -> bool {
         })
 }
 
-#[cfg(target_os = "windows")]
-fn play(sound: Sound) {
-    use windows_sys::Win32::{
-        System::Diagnostics::Debug::MessageBeep,
-        UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_ICONWARNING},
-    };
-
-    let icon = match sound {
-        Sound::Win => MB_ICONINFORMATION,
-        Sound::Error => MB_ICONWARNING,
-    };
-    unsafe { MessageBeep(icon) };
-}
-
-#[cfg(not(target_os = "windows"))]
+// Win/error audio alerts are played in the workbench renderer via the original MP3 assets
+// (`win.mp3` / `error.mp3`) so Windows system MessageBeep is not triggered redundantly.
 fn play(_: Sound) {}
 
 #[cfg(test)]

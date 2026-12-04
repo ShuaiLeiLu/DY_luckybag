@@ -1,4 +1,3 @@
-mod password;
 #[cfg(test)]
 mod tests;
 mod window;
@@ -40,6 +39,7 @@ const APP_DOCUMENT: &str = "mygo://localhost/index.html";
 enum DesktopEvent {
     Complete(DocumentCall, String, u64, Reply),
     SetTopmost(DocumentCall, String, u64, Option<bool>),
+    ShowContextMenu(DocumentCall, String, u64, Vec<(String, String)>),
     Activate,
     Quit,
 }
@@ -123,6 +123,24 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     ));
                     return;
                 }
+                if call.method == "Workspace.ShowContextMenu" {
+                    let items = match call.args.as_slice() {
+                        [Value::Array(list)] => list
+                            .iter()
+                            .filter_map(|item| {
+                                let action = item.get("action")?.as_str()?.trim();
+                                let label = item.get("label")?.as_str()?.trim();
+                                (!action.is_empty() && !label.is_empty())
+                                    .then(|| (action.to_owned(), label.to_owned()))
+                            })
+                            .collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    };
+                    let _ = proxy.send_event(DesktopEvent::ShowContextMenu(
+                        document, call.page, call.id, items,
+                    ));
+                    return;
+                }
                 let (workspace, proxy) = (workspace.clone(), proxy.clone());
                 executor.spawn(async move {
                     if !document.is_current() {
@@ -174,6 +192,12 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     id,
                     change_pin(&window, pin.as_deref(), enabled),
                 )
+            }
+            Event::UserEvent(DesktopEvent::ShowContextMenu(document, page, id, items))
+                if document.is_current() =>
+            {
+                let selected = window::show_context_menu(&window, &items);
+                complete(&view, &page, id, Reply::data(json!({ "action": selected })));
             }
             Event::UserEvent(DesktopEvent::Activate) if !closing => {
                 window::activate(&window);
@@ -246,6 +270,7 @@ fn asset(request: Request<Vec<u8>>) -> Response<std::borrow::Cow<'static, [u8]>>
             "html" => "text/html; charset=utf-8",
             "js" => "text/javascript; charset=utf-8",
             "css" => "text/css; charset=utf-8",
+            "mp3" => "audio/mpeg",
             _ => return None,
         };
         WEB.get_file(name).map(|file| (kind, file.contents()))
@@ -263,27 +288,7 @@ fn asset(request: Request<Vec<u8>>) -> Response<std::borrow::Cow<'static, [u8]>>
 }
 
 async fn native_call(workspace: &Arc<Workspace>, call: &Call) -> Reply {
-    if call.method == "Workspace.RestoreRememberedPassword" {
-        return match call.args.as_slice() {
-            [Value::String(user), Value::String(encoded)]
-                if password::valid_name(user) && !encoded.is_empty() && encoded.len() <= 4096 =>
-            {
-                password::recover(user, encoded).map_or_else(
-                    |_| Reply::error(422, "无法恢复记住的密码"),
-                    |password| Reply::data(json!(password)),
-                )
-            }
-            _ => Reply::error(400, "记住的登录信息无效"),
-        };
-    }
-    let mut reply = invoke(workspace, call).await;
-    if let ("Workspace.Request", [Value::String(action), payload]) =
-        (call.method.as_str(), call.args.as_slice())
-        && action == "login"
-    {
-        password::remember_login_reply(&mut reply, payload);
-    }
-    reply
+    invoke(workspace, call).await
 }
 
 fn complete(view: &WebView, page: &str, id: u64, reply: Reply) {

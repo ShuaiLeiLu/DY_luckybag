@@ -125,11 +125,13 @@ pub(super) struct ActivityReply<'a> {
     pub(super) data: Option<&'a RawValue>,
 }
 
+#[cfg(test)]
 fn successful_data(body: &[u8]) -> Option<&RawValue> {
     let reply: ActivityReply<'_> = serde_json::from_slice(body).ok()?;
     (reply.status_code == 0).then_some(reply.data).flatten()
 }
 
+#[cfg(test)]
 pub(crate) fn decode_room_entry(body: &[u8]) -> Option<RoomEntry> {
     let mut payload: Value = serde_json::from_str(successful_data(body)?.get()).ok()?;
     let [room] = payload.get_mut("data")?.as_array_mut()?.as_mut_slice() else {
@@ -208,6 +210,7 @@ fn lottery_kind(conditions: &RawValue) -> Option<i32> {
     (seen != 0).then_some(if seen == 3 { 3 } else { 8 })
 }
 
+#[cfg(test)]
 pub(crate) fn decode_lottery(
     body: &[u8],
     web_rid: &str,
@@ -284,6 +287,7 @@ pub(super) fn decode_lottery_data(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn decode_red_bags(
     body: &[u8],
     web_rid: &str,

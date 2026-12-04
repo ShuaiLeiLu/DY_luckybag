@@ -1,73 +1,112 @@
-/* 设计规范：docs/design/DESIGN.md */
+/* 智算 macOS 暖色桌面设计令牌 — 唯一设计变量定义处（docs/design/DESIGN.md） */
 :root {
   color-scheme: light;
 
-  /* 文字 */
-  --text: #16323a;
-  --text-2: #3f5a62;
-  --text-3: #587078;
+  /* 文字层次（暖炭褐体系） */
+  --text: #211d1a;
+  --text-2: #574f49;
+  --text-3: #736960;
 
-  /* 唯一强调色：湖蓝，只表示可点击或已选中 */
-  --accent: #00739d;
-  --accent-hover: #006388;
-  --accent-soft: #e4f3f9;
+  /* 唯一主强调色：暖柿琥珀（白字对比度 >= 4.6:1） */
+  --accent: #c2520f;
+  --accent-hover: #a94308;
+  --accent-text: #a84208;
+  --accent-soft: #fdf0e6;
+  --accent-soft-hover: #fae4d2;
+  --accent-line: #eab996;
+  --accent-ring: rgba(194, 82, 15, 0.28);
   --on-accent: #ffffff;
-  --focus: #0091c2;
+  --focus: #c2520f;
 
-  /* 状态色 */
-  --success: #17704a;
-  --success-bright: #2fbf86;
-  --success-soft: #e2f6ed;
-  --danger: #c02c45;
-  --danger-soft: #fdecef;
-  --danger-line: #f3c3cc;
-  --dot-idle: #a9bfc3;
+  /* 语义状态色 */
+  --success: #1e6f43;
+  --success-bright: #2d9f5d;
+  --success-soft: #e9f5ee;
+  --success-line: #b8dec6;
+  --warning: #a66005;
+  --warning-soft: #fef5e4;
+  --danger: #c12b2b;
+  --danger-soft: #fdecec;
+  --danger-line: #f5c2c2;
+  --dot-idle: #b6aba0;
 
-  /* 底色 */
-  --canvas: #f2f9f9;
+  /* macOS 暖色表面系统 */
+  --canvas: #f7f4f0;
+  --sidebar: #efeae3;
+  --sidebar-hover: rgba(56, 40, 26, 0.055);
+  --sidebar-active: rgba(194, 82, 15, 0.12);
   --surface: #ffffff;
-  --pearl: #f8fcfc;
-  --hover: #ebf5f5;
-  --tile: #dcf2ea;
-  --tile-line: #c0e2d6;
-  --tile-text: #3a5f58;
-  --tile-ink: #16323a;
-  --on-tile-ink: #ffffff;
-  --tile-ink-hover: #2b4a53;
-  --scrim: #16323a59;
-  --scrollbar-thumb: #16323a33;
+  --surface-2: #fbf9f6;
+  --surface-hover: #f2ece4;
+  --surface-recessed: #e7e0d7;
+  --surface-summary: #f3ece2;
+  --surface-summary-line: #e2d6c5;
+  --surface-glass: rgba(251, 249, 246, 0.88);
+  --surface-popover: rgba(255, 253, 250, 0.94);
+  --surface-overlay: rgba(255, 255, 255, 0.92);
+  --surface-dark: #2c2520;
+  --on-dark: #fdfaf6;
+  --scrim: rgba(33, 25, 18, 0.34);
+  --scrollbar-thumb: rgba(56, 40, 26, 0.20);
+  --scrollbar-thumb-hover: rgba(56, 40, 26, 0.36);
 
-  /* 细线 */
-  --line: #dcebec;
-  --line-strong: #bfd6d9;
+  /* 暖棕细分隔线 */
+  --line: rgba(56, 40, 26, 0.10);
+  --line-soft: rgba(56, 40, 26, 0.06);
+  --line-strong: rgba(56, 40, 26, 0.19);
 
-  /* 圆角：紧凑控件 8，卡片 18，动作与选项为胶囊 */
-  --radius-sm: 8px;
-  --radius-lg: 18px;
+  /* macOS 按钮与背景微渐变 */
+  --grad-accent-btn: linear-gradient(180deg, #cf5c16 0%, #bd4f0e 100%);
+  --grad-accent-btn-hover: linear-gradient(180deg, #b84b0c 0%, #a44007 100%);
+  --grad-push-btn: linear-gradient(180deg, #ffffff 0%, #f8f4ef 100%);
+  --grad-push-btn-hover: linear-gradient(180deg, #fbf9f6 0%, #f0eae1 100%);
+  --grad-auth-backdrop: radial-gradient(circle at 50% 18%, #fffaf4 0%, #f7f4f0 58%, #efe9e0 100%);
+  --grad-loading-backdrop: radial-gradient(circle at 50% 35%, #fff9f2 0%, #f4ede3 100%);
+  --auth-scene-bg: #edf4f8;
+  --auth-scene-fill: #0b3d72;
+  --auth-scene-stroke: #0878b9;
+  --auth-scene-accent: #38a84a;
+
+  /* macOS 质感多层次阴影 */
+  --shadow-control: 0 1px 1.5px rgba(45, 32, 20, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --shadow-accent-btn: 0 1px 2px rgba(147, 57, 6, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-segment-thumb: 0 1px 3px rgba(45, 32, 20, 0.12), 0 0 0 0.5px rgba(56, 40, 26, 0.06);
+  --shadow-card: 0 1px 3px rgba(45, 32, 20, 0.05), 0 1px 2px rgba(45, 32, 20, 0.03);
+  --shadow-popover: 0 10px 28px -6px rgba(33, 25, 18, 0.18), 0 2px 6px rgba(33, 25, 18, 0.08);
+  --shadow-sheet: 0 24px 64px -12px rgba(33, 25, 18, 0.28), 0 4px 16px rgba(33, 25, 18, 0.10);
+  --shadow-focus: 0 0 0 3px var(--accent-ring);
+  --shadow-inset: inset 0 1px 2px var(--line);
+
+  /* 同心圆角体系 */
+  --radius-xs: 5px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
   --radius-pill: 9999px;
 
-  /* 高度 */
-  --nav: 44px;
-  --subnav: 52px;
-  --control: 32px;
-  --control-sm: 28px;
+  /* 桌面尺寸与间距 */
+  --sidebar-width: 216px;
+  --toolbar: 48px;
+  --statusbar: 28px;
+  --control: 30px;
+  --control-sm: 26px;
+  --control-lg: 38px;
+  --gutter: 20px;
 
-  /* 间距 */
-  --gutter: 24px;
-
-  /* 字号 */
-  --fs-hero: 56px;
-  --fs-lead: 28px;
-  --fs-title: 21px;
-  --fs-strong: 17px;
-  --fs-body: 14px;
+  /* 排版尺度 */
+  --fs-hero: 36px;
+  --fs-lead: 24px;
+  --fs-title: 18px;
+  --fs-strong: 14px;
+  --fs-body: 13px;
   --fs-fine: 12px;
+  --fs-micro: 11px;
 
-  --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
-  --font-body: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "PingFang SC", "HarmonyOS Sans SC", MiSans, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* 下拉箭头：本地 CSP 不允许加载图片，用两块色角拼出 */
+  /* 下拉箭头（严格本地 CSP 合规） */
   --select-caret:
     linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
     linear-gradient(135deg, var(--text-3) 50%, transparent 50%);

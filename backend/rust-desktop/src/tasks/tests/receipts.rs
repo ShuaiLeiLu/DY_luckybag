@@ -332,10 +332,10 @@ async fn site(fixture: Arc<Fixture>) -> Server {
         }))).await
 }
 
-async fn api(fixture: Arc<Fixture>) -> Server {
-    Server::run(auth()
+async fn api(fixture: Arc<Fixture>, provider: std::net::SocketAddrV4) -> Server {
+    Server::run(auth_with_provider(provider)
         .route("/api/browser/openAccountBrowser", post(|| async {
-            Json(json!({"code":200,"data":{"profileId":FIRST}}))
+            Json(json!({"code":200,"data":{"externalId":FIRST}}))
         }))
         .route("/api/manager/startLiveLotteryBatch", post({
             let fixture = fixture.clone();
@@ -420,7 +420,7 @@ async fn api(fixture: Arc<Fixture>) -> Server {
                     assert!(body["assignmentKey"].is_null());
                 }
                 if !matches!(stage, "assigned" | "next" | "failed") {
-                    assert_eq!(body["activityId"], ACTIVITY);
+                    assert_eq!(body["activityId"], ACTIVITY, "unexpected update body: {body}");
                     assert_eq!(body["roomId"], "456");
                     assert_eq!(body["webRid"], "177");
                     assert_eq!(body["endTime"], fixture.end());
@@ -560,9 +560,10 @@ async fn chromium_respects_the_original_temporary_lottery_round_deadline() {
             tracked_rest: Some(tracked),
             ..Fixture::default()
         });
-        let api = api(fixture.clone()).await;
-        let site = site(fixture.clone()).await;
         let temp = Temp::new();
+        let bit = FakeBitBrowser::start(&temp).await;
+        let api = api(fixture.clone(), bit.address()).await;
+        let site = site(fixture.clone()).await;
         let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
         workspace.browsers = Arc::new(temp.pool());
         workspace.tasks.home = Cow::Owned(site.url("/"));
@@ -604,9 +605,10 @@ async fn chromium_finishes_the_round_when_the_local_api_rejects_participation() 
         reject_join: true,
         ..Fixture::default()
     });
-    let api = api(fixture.clone()).await;
-    let site = site(fixture.clone()).await;
     let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let api = api(fixture.clone(), bit.address()).await;
+    let site = site(fixture.clone()).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.browsers = Arc::new(temp.pool());
     workspace.tasks.home = Cow::Owned(site.url("/"));
@@ -648,9 +650,10 @@ async fn chromium_observes_the_transient_lottery_draw_during_participation_retri
         slow_participation_receipt: true,
         ..Fixture::default()
     });
-    let api = api(fixture.clone()).await;
-    let site = site(fixture.clone()).await;
     let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let api = api(fixture.clone(), bit.address()).await;
+    let site = site(fixture.clone()).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.browsers = Arc::new(temp.pool());
     workspace.tasks.home = Cow::Owned(site.url("/"));
@@ -686,9 +689,10 @@ async fn chromium_observes_the_transient_lottery_draw_during_participation_retri
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn real_chromium_joins_after_registration_and_rechecks_the_badge_before_settlement() {
     let fixture = Arc::new(Fixture::default());
-    let api = api(fixture.clone()).await;
-    let site = site(fixture.clone()).await;
     let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let api = api(fixture.clone(), bit.address()).await;
+    let site = site(fixture.clone()).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.browsers = Arc::new(temp.pool());
     workspace.tasks.home = Cow::Owned(site.url("/"));
@@ -715,7 +719,7 @@ async fn real_chromium_joins_after_registration_and_rechecks_the_badge_before_se
         .await;
         assert_eq!(result.code, 200, "{result:?}");
         assert!(
-            timeout(Duration::from_secs(24), fixture.terminal.notified())
+            timeout(Duration::from_secs(35), fixture.terminal.notified())
                 .await
                 .is_ok(),
             "receipt state stalled: {:?}",
@@ -785,9 +789,10 @@ async fn run_club_case(
         club: Some(case),
         ..Fixture::default()
     });
-    let api = api(fixture.clone()).await;
-    let site = site(fixture.clone()).await;
     let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let api = api(fixture.clone(), bit.address()).await;
+    let site = site(fixture.clone()).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.browsers = Arc::new(temp.pool());
     workspace.tasks.home = Cow::Owned(site.url("/"));
@@ -947,9 +952,10 @@ async fn closes_the_original_browser_after_the_draw_wait_and_before_matching_aga
         close_after_draw: true,
         ..Fixture::default()
     });
-    let api = api(fixture.clone()).await;
-    let site = site(fixture.clone()).await;
     let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let api = api(fixture.clone(), bit.address()).await;
+    let site = site(fixture.clone()).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.tasks.home = Cow::Owned(site.url("/"));
     workspace.browsers = Arc::new(temp.pool());

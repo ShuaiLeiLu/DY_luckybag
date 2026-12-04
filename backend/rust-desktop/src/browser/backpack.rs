@@ -9,9 +9,7 @@ use tokio::{
 
 use super::*;
 use crate::{
-    browser::{collection::context_request, driver::now_millis},
-    client::read_body_limited,
-    collection::details::valid_room_id,
+    browser::driver::now_millis, client::read_body_limited, collection::details::valid_room_id,
 };
 use data::{ClearResult, InventoryGift, clear_gifts, consume, inventory, wallet_balance};
 
@@ -188,89 +186,41 @@ async fn read_inventory(
     target: &AccountTarget,
     home: &Url,
 ) -> Result<(String, Vec<InventoryGift>), Reply> {
-    match &target.profile {
-        Profile::Local(_) => {
-            let slot = workspace
-                .browsers
-                .backpack_slot(workspace, generation, target)
-                .await?;
-            read_inventory_requests(
-                workspace,
-                generation,
-                home,
-                InventorySource::Context(slot.as_ref().unwrap()),
-            )
+    let endpoint = bitbrowser::browser_endpoint(workspace, generation).await?;
+    let cookies =
+        bitbrowser_account_cookie(workspace, generation, &endpoint, &target.profile.0).await?;
+    let AccountCookies::Header(cookies) = cookies else {
+        return Err(Reply::error(422, SIGN_IN));
+    };
+    let mut header = HeaderValue::from_str(&cookies).map_err(|_| Reply::error(422, SIGN_IN))?;
+    header.set_sensitive(true);
+    read_inventory_requests(workspace, generation, home, &header).await
+}
+
+async fn inventory_get(
+    workspace: &Workspace,
+    cookie: &HeaderValue,
+    endpoint: &Url,
+    limit: usize,
+    message: &'static str,
+) -> Result<Vec<u8>, Reply> {
+    let failed = || Reply::error(502, message);
+    let session = || Reply::error(422, SIGN_IN);
+    let response = workspace
+        .client
+        .get(endpoint.clone())
+        .header(header::COOKIE, cookie.clone())
+        .header(header::ACCEPT, "application/json")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| failed())?;
+    match response.status().as_u16() {
+        200 => read_body_limited(response, limit)
             .await
-        }
-        Profile::BitBrowser(id) => {
-            let endpoint = bitbrowser::browser_endpoint(workspace, generation).await?;
-            let cookies = bitbrowser_account_cookie(workspace, generation, &endpoint, id)
-                .await
-                .map_err(|reply| {
-                    if reply.code == 502 {
-                        Reply::error(500, "无法打开 Playwright Chromium 窗口")
-                    } else {
-                        reply
-                    }
-                })?;
-            let AccountCookies::Header(cookies) = cookies else {
-                return Err(Reply::error(422, SIGN_IN));
-            };
-            let mut header =
-                HeaderValue::from_str(&cookies).map_err(|_| Reply::error(422, SIGN_IN))?;
-            header.set_sensitive(true);
-            read_inventory_requests(workspace, generation, home, InventorySource::Cookie(header))
-                .await
-        }
-    }
-}
-
-enum InventorySource<'a> {
-    Context(&'a Opened),
-    Cookie(HeaderValue),
-}
-
-impl InventorySource<'_> {
-    async fn get(
-        &self,
-        workspace: &Workspace,
-        endpoint: &Url,
-        limit: usize,
-        message: &'static str,
-    ) -> Result<Vec<u8>, Reply> {
-        let failed = || Reply::error(502, message);
-        let session = || Reply::error(422, SIGN_IN);
-        match self {
-            Self::Context(opened) => {
-                let response =
-                    context_request(&opened.driver, &opened.context, endpoint, &[], limit)
-                        .await
-                        .ok_or_else(failed)?;
-                match response.status {
-                    200 => response.body.ok_or_else(failed),
-                    401 | 403 => Err(session()),
-                    _ => Err(failed()),
-                }
-            }
-            Self::Cookie(cookie) => {
-                let response = workspace
-                    .client
-                    .get(endpoint.clone())
-                    .header(header::COOKIE, cookie.clone())
-                    .header(header::ACCEPT, "application/json")
-                    .timeout(Duration::from_secs(10))
-                    .send()
-                    .await
-                    .map_err(|_| failed())?;
-                match response.status().as_u16() {
-                    200 => read_body_limited(response, limit)
-                        .await
-                        .map_err(|_| failed()),
-                    401 | 403 => Err(session()),
-                    _ => Err(failed()),
-                }
-            }
-        }
+            .map_err(|_| failed()),
+        401 | 403 => Err(session()),
+        _ => Err(failed()),
     }
 }
 
@@ -278,7 +228,7 @@ async fn read_inventory_requests(
     workspace: &Workspace,
     generation: u64,
     home: &Url,
-    source: InventorySource<'_>,
+    cookie: &HeaderValue,
 ) -> Result<(String, Vec<InventoryGift>), Reply> {
     let get = async |path, limit, message| {
         if !workspace.browsers.active(workspace, generation) {
@@ -289,7 +239,7 @@ async fn read_inventory_requests(
         let response = tokio::select! {
             biased;
             () = bridge::document_left() => return Err(session_changed()),
-            response = source.get(workspace, &endpoint, limit, message) => response,
+            response = inventory_get(workspace, cookie, &endpoint, limit, message) => response,
         };
         if !workspace.browsers.active(workspace, generation) {
             return Err(session_changed());
@@ -324,7 +274,7 @@ async fn visit(
     if status.is_some_and(|status| status >= 400) || !watch.active() {
         return Err(navigation_failed());
     }
-    if page.collection_requires_verification().await {
+    if page.has_verification_iframe().await {
         return Err(Reply::error(422, "直播间需要完成验证，请检查账号窗口"));
     }
     Ok(())
@@ -473,7 +423,7 @@ async fn clear_page(
             if !watch.active() {
                 return Err(navigation_failed());
             }
-            if page.collection_requires_verification().await {
+            if page.has_verification_iframe().await {
                 return Err(Reply::error(422, "直播间需要完成验证，请检查账号窗口"));
             }
             check()?;

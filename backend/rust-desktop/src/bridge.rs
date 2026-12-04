@@ -194,6 +194,9 @@ pub async fn invoke(workspace: &Arc<Workspace>, call: &Call) -> Reply {
         ("Workspace.SetScheduledCollectionCookies", [Value::Null]) => {
             tasks::set_collection_cookies(workspace, &[])
         }
+        ("Workspace.TakeAutoImportedCollectionCookies", []) => {
+            collection::take_auto_imported_cookies(workspace)
+        }
         ("Workspace.StopLiveLotteryTask", [id]) if id.is_i64() => {
             tasks::stop_task(workspace, id.as_i64().unwrap_or_default()).await
         }
@@ -247,6 +250,12 @@ pub async fn invoke(workspace: &Arc<Workspace>, call: &Call) -> Reply {
                 .set_task_concurrency(value.as_f64().unwrap_or_default())
                 .await
         }
+        ("Workspace.CheckBeijingTime", []) => check_beijing_time(workspace).await,
+        ("Workspace.GetAd", []) => get_ad(workspace).await,
+        ("Workspace.SetWindowAutoArrangeConfig", [config]) if config.is_object() => {
+            set_window_auto_arrange_config(workspace, config)
+        }
+        ("Workspace.GetGiftImages", [Value::Array(ids)]) => get_gift_images(workspace, ids).await,
         (
             "Workspace.Request"
             | "Workspace.CheckBrowserRuntime"
@@ -271,15 +280,175 @@ pub async fn invoke(workspace: &Arc<Workspace>, call: &Call) -> Reply {
             | "Workspace.SetLotteryCollectionThreadCount"
             | "Workspace.SetLotteryCollectionScope"
             | "Workspace.SetScheduledCollectionCookies"
+            | "Workspace.TakeAutoImportedCollectionCookies"
             | "Workspace.StopLiveLotteryTask"
             | "Workspace.StopAllLiveLotteryTasks"
             | "Workspace.StopSelectedLiveLotteryTasks"
             | "Workspace.LiveTaskConcurrency"
-            | "Workspace.SetLiveTaskConcurrency",
+            | "Workspace.SetLiveTaskConcurrency"
+            | "Workspace.CheckBeijingTime"
+            | "Workspace.GetAd"
+            | "Workspace.SetWindowAutoArrangeConfig"
+            | "Workspace.GetGiftImages",
             _,
         ) => Reply::error(400, "桌面命令参数无效"),
         _ => Reply::error(503, "此桌面命令尚未迁移"),
     }
+}
+
+async fn check_beijing_time(workspace: &Workspace) -> Reply {
+    const PRIMARY: &str = "https://f.m.suning.com/api/ct.do";
+    const FALLBACK: &str = "http://quan.suning.com/getSysTime.do";
+    let timeout = std::time::Duration::from_secs(4);
+    if let Ok(resp) = workspace
+        .client
+        .get(PRIMARY)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .timeout(timeout)
+        .send()
+        .await
+        && resp.status().is_success()
+        && let Ok(body) = resp.json::<Value>().await
+        && let Some(ms) = body
+            .get("currentTime")
+            .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()))
+    {
+        return Reply::data(serde_json::json!({ "serverTime": ms }));
+    }
+    if let Ok(resp) = workspace
+        .client
+        .get(FALLBACK)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .timeout(timeout)
+        .send()
+        .await
+        && resp.status().is_success()
+        && let Ok(body) = resp.json::<Value>().await
+        && let Some(raw) = body.get("sysTime2").and_then(Value::as_str)
+        && let Ok(naive) = chrono::NaiveDateTime::parse_from_str(raw.trim(), "%Y-%m-%d %H:%M:%S")
+        && let Some(offset) = chrono::FixedOffset::east_opt(8 * 3600)
+        && let Some(dt) = naive.and_local_timezone(offset).single()
+    {
+        return Reply::data(serde_json::json!({ "serverTime": dt.timestamp_millis() }));
+    }
+    Reply::error(502, "无法获取到北京时间")
+}
+
+async fn get_ad(workspace: &Workspace) -> Reply {
+    let Ok(generation) = workspace.session_generation() else {
+        return Reply::data(serde_json::json!([]));
+    };
+    let reply = workspace
+        .send(
+            "/api/database/jsondb/get",
+            &serde_json::json!({ "key": "ad_list" }),
+            std::time::Duration::from_secs(4),
+            Some(generation),
+        )
+        .await;
+    if reply.code == 200 && reply.data.is_array() {
+        Reply::data(reply.data)
+    } else {
+        Reply::data(serde_json::json!([]))
+    }
+}
+
+fn set_window_auto_arrange_config(workspace: &Workspace, config: &Value) -> Reply {
+    let generation = match workspace.session_generation() {
+        Ok(generation) => generation,
+        Err(reply) => return reply,
+    };
+    workspace
+        .browsers
+        .set_auto_arrange_config(generation, config);
+    Reply::data(serde_json::json!({ "ok": true }))
+}
+
+fn gift_image_cache() -> &'static tokio::sync::Mutex<std::collections::HashMap<String, String>> {
+    static CACHE: std::sync::OnceLock<
+        tokio::sync::Mutex<std::collections::HashMap<String, String>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn collect_gift_images_from_value(
+    value: &Value,
+    target: &mut std::collections::HashMap<String, String>,
+) {
+    let Some(gifts) = value.as_array() else {
+        return;
+    };
+    for gift in gifts {
+        let id = gift.get("id").and_then(|v| {
+            v.as_i64().map(|n| n.to_string()).or_else(|| {
+                v.as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+        });
+        let Some(id) = id else {
+            continue;
+        };
+        let url = gift
+            .pointer("/image/url_list/0")
+            .or_else(|| gift.pointer("/icon/url_list/0"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"));
+        if let Some(url) = url {
+            target.entry(id).or_insert_with(|| url.to_owned());
+        }
+    }
+}
+
+async fn get_gift_images(workspace: &Workspace, ids: &[Value]) -> Reply {
+    let requested: Vec<String> = ids
+        .iter()
+        .filter_map(|v| {
+            v.as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .or_else(|| v.as_i64().map(|n| n.to_string()))
+        })
+        .collect();
+    if requested.is_empty() {
+        return Reply::data(serde_json::json!({}));
+    }
+    let mut cache = gift_image_cache().lock().await;
+    if cache.is_empty() {
+        const URL: &str = "https://live.douyin.com/webcast/gift/base/list/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web";
+        if let Ok(resp) = workspace
+            .client
+            .get(URL)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+            && resp.status().is_success()
+            && let Ok(body) = resp.json::<Value>().await
+            && let Some(data) = body.get("data")
+        {
+            if let Some(gifts) = data.get("gifts") {
+                collect_gift_images_from_value(gifts, &mut cache);
+            }
+            if let Some(pages) = data.get("pages").and_then(Value::as_array) {
+                for page in pages {
+                    if let Some(gifts) = page.get("gifts") {
+                        collect_gift_images_from_value(gifts, &mut cache);
+                    }
+                }
+            }
+        }
+    }
+    let mut result = serde_json::Map::new();
+    for id in requested {
+        if let Some(url) = cache.get(&id) {
+            result.insert(id, Value::String(url.clone()));
+        }
+    }
+    Reply::data(Value::Object(result))
 }
 
 #[cfg(test)]

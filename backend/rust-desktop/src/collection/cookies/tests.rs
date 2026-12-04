@@ -11,20 +11,24 @@ use std::{net::SocketAddr, sync::Arc};
 use tokio::{net::TcpListener, sync::Notify};
 
 #[test]
-fn recognizes_prepared_input_without_copying_header_fields() {
-    assert_eq!(prepared_cookie_input(&[]), Some(false));
+fn normalizes_prepared_cookie_input_and_rejects_non_strings() {
+    assert_eq!(normalize_cookie_headers(&[]), Some(Vec::new()));
     assert_eq!(
-        prepared_cookie_input(&[json!(" "), json!("broken; =ignored; bad name=fixture")]),
-        Some(false),
+        normalize_cookie_headers(&[json!(" "), json!("broken; =ignored; bad name=fixture")]),
+        Some(Vec::new()),
     );
     assert_eq!(
-        prepared_cookie_input(&[json!("broken; key = "), json!("key=duplicate")]),
-        Some(true),
+        normalize_cookie_headers(&[
+            json!("broken; key = "),
+            json!("key=duplicate"),
+            json!(" key=duplicate ")
+        ]),
+        Some(vec!["broken; key =".into(), "key=duplicate".into()]),
     );
-    assert_eq!(prepared_cookie_input(&[json!("key=x"), json!(4)]), None);
+    assert_eq!(normalize_cookie_headers(&[json!("key=x"), json!(4)]), None);
     assert_eq!(
-        prepared_cookie_input(&[Value::Null, json!("key=x")]),
-        Some(true)
+        normalize_cookie_headers(&[Value::Null, json!("key=x")]),
+        Some(vec!["key=x".into()]),
     );
 }
 

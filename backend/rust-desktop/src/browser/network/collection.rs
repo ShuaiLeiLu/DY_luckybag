@@ -67,6 +67,7 @@ pub(crate) fn account_status_from_value(kind: CollectionReply, value: &Value) ->
 
 pub(crate) struct CollectionResponse {
     pub(crate) kind: CollectionReply,
+    #[allow(dead_code)]
     pub(crate) room: Option<String>,
     pub(crate) status: Option<u64>,
     pub(crate) started_micros: i64,
@@ -260,6 +261,7 @@ impl CollectionNetwork {
             .is_some_and(|watch| watch.active && watch.document == document)
     }
 
+    #[cfg(test)]
     pub(super) fn awaiting(
         &self,
         frame: &str,
@@ -426,14 +428,6 @@ impl CollectionObservation {
             self.driver
                 .collection_active(&self.frame, self.mode, handle)
         })
-    }
-
-    pub(crate) fn awaiting(&self) -> bool {
-        !self.receiver.is_empty()
-            || self.handle.as_ref().is_some_and(|handle| {
-                self.driver
-                    .collection_awaiting(&self.frame, self.mode, handle)
-            })
     }
 
     pub(crate) fn is_current(&self, event: &CollectionResponse) -> bool {

@@ -40,9 +40,15 @@ async fn platform(profile: Profile, calls: Arc<Calls>) -> Server {
                             Profile::Anonymous => (StatusCode::OK, Json(json!({"status_code":8}))),
                             Profile::Refused => (StatusCode::TOO_MANY_REQUESTS, Json(json!({}))),
                             Profile::Pending => {
+                                struct Done(Arc<Calls>);
+                                impl Drop for Done {
+                                    fn drop(&mut self) {
+                                        self.0.completed.notify_one();
+                                    }
+                                }
+                                let _done = Done(calls.clone());
                                 calls.started.notify_one();
                                 calls.release.notified().await;
-                                calls.completed.notify_one();
                                 (StatusCode::OK, Json(json!({"status_code":8})))
                             }
                         }
@@ -61,9 +67,10 @@ async fn platform(profile: Profile, calls: Arc<Calls>) -> Server {
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn chromium_stops_a_pending_startup_check_without_reporting_or_matching() {
     let calls = Arc::new(Calls::default());
-    let api = api(calls.clone(), "ignore", "lottery").await;
-    let platform = platform(Profile::Pending, calls.clone()).await;
     let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let api = api(calls.clone(), "ignore", "lottery", bit.address()).await;
+    let platform = platform(Profile::Pending, calls.clone()).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.tasks.set_test_home(platform.url("/"));
     workspace.browsers = Arc::new(temp.pool());
@@ -100,12 +107,22 @@ async fn chromium_stops_a_pending_startup_check_without_reporting_or_matching() 
     workspace.close_browsers().await;
 }
 
-async fn api(calls: Arc<Calls>, action: &'static str, kind: &'static str) -> Server {
+async fn api(
+    calls: Arc<Calls>,
+    action: &'static str,
+    kind: &'static str,
+    provider: std::net::SocketAddrV4,
+) -> Server {
     Server::run(auth().route("/api/{*path}", post(move |Path(path): Path<String>, headers: HeaderMap, Json(body): Json<Value>| {
         authorize(&headers);
         let status = json!({"id":201,"windowId":1,"templateId":9,"taskType":kind,"status":"waiting"});
         let data = match path.as_str() {
-            "browser/openAccountBrowser" => json!({"profileId":FIRST}),
+            "browser/openAccountBrowser" => json!({"externalId":FIRST}),
+            "database/jsondb/get" => json!({
+                "host": provider.ip().to_string(),
+                "port": provider.port().to_string(),
+                "token": "provider-test-token"
+            }),
             "manager/startBoundLiveTasks" | "manager/startLiveLotteryBatch" => {
                 json!({"tasks":[status.clone()]})
             }
@@ -196,9 +213,10 @@ async fn chromium_checks_startup_identity_and_mute_actions_before_matching() {
         ),
     ] {
         let calls = Arc::new(Calls::default());
-        let api = api(calls.clone(), action, kind).await;
-        let platform = platform(profile, calls.clone()).await;
         let temp = Temp::new();
+        let bit = FakeBitBrowser::start(&temp).await;
+        let api = api(calls.clone(), action, kind, bit.address()).await;
+        let platform = platform(profile, calls.clone()).await;
         let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
         workspace.tasks.set_test_home(platform.url("/"));
         workspace.browsers = Arc::new(temp.pool());

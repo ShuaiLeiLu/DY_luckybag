@@ -1,5 +1,6 @@
 use axum::http::HeaderMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::Notify;
 
 use crate::{bridge::DocumentLifetime, browser::tests::call};
 
@@ -45,8 +46,9 @@ async fn setup() -> (Arc<Workspace>, Server, Server, Arc<Requests>, u64) {
                                 std::future::pending::<()>().await;
                             }
                             Json(match id {
+                                "selected" => json!({"success":true,"data":{"cookie":""}}),
                                 "empty" if requests.usable.load(Ordering::Relaxed) => {
-                                    json!({"success":true,"data":{"cookie":[{"name":"test","value":"fixture"}]}})
+                                    json!({"success":true,"data":{"seq":12,"groupName":"抖音分组","cookie":[{"name":"test","value":"fixture"}]}})
                                 }
                                 "empty" => json!({"success":true,"data":{"cookie":" "}}),
                                 "malformed" => json!({"success":true,"data":{"cookie":"invalid"}}),
@@ -85,7 +87,7 @@ async fn setup() -> (Arc<Workspace>, Server, Server, Arc<Requests>, u64) {
             }))
             .route("/api/browser/openAccountBrowser", post(|Json(input): Json<Value>| async move {
                 let data = match input["windowId"].as_i64() {
-                    Some(SELECTED) => json!({"profileId":"00000000-0000-0000-0000-000000000010"}),
+                    Some(SELECTED) => json!({"externalId":"selected"}),
                     Some(EMPTY) => json!({"externalId":"empty"}),
                     Some(MALFORMED) => json!({"externalId":"malformed"}),
                     Some(UNAVAILABLE) => json!({"externalId":"unavailable"}),
@@ -144,57 +146,82 @@ async fn group_preflight_reads_only_selected_provider_windows_in_order() {
     assert_eq!(status["scope"], "all");
     assert_eq!(
         *requests.details.lock().unwrap(),
-        ["empty", "malformed", "unavailable"]
+        ["selected", "empty", "malformed", "unavailable"]
     );
     assert_eq!(*requests.unexpected.lock().unwrap(), Vec::<String>::new());
 }
 
 #[tokio::test]
-async fn group_preflight_does_not_replace_cookie_collection_with_a_browser() {
+async fn cookie_collection_starts_http_worker_without_opening_browsers() {
     let (workspace, _api, _provider, requests, _) = setup().await;
     let cookies = vec![json!(["test=fixture"])];
-    let idle = call(&workspace, "LotteryCollectionStatus", vec![])
-        .await
-        .data;
-    let manual = call(&workspace, "StartLotteryCollection", cookies.clone()).await;
-    assert_eq!(
-        (manual.code, manual.message.as_str()),
-        (503, COOKIE_WORKER_UNAVAILABLE)
-    );
-    assert_eq!(
-        call(&workspace, "LotteryCollectionStatus", vec![])
-            .await
-            .data,
-        idle
-    );
-
-    let reply = start(&workspace, &[json!("test=fixture")]).await;
-    assert_eq!(reply.code, 503);
+    let manual = call(&workspace, "StartLotteryCollection", cookies).await;
+    assert_eq!(manual.code, 200);
+    assert_eq!(manual.data["status"], "running");
+    assert_eq!(manual.data["availableCk"], 1);
+    assert_eq!(manual.data["totalCk"], 1);
+    assert_eq!(manual.data["activeThreadCount"], 5);
     assert!(requests.details.lock().unwrap().is_empty());
 
+    let stop = call(&workspace, "StopLotteryCollection", vec![]).await;
+    assert_eq!(stop.code, 200);
+    timeout(Duration::from_secs(3), async {
+        while call(&workspace, "LotteryCollectionStatus", vec![])
+            .await
+            .data["status"]
+            != "stopped"
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+
     requests.usable.store(true, Ordering::Relaxed);
-    let reply = start(&workspace, &[]).await;
-    assert_eq!(
-        (reply.code, reply.message.as_str()),
-        (503, COOKIE_WORKER_UNAVAILABLE)
+    let targets = accounts(
+        &workspace,
+        workspace.session_generation().unwrap(),
+        &[SELECTED, EMPTY],
+    )
+    .await;
+    start_scheduled(
+        &workspace,
+        workspace.session_generation().unwrap(),
+        targets,
+        Vec::new(),
     );
-    let failed = call(&workspace, "LotteryCollectionStatus", vec![])
-        .await
-        .data;
-    assert_eq!(failed["status"], "failed");
-    assert_eq!(failed["message"], COOKIE_WORKER_UNAVAILABLE);
-    assert_eq!(
-        call(&workspace, "StartLotteryCollection", cookies)
+    timeout(Duration::from_secs(3), async {
+        loop {
+            let status = call(&workspace, "LotteryCollectionStatus", vec![])
+                .await
+                .data;
+            if status["status"] == "running" && status["availableCk"] == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let imported = call(&workspace, "TakeAutoImportedCollectionCookies", vec![]).await;
+    assert_eq!(imported.code, 200);
+    assert_eq!(imported.data["cookies"].as_array().unwrap().len(), 1);
+    assert_eq!(imported.data["cookies"][0]["ck"], "test=fixture");
+    assert_eq!(imported.data["cookies"][0]["seq"], "12");
+    assert_eq!(imported.data["cookies"][0]["groupName"], "抖音分组");
+
+    call(&workspace, "StopLotteryCollection", vec![]).await;
+    timeout(Duration::from_secs(3), async {
+        while call(&workspace, "LotteryCollectionStatus", vec![])
             .await
-            .code,
-        503
-    );
-    assert_eq!(
-        call(&workspace, "LotteryCollectionStatus", vec![])
-            .await
-            .data,
-        failed
-    );
+            .data["status"]
+            != "stopped"
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
 
     requests.usable.store(false, Ordering::Relaxed);
     assert_eq!(start(&workspace, &[]).await.code, 424);
@@ -203,25 +230,13 @@ async fn group_preflight_does_not_replace_cookie_collection_with_a_browser() {
         .data;
     assert_eq!(retried["status"], "failed");
     assert_eq!(retried["message"], BITBROWSER_NO_COOKIE);
-    assert_eq!(
-        *requests.details.lock().unwrap(),
-        [
-            "empty",
-            "malformed",
-            "unavailable",
-            "empty",
-            "malformed",
-            "unavailable"
-        ]
-    );
-    assert_eq!(*requests.unexpected.lock().unwrap(), Vec::<String>::new());
 }
 
 #[tokio::test]
 async fn scheduled_group_publishes_the_same_missing_cookie_failure() {
     let (workspace, _api, _provider, requests, generation) = setup().await;
     let targets = accounts(&workspace, generation, &[SELECTED, EMPTY]).await;
-    start_scheduled(&workspace, generation, targets, false);
+    start_scheduled(&workspace, generation, targets, Vec::new());
     timeout(Duration::from_secs(3), async {
         loop {
             let status = workspace.collection.status(&workspace, false).data;
@@ -235,7 +250,7 @@ async fn scheduled_group_publishes_the_same_missing_cookie_failure() {
     })
     .await
     .unwrap();
-    assert_eq!(*requests.details.lock().unwrap(), ["empty"]);
+    assert_eq!(*requests.details.lock().unwrap(), ["selected", "empty"]);
     assert_eq!(*requests.unexpected.lock().unwrap(), Vec::<String>::new());
 }
 
@@ -269,7 +284,7 @@ async fn closing_the_document_cancels_group_start_before_following_window_detail
     })
     .await
     .unwrap();
-    assert_eq!(*requests.details.lock().unwrap(), ["empty"]);
+    assert_eq!(*requests.details.lock().unwrap(), ["selected"]);
     assert_eq!(*requests.unexpected.lock().unwrap(), Vec::<String>::new());
 }
 

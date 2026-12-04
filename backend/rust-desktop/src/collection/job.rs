@@ -4,44 +4,44 @@ use std::{
     time::Duration,
 };
 
-use futures_util::{StreamExt, future::join_all, stream};
-use reqwest::Url;
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
-    sync::{Notify, oneshot, watch},
+    sync::{oneshot, watch},
     time::timeout,
 };
 
 use crate::{
     Reply, Workspace,
-    browser::{self, AccountTarget, TaskPage},
+    browser::{self, AccountTarget},
     tasks::{self, LOOKUP_CONCURRENCY, StartKind},
 };
 
 use super::{
-    browser::{
-        AccountState, CollectionAccount, DISCOVERY_RETRY, LOGIN_REQUIRED, Page, collect, discover,
-        is_platform_denial,
-    },
     feed::Kinds,
     online,
     upload::{self, UploadQueue},
 };
 
 const THREADS: f64 = 5.0;
-const ROUND: Duration = Duration::from_secs(30);
-const CHECK_RETRY: Duration = Duration::from_secs(20);
 const CALL: Duration = Duration::from_secs(5);
-const GROUP_NO_ACCOUNT: &str = "所选分组没有已登录抖音的采集窗口。";
-const RUNNING_NO_ACCOUNT: &str = "没有正在运行的已登录账号窗口";
+const NO_CK: &str = "请先在 CK 管理中添加采集 CK";
 const BITBROWSER_NO_COOKIE: &str =
     "所选比特浏览器分组没有可用 Cookie，请先在比特窗口中登录抖音或手动导入 CK。";
-const COOKIE_WORKER_UNAVAILABLE: &str = "此桌面命令尚未迁移";
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AutoImportedCookie {
+    pub(crate) seq: String,
+    pub(crate) group_name: String,
+    pub(crate) ck: String,
+}
 
 pub(crate) struct Collection {
     state: Mutex<State>,
     online: tokio::sync::Mutex<online::Refresh>,
+    auto_imported: Mutex<(u64, Vec<AutoImportedCookie>)>,
 }
 
 struct State {
@@ -53,21 +53,19 @@ struct State {
 }
 
 enum Sources {
-    Running,
-    Group(Vec<AccountTarget>),
+    BitBrowserGroup(Vec<AccountTarget>),
+    Cookies(Vec<String>),
 }
 
 #[derive(Debug)]
 enum StartupFailure {
     Account(String),
-    CookieWorkerUnavailable,
 }
 
 impl StartupFailure {
     fn message(&self) -> &str {
         match self {
             Self::Account(reason) => reason,
-            Self::CookieWorkerUnavailable => COOKIE_WORKER_UNAVAILABLE,
         }
     }
 
@@ -76,7 +74,6 @@ impl StartupFailure {
             Self::Account(reason) => {
                 Reply::error(424, format!("所选账号窗口未能启动采集。{reason}"))
             }
-            Self::CookieWorkerUnavailable => Reply::error(503, self.message()),
         }
     }
 }
@@ -86,7 +83,6 @@ type Startup = oneshot::Sender<Result<(), StartupFailure>>;
 struct Job {
     stop: watch::Sender<bool>,
     status: Mutex<Status>,
-    group_sources: Mutex<Vec<GroupSource>>,
     initial_scope: Kinds,
     threads: usize,
     automatic: bool,
@@ -112,12 +108,15 @@ struct Status {
     red_bag_live_room_count: usize,
     available_ck: usize,
     total_ck: usize,
+    active_thread_count: usize,
     #[serde(skip_serializing_if = "String::is_empty")]
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     automatic: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_session: Option<&'static str>,
 }
 
 impl Status {
@@ -130,9 +129,11 @@ impl Status {
             red_bag_live_room_count: 0,
             available_ck: 0,
             total_ck: 0,
+            active_thread_count: 0,
             message: String::new(),
             automatic: None,
             source_count: None,
+            account_session: None,
         }
     }
 }
@@ -148,6 +149,7 @@ impl Default for Collection {
                 restart_sources: None,
             }),
             online: tokio::sync::Mutex::default(),
+            auto_imported: Mutex::new((0, Vec::new())),
         }
     }
 }
@@ -184,24 +186,7 @@ impl State {
     fn reply(&self, needed: Kinds) -> Reply {
         let (mut data, active) = if let Some(job) = &self.job {
             let status = job.status.lock().unwrap();
-            let mut data = serde_json::to_value(&*status).unwrap();
-            if status.status == "running" {
-                let sources = job.group_sources.lock().unwrap();
-                let mut account = None;
-                for source in sources.iter() {
-                    match source.state() {
-                        AccountState::Online => {
-                            account = Some("online");
-                            break;
-                        }
-                        AccountState::Offline => account = Some("offline"),
-                        _ => (),
-                    }
-                }
-                if let Some(account) = account {
-                    data["accountSession"] = json!(account);
-                }
-            }
+            let data = serde_json::to_value(&*status).unwrap();
             (data, matches!(status.status, "running" | "stopping"))
         } else {
             (json!(Status::new("idle")), false)
@@ -240,7 +225,6 @@ impl State {
                 automatic: automatic.then_some(true),
                 ..Status::new("running")
             }),
-            group_sources: Mutex::new(Vec::new()),
             initial_scope,
             threads: self.threads.ceil() as usize,
             automatic,
@@ -250,56 +234,47 @@ impl State {
         job
     }
 
-    fn start_for_tasks(&mut self) -> Option<(Arc<Job>, Sources)> {
-        if let Some(job) = &self.job {
-            let status = job.status.lock().unwrap().status;
-            if status == "stopping" {
-                self.restart_sources.get_or_insert(Sources::Running);
-                return None;
-            }
-            if status == "running" {
-                return None;
-            }
-        }
-        Some((self.begin(Kinds::NONE, true), Sources::Running))
-    }
-
     fn schedule(
         &mut self,
         targets: Vec<AccountTarget>,
-        prepared_cookies: bool,
+        prepared_cookies: Vec<String>,
     ) -> Option<(Arc<Job>, Sources)> {
-        if targets.is_empty() {
+        if targets.is_empty() && prepared_cookies.is_empty() {
             return None;
         }
         if let Some(job) = &self.job {
             let status = job.status.lock().unwrap().status;
             if status == "running" {
-                let sources = job.group_sources.lock().unwrap();
-                if sources.is_empty() || sources.iter().any(GroupSource::is_online) {
-                    return None;
-                }
-                drop(sources);
-                job.stop();
+                return None;
             }
-            if matches!(status, "running" | "stopping") {
-                let mut saved = match self.restart_sources.take() {
-                    Some(Sources::Group(targets)) => targets,
-                    _ => Vec::new(),
-                };
-                for target in targets {
-                    if !saved.iter().any(|current| current.same_profile(&target)) {
-                        saved.push(target);
+            if status == "stopping" {
+                if !prepared_cookies.is_empty() {
+                    self.restart_sources = Some(Sources::Cookies(prepared_cookies));
+                } else {
+                    let mut saved = match self.restart_sources.take() {
+                        Some(Sources::BitBrowserGroup(targets)) => targets,
+                        _ => Vec::new(),
+                    };
+                    for target in targets {
+                        if !saved.iter().any(|current| current.same_profile(&target)) {
+                            saved.push(target);
+                        }
                     }
+                    self.restart_sources = Some(Sources::BitBrowserGroup(saved));
                 }
-                self.restart_sources = Some(Sources::Group(saved));
                 return None;
             }
         }
-        if prepared_cookies {
-            return None;
+        if !prepared_cookies.is_empty() {
+            return Some((
+                self.begin(Kinds::NONE, true),
+                Sources::Cookies(prepared_cookies),
+            ));
         }
-        Some((self.begin(Kinds::NONE, true), Sources::Group(targets)))
+        Some((
+            self.begin(Kinds::NONE, true),
+            Sources::BitBrowserGroup(targets),
+        ))
     }
 
     fn finish(
@@ -307,10 +282,11 @@ impl State {
         generation: u64,
         job: &Arc<Job>,
         outcome: &Result<(), String>,
-        prepared_cookies: Option<bool>,
+        prepared_cookies: Option<Vec<String>>,
     ) -> Option<(Arc<Job>, Sources)> {
         {
             let mut status = job.status.lock().unwrap();
+            status.active_thread_count = 0;
             if let Err(reason) = outcome
                 && status.status != "stopping"
             {
@@ -320,7 +296,6 @@ impl State {
                 status.status = "stopped";
             }
         }
-        job.group_sources.lock().unwrap().clear();
         if self.generation != generation
             || !self
                 .job
@@ -330,16 +305,17 @@ impl State {
             return None;
         }
         let sources = self.restart_sources.take()?;
-        if outcome
-            .as_ref()
-            .is_err_and(|reason| is_platform_denial(reason))
-        {
-            return None;
-        }
         let prepared_cookies = prepared_cookies?;
         match sources {
-            Sources::Running => self.start_for_tasks(),
-            Sources::Group(targets) => self.schedule(targets, prepared_cookies),
+            Sources::BitBrowserGroup(targets) => self.schedule(targets, prepared_cookies),
+            Sources::Cookies(cookies) => {
+                let cookies = if !prepared_cookies.is_empty() {
+                    prepared_cookies
+                } else {
+                    cookies
+                };
+                self.schedule(Vec::new(), cookies)
+            }
         }
     }
 }
@@ -361,6 +337,24 @@ impl Collection {
         }
         state.restart_sources = None;
         state.generation = generation;
+        drop(state);
+        *self.auto_imported.lock().unwrap() = (generation, Vec::new());
+    }
+
+    fn record_auto_imported(&self, generation: u64, cookies: &[AutoImportedCookie]) {
+        if cookies.is_empty() {
+            return;
+        }
+        let mut guard = self.auto_imported.lock().unwrap();
+        if guard.0 != generation {
+            guard.0 = generation;
+            guard.1.clear();
+        }
+        for item in cookies {
+            if !guard.1.iter().any(|existing| existing.ck == item.ck) {
+                guard.1.push(item.clone());
+            }
+        }
     }
 
     pub(crate) fn stop_automatic(&self, generation: u64) {
@@ -429,11 +423,26 @@ impl Collection {
     }
 }
 
+pub(crate) fn take_auto_imported_cookies(workspace: &Workspace) -> Reply {
+    let generation = match workspace.session_generation() {
+        Ok(value) => value,
+        Err(reply) => return reply,
+    };
+    let mut guard = workspace.collection.auto_imported.lock().unwrap();
+    if guard.0 != generation {
+        guard.0 = generation;
+        guard.1.clear();
+        return Reply::data(json!({ "cookies": [] }));
+    }
+    let items = std::mem::take(&mut guard.1);
+    Reply::data(json!({ "cookies": items }))
+}
+
 pub(crate) fn start_scheduled(
     workspace: &Arc<Workspace>,
     generation: u64,
     targets: Vec<AccountTarget>,
-    prepared_cookies: bool,
+    prepared_cookies: Vec<String>,
 ) {
     let start = {
         let mut state = workspace.collection.state.lock().unwrap();
@@ -447,31 +456,19 @@ pub(crate) fn start_scheduled(
     }
 }
 
-pub(crate) fn start_for_tasks(workspace: &Arc<Workspace>, generation: u64) {
-    let start = workspace.tasks.with_collection_jobs(generation, |active| {
-        active?;
-        let mut state = workspace.collection.state.lock().unwrap();
-        if state.generation == generation {
-            state.start_for_tasks()
-        } else {
-            None
-        }
-    });
-    if let Some((job, sources)) = start {
-        tokio::spawn(run(Arc::clone(workspace), generation, job, sources, None));
-    }
-}
-
 pub(crate) fn start_manual(workspace: &Arc<Workspace>, headers: &[Value]) -> Reply {
     let generation = match workspace.session_generation() {
         Ok(value) => value,
         Err(reply) => return reply,
     };
-    let Some(prepared_cookies) = super::prepared_cookie_input(headers) else {
+    let Some(cookies) = super::normalize_cookie_headers(headers) else {
         return Reply::error(400, "桌面命令参数无效");
     };
+    if cookies.is_empty() {
+        return Reply::error(400, NO_CK);
+    }
     let needed = workspace.tasks.collection_kinds(generation);
-    let (job, reply) = {
+    let (job, sources, reply) = {
         let mut state = workspace.collection.state.lock().unwrap();
         if state.generation != generation {
             return session_changed();
@@ -479,19 +476,20 @@ pub(crate) fn start_manual(workspace: &Arc<Workspace>, headers: &[Value]) -> Rep
         if state.busy() {
             return state.reply(needed);
         }
-        if prepared_cookies {
-            return Reply::error(503, "此桌面命令尚未迁移");
-        }
+        // 1:1 with original 2.0.10 Collect.vue manual startCollect(): defaults to [1, 2] (all).
+        state.scope = Kinds::BOTH;
         let job = state.begin(Kinds::NONE, false);
-        (job, state.reply(needed))
+        {
+            let mut status = job.status.lock().unwrap();
+            status.available_ck = cookies.len();
+            status.total_ck = cookies.len();
+            status.source_count = Some(cookies.len());
+            status.active_thread_count = job.threads.clamp(1, 5);
+            status.account_session = Some("online");
+        }
+        (job, Sources::Cookies(cookies), state.reply(needed))
     };
-    tokio::spawn(run(
-        Arc::clone(workspace),
-        generation,
-        job,
-        Sources::Running,
-        None,
-    ));
+    tokio::spawn(run(Arc::clone(workspace), generation, job, sources, None));
     reply
 }
 
@@ -553,7 +551,7 @@ pub(crate) async fn start_with_group(
         Ok(value) => value,
         Err(reply) => return reply,
     };
-    let Some(prepared_cookies) = super::prepared_cookie_input(headers) else {
+    let Some(cookies) = super::normalize_cookie_headers(headers) else {
         return Reply::error(400, "桌面命令参数无效");
     };
     let groups = workspace
@@ -598,7 +596,7 @@ pub(crate) async fn start_with_group(
     let Some(scope) = response.data["scope"].as_str().and_then(parse_scope) else {
         return Reply::error(502, "本机服务返回了无效的采集范围。");
     };
-    let job = {
+    let (job, requested) = {
         let mut state = workspace.collection.state.lock().unwrap();
         if state.generation != generation {
             return session_changed();
@@ -606,20 +604,30 @@ pub(crate) async fn start_with_group(
         if state.busy() {
             return Reply::error(409, "采集状态已变更，请重新启动任务。");
         }
-        if prepared_cookies {
-            return StartupFailure::CookieWorkerUnavailable.reply();
-        }
-        state.begin(scope, true)
+        // 1:1 with original 2.0.10 home.vue startAutoLottery:
+        // when CK collection is started via manual "开始任务", stopping tasks does NOT auto-stop collection.
+        let (job, requested) = if !cookies.is_empty() {
+            state.scope = scope;
+            (state.begin(scope, false), Sources::Cookies(cookies))
+        } else {
+            (state.begin(scope, true), Sources::BitBrowserGroup(targets))
+        };
+        (job, requested)
     };
     let mut pending = PendingCollection(Some(&job));
-    let limit = Duration::from_secs((targets.len() as u64).saturating_mul(35));
+    let limit = match &requested {
+        Sources::BitBrowserGroup(targets) => {
+            Duration::from_secs((targets.len() as u64).saturating_mul(35).max(35))
+        }
+        Sources::Cookies(_) => Duration::from_secs(35),
+    };
     let (ready, mut startup) = oneshot::channel();
     let mut stop = job.stop.subscribe();
     tokio::spawn(run(
         Arc::clone(workspace),
         generation,
         Arc::clone(&job),
-        Sources::Group(targets),
+        requested,
         Some(ready),
     ));
     let started = tokio::select! {
@@ -644,43 +652,6 @@ pub(crate) async fn start_with_group(
     }
 }
 
-struct GroupSource {
-    page: TaskPage,
-    account: watch::Receiver<AccountState>,
-}
-
-impl GroupSource {
-    fn state(&self) -> AccountState {
-        if self.page.is_available() {
-            *self.account.borrow()
-        } else {
-            AccountState::Unknown
-        }
-    }
-
-    fn is_online(&self) -> bool {
-        self.state() == AccountState::Online
-    }
-}
-
-struct Source {
-    page: Page,
-    account: CollectionAccount,
-}
-
-impl Source {
-    fn is_online(&self) -> bool {
-        self.page.is_available() && *self.account.state.borrow() == AccountState::Online
-    }
-
-    fn denial(&self) -> Option<&'static str> {
-        match *self.account.state.borrow() {
-            AccountState::Denied(reason) if self.page.is_available() => Some(reason),
-            _ => None,
-        }
-    }
-}
-
 async fn run(
     workspace: Arc<Workspace>,
     generation: u64,
@@ -690,71 +661,122 @@ async fn run(
 ) {
     loop {
         let mut bitbrowser_failure = None;
-        let mut sources = Vec::new();
-        let outcome = if let Sources::Group(targets) = &requested
-            && targets.iter().any(|target| !target.is_local())
-        {
-            let mut stop = job.stop.subscribe();
-            bitbrowser_failure = tokio::select! {
-                biased;
-                _ = stop.wait_for(|value| *value) => None,
-                available = super::cookies::group_has_cookie(&workspace, generation, targets) => {
-                    Some(if available {
-                        StartupFailure::CookieWorkerUnavailable
-                    } else {
-                        StartupFailure::Account(BITBROWSER_NO_COOKIE.into())
-                    })
-                }
-            };
-            bitbrowser_failure
-                .as_ref()
-                .map_or(Ok(()), |failure| Err(failure.message().into()))
-        } else {
-            let queue = UploadQueue::default();
-            let collect = async {
-                let mut upload_stop = job.stop.subscribe();
-                let upload = upload::run(
-                    &workspace,
-                    generation,
-                    &queue,
-                    &mut upload_stop,
-                    |checked, lottery, red_bag| {
-                        job.progress(checked, lottery, red_bag);
-                    },
-                );
-                let scan = scan(
-                    &workspace,
-                    generation,
-                    &job,
-                    requested,
-                    &queue,
-                    &mut sources,
-                    &mut ready,
-                );
-                tokio::pin!(scan);
-                tokio::select! {
+        let resolved_cookies = match &requested {
+            Sources::Cookies(cookies) => Some((cookies.clone(), Vec::new())),
+            Sources::BitBrowserGroup(targets) => {
+                let mut stop = job.stop.subscribe();
+                let extracted = tokio::select! {
                     biased;
-                    result = &mut scan => result,
-                    result = upload => {
-                        job.stop.send_replace(true);
-                        let _ = scan.await;
-                        result
+                    _ = stop.wait_for(|value| *value) => None,
+                    cookies = super::cookies::group_cookies(&workspace, generation, targets) => Some(cookies),
+                };
+                match extracted {
+                    None => Some((Vec::new(), Vec::new())),
+                    Some(entries) if !entries.is_empty() => {
+                        let headers = entries.iter().map(|e| e.ck.clone()).collect();
+                        Some((headers, entries))
+                    }
+                    Some(_) => {
+                        bitbrowser_failure =
+                            Some(StartupFailure::Account(BITBROWSER_NO_COOKIE.into()));
+                        None
                     }
                 }
-            };
-            let refresh = online::run(
-                &workspace,
-                generation,
-                &workspace.collection.online,
-                job.stop.subscribe(),
-            );
-            tokio::pin!(collect, refresh);
-            tokio::select! {
-                result = &mut collect => result,
-                () = &mut refresh => collect.await,
             }
         };
-        join_all(sources.into_iter().map(|source| source.page.close())).await;
+        let outcome = if let Some(failure) = &bitbrowser_failure {
+            Err(failure.message().into())
+        } else if let Some((cookies, auto_imported)) = resolved_cookies {
+            if cookies.is_empty() {
+                Ok(())
+            } else {
+                if !auto_imported.is_empty() {
+                    workspace
+                        .collection
+                        .record_auto_imported(generation, &auto_imported);
+                }
+                {
+                    let mut status = job.status.lock().unwrap();
+                    if status.status == "running" {
+                        status.available_ck = cookies.len();
+                        status.total_ck = cookies.len();
+                        status.source_count = Some(cookies.len());
+                        status.active_thread_count = job.threads.clamp(1, 5);
+                        status.account_session = Some("online");
+                    }
+                }
+                if ready
+                    .take()
+                    .is_some_and(|ready| ready.send(Ok(())).is_err())
+                {
+                    Ok(())
+                } else {
+                    let queue = UploadQueue::default();
+                    let collect = async {
+                        let mut upload_stop = job.stop.subscribe();
+                        let upload = upload::run(
+                            &workspace,
+                            generation,
+                            &queue,
+                            &mut upload_stop,
+                            |checked, lottery, red_bag| {
+                                job.progress(checked, lottery, red_bag);
+                            },
+                        );
+                        let mut scan_stop = job.stop.subscribe();
+                        let scan = super::http_worker::scan_cookies(
+                            &workspace,
+                            generation,
+                            job.threads,
+                            cookies,
+                            super::http_worker::ScanHooks {
+                                scope_for_round: || {
+                                    if job.automatic {
+                                        job.scope(workspace.tasks.collection_kinds(generation))
+                                    } else {
+                                        workspace.collection.state.lock().unwrap().scope
+                                    }
+                                },
+                                on_cookie_count: |remaining| {
+                                    job.status.lock().unwrap().available_ck = remaining;
+                                },
+                                on_active_threads: |active| {
+                                    job.status.lock().unwrap().active_thread_count = active;
+                                },
+                                on_scanned: |scanned| {
+                                    job.progress(scanned, 0, 0);
+                                },
+                            },
+                            &queue,
+                            &mut scan_stop,
+                        );
+                        tokio::pin!(scan);
+                        tokio::select! {
+                            biased;
+                            result = &mut scan => result,
+                            result = upload => {
+                                job.stop.send_replace(true);
+                                let _ = scan.await;
+                                result
+                            }
+                        }
+                    };
+                    let refresh = online::run(
+                        &workspace,
+                        generation,
+                        &workspace.collection.online,
+                        job.stop.subscribe(),
+                    );
+                    tokio::pin!(collect, refresh);
+                    tokio::select! {
+                        result = &mut collect => result,
+                        () = &mut refresh => collect.await,
+                    }
+                }
+            }
+        } else {
+            Ok(())
+        };
         let finish = |cookies| {
             workspace
                 .collection
@@ -773,242 +795,6 @@ async fn run(
         };
         (job, requested) = next;
     }
-}
-
-async fn scan(
-    workspace: &Workspace,
-    generation: u64,
-    job: &Job,
-    requested: Sources,
-    queue: &UploadQueue,
-    sources: &mut Vec<Source>,
-    ready: &mut Option<Startup>,
-) -> Result<(), String> {
-    let home = Url::parse(workspace.tasks.home()).map_err(|_| DISCOVERY_RETRY)?;
-    let mut stop = job.stop.subscribe();
-    let (targets, no_account) = match requested {
-        Sources::Running => (
-            workspace
-                .browsers
-                .running_collection_targets(workspace, generation)
-                .await,
-            RUNNING_NO_ACCOUNT,
-        ),
-        Sources::Group(targets) => (targets, GROUP_NO_ACCOUNT),
-    };
-    let reconnected = Arc::new(Notify::new());
-    for target in targets {
-        if *stop.borrow() || workspace.session_generation().ok() != Some(generation) {
-            return Ok(());
-        }
-        let opened = workspace
-            .browsers
-            .collection_page(workspace, generation, &target)
-            .await;
-        let Ok(page) = opened else {
-            continue;
-        };
-        let page = Page::new(page);
-        if *stop.borrow() {
-            page.close().await;
-            return Ok(());
-        }
-        let Some(account) = CollectionAccount::observe(&page, &home, reconnected.clone()).await
-        else {
-            page.close().await;
-            continue;
-        };
-        let found = tokio::select! {
-            biased;
-            _ = stop.wait_for(|value| *value) => None,
-            () = page.unavailable() => Some(Err(no_account)),
-            result = account.confirm(&page, &home) => Some(result),
-        };
-        match found {
-            None => {
-                page.close().await;
-                return Ok(());
-            }
-            Some(Ok(())) => sources.push(Source { page, account }),
-            Some(Err(reason)) => {
-                page.close().await;
-                if is_platform_denial(reason) {
-                    return Err(reason.into());
-                }
-            }
-        }
-    }
-    sources.retain(|source| source.page.is_available());
-    if let Some(reason) = sources.iter().find_map(Source::denial) {
-        return Err(reason.into());
-    }
-    if !sources.iter().any(Source::is_online) {
-        return Err(no_account.into());
-    }
-    {
-        let mut status = job.status.lock().unwrap();
-        if status.status != "running" || *stop.borrow() {
-            return Ok(());
-        }
-        *job.group_sources.lock().unwrap() = sources
-            .iter()
-            .map(|source| GroupSource {
-                page: TaskPage::clone(&source.page),
-                account: source.account.state.clone(),
-            })
-            .collect();
-        status.source_count = Some(sources.len());
-    }
-    if ready
-        .take()
-        .is_some_and(|ready| ready.send(Ok(())).is_err())
-    {
-        return Ok(());
-    }
-
-    let all_unavailable = join_all(sources.iter().map(|source| source.page.unavailable()));
-    let rounds = scan_rounds(
-        workspace,
-        generation,
-        job,
-        queue,
-        &home,
-        sources,
-        &reconnected,
-    );
-    tokio::pin!(rounds);
-    tokio::select! {
-        biased;
-        _ = all_unavailable => {
-            job.stop.send_replace(true);
-            rounds.await
-        }
-        result = &mut rounds => result,
-    }
-}
-
-async fn scan_rounds(
-    workspace: &Workspace,
-    generation: u64,
-    job: &Job,
-    queue: &UploadQueue,
-    home: &Url,
-    sources: &mut [Source],
-    reconnected: &Notify,
-) -> Result<(), String> {
-    let mut stop = job.stop.subscribe();
-    while workspace.session_generation().ok() == Some(generation) && !*stop.borrow() {
-        if let Some(reason) = sources.iter().find_map(Source::denial) {
-            return Err(reason.into());
-        }
-        let available: Vec<_> = sources
-            .iter()
-            .enumerate()
-            .filter_map(|(index, source)| source.is_online().then_some(index))
-            .collect();
-        if available.is_empty() {
-            if !wait_for_collection_change(&mut stop, reconnected, Duration::from_secs(5)).await {
-                break;
-            }
-            continue;
-        }
-        let index =
-            available[(getrandom::u64().unwrap_or_default() % available.len() as u64) as usize];
-        // A scope change applies to the next round, even if discovery is still pending.
-        let scope = if job.automatic {
-            job.scope(workspace.tasks.collection_kinds(generation))
-        } else {
-            workspace.collection.state.lock().unwrap().scope
-        };
-        let source = &mut sources[index];
-        let discovery = tokio::select! {
-            biased;
-            _ = stop.wait_for(|value| *value) => return Ok(()),
-            () = source.page.unavailable() => Err(DISCOVERY_RETRY),
-            result = discover(&source.page, home, &mut source.account.state) => result,
-        };
-        let mut rooms = match discovery {
-            Ok(rooms) => rooms,
-            Err(reason) if reason == DISCOVERY_RETRY => {
-                let delay = discovery_backoff(getrandom::u64().unwrap_or_default());
-                if !wait(&mut stop, delay).await {
-                    break;
-                }
-                continue;
-            }
-            Err(reason) if reason == LOGIN_REQUIRED && !source.is_online() => continue,
-            Err(reason) => return Err(reason.into()),
-        };
-        if !source.is_online() {
-            continue;
-        }
-        rooms.retain_kinds(scope);
-        if !rooms.is_empty() {
-            let uncollected = tokio::select! {
-                biased;
-                _ = stop.wait_for(|value| *value) => break,
-                result = rooms.uncollected(workspace, generation) => result,
-            };
-            match uncollected {
-                Ok(uncollected) if sources[index].is_online() => {
-                    let listings: Vec<_> = sources
-                        .iter()
-                        .filter(|source| source.is_online())
-                        .map(|source| &*source.page)
-                        .collect();
-                    collect(
-                        workspace,
-                        generation,
-                        (home, &listings),
-                        uncollected.into_work_items(),
-                        job.threads,
-                        &mut stop,
-                        |items, completed| {
-                            if completed {
-                                job.progress(1, 0, 0);
-                            }
-                            if !items.is_empty() {
-                                queue.add(items);
-                            }
-                        },
-                    )
-                    .await?
-                }
-                Ok(_) => (),
-                Err(reply) if reply.retryable => {
-                    if !wait(&mut stop, CHECK_RETRY).await {
-                        break;
-                    }
-                    continue;
-                }
-                Err(reply) => return Err(reply.message),
-            }
-        }
-        if !wait_for_collection_change(&mut stop, reconnected, ROUND).await {
-            break;
-        }
-    }
-    Ok(())
-}
-
-fn discovery_backoff(sample: u64) -> Duration {
-    Duration::from_secs(2) + Duration::from_nanos(sample % 3_000_000_000)
-}
-
-async fn wait_for_collection_change(
-    stop: &mut watch::Receiver<bool>,
-    reconnected: &Notify,
-    delay: Duration,
-) -> bool {
-    tokio::select! {
-        biased;
-        elapsed = wait(stop, delay) => elapsed,
-        () = reconnected.notified() => true,
-    }
-}
-
-async fn wait(stop: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    timeout(delay, stop.wait_for(|value| *value)).await.is_err()
 }
 
 fn session_changed() -> Reply {

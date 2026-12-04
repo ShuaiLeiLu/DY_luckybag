@@ -1,6 +1,5 @@
 mod arrangement;
 mod backpack;
-mod collection;
 mod cookies;
 mod driver;
 mod network;
@@ -8,9 +7,10 @@ mod red_bag;
 mod round_window;
 mod scheduled;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -27,7 +27,9 @@ use crate::{
 };
 pub(crate) use arrangement::arrange;
 pub(crate) use backpack::{clear_backpack, read_backpack};
-pub(crate) use cookies::{AccountCookies, account_cookies, bitbrowser_account_cookie};
+pub(crate) use cookies::{
+    AccountCookies, account_cookies, bitbrowser_account_cookie, bitbrowser_account_cookie_detail,
+};
 use driver::{CLOSE_TIMEOUT, Driver, PAGE_TIMEOUT, START_TIMEOUT, guid};
 pub(crate) use network::{
     CollectionObservation, CollectionReply, CollectionResponse, account_status,
@@ -51,22 +53,15 @@ const BACKGROUND_ARGS: [&str; 3] = [
 
 #[derive(Clone)]
 struct Runtime {
-    storage: PathBuf,
     bundle: PathBuf,
     node: PathBuf,
-    headless: bool,
 }
 
 impl Runtime {
     fn local(storage: PathBuf) -> Self {
         let bundle = storage.join("PlaywrightRuntime").join(RUNTIME_VERSION);
         let node = bundle.join("driver/node.exe");
-        Self {
-            storage,
-            bundle,
-            node,
-            headless: false,
-        }
+        Self { bundle, node }
     }
 
     fn browsers(&self) -> PathBuf {
@@ -82,67 +77,11 @@ impl Runtime {
             .await
             .map_err(|_| runtime_unavailable())
     }
-
-    fn profile_directory(&self, id: &str, create: bool) -> Option<PathBuf> {
-        let root = self.storage.join("PlaywrightProfiles");
-        let path = root.join(id);
-        if create {
-            std::fs::create_dir_all(&root).ok()?;
-        }
-        let storage = self.storage.canonicalize().ok()?;
-        let canonical_root = root.canonicalize().ok()?;
-        if !plain_directory(&root) || canonical_root.parent() != Some(storage.as_path()) {
-            return None;
-        }
-        if create {
-            match std::fs::create_dir(&path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(_) => return None,
-            }
-        }
-        (plain_directory(&path)
-            && path.canonicalize().ok()?.parent() == Some(canonical_root.as_path()))
-        .then_some(path)
-    }
-
-    fn has_chromium(&self, executable: &Path) -> bool {
-        let Ok(root) = self.browsers().canonicalize() else {
-            return false;
-        };
-        let Ok(executable) = executable.canonicalize() else {
-            return false;
-        };
-        executable.is_file()
-            && executable
-                .strip_prefix(root)
-                .ok()
-                .and_then(|relative| relative.components().next())
-                .and_then(|component| component.as_os_str().to_str())
-                .is_some_and(|directory| directory.starts_with("chromium-"))
-    }
-}
-
-fn plain_directory(path: &Path) -> bool {
-    let Ok(entry) = path.symlink_metadata() else {
-        return false;
-    };
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if entry.file_attributes() & 0x400 != 0 {
-            // FILE_ATTRIBUTE_REPARSE_POINT
-            return false;
-        }
-    }
-    entry.is_dir() && !entry.is_symlink()
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
-    #[serde(default)]
-    profile_id: String,
     #[serde(default)]
     external_id: String,
     #[serde(default)]
@@ -153,28 +92,14 @@ impl Account {
     fn profile(self) -> Result<Profile, Reply> {
         let external = self.external_id.trim();
         if !external.is_empty() {
-            return Ok(Profile::BitBrowser(external.into()));
-        }
-        if self.profile_id.len() == 36
-            && self.profile_id.bytes().enumerate().all(|(index, byte)| {
-                if matches!(index, 8 | 13 | 18 | 23) {
-                    byte == b'-'
-                } else {
-                    byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')
-                }
-            })
-        {
-            return Ok(Profile::Local(self.profile_id));
+            return Ok(Profile(external.into()));
         }
         Err(invalid_profile())
     }
 }
 
 #[derive(Clone, Hash, Eq, PartialEq)]
-enum Profile {
-    Local(String),
-    BitBrowser(String),
-}
+struct Profile(String);
 
 struct Opened {
     generation: u64,
@@ -183,7 +108,6 @@ struct Opened {
     context: String,
     close_target: Option<String>,
     provider: Option<Provider>,
-    collection_page: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -257,19 +181,12 @@ fn transient_http_open(error: &reqwest::Error) -> bool {
 }
 
 impl AccountTarget {
-    pub(crate) fn is_local(&self) -> bool {
-        matches!(self.profile, Profile::Local(_))
-    }
-
     pub(crate) fn same_profile(&self, other: &Self) -> bool {
         self.profile == other.profile
     }
 
     pub(crate) fn bitbrowser_id(&self) -> Option<&str> {
-        match &self.profile {
-            Profile::BitBrowser(id) => Some(id),
-            Profile::Local(_) => None,
-        }
+        Some(&self.profile.0)
     }
 }
 
@@ -307,19 +224,6 @@ impl TaskPage {
                 let _ = lifetime.changed().await;
             }
         }
-    }
-
-    pub(crate) async fn new_sibling(&self) -> Option<Self> {
-        if !self.is_available() {
-            return None;
-        }
-        let id = self.driver.new_page(&self.context).await.ok()?;
-        Some(Self {
-            driver: self.driver.clone(),
-            id,
-            context: self.context.clone(),
-            provider: self.provider.clone(),
-        })
     }
 
     pub(crate) async fn open_waiting_home(&self, url: &str) {
@@ -416,6 +320,71 @@ impl TaskPage {
 
     pub(crate) async fn observe_account(&self, destination: Url) -> Option<CollectionObservation> {
         self.driver.observe_account(&self.id, destination).await
+    }
+
+    pub(crate) async fn has_verification_iframe(&self) -> bool {
+        const VERIFY: &str = r#"() => !!document.querySelector('iframe[src^="https://rmc.bytedance.com/verifycenter/captcha/v2"]')"#;
+        let Some(frame) = self.driver.string(&self.id) else {
+            return false;
+        };
+        let Ok(result) = self
+            .driver
+            .call(
+                &frame,
+                "evaluateExpression",
+                json!({"expression":VERIFY,"isFunction":true,"arg":{"value":{"v":"undefined"},"handles":[]}}),
+                Duration::from_secs(1),
+            )
+            .await
+        else {
+            return false;
+        };
+        result["value"]["b"] == true
+    }
+
+    pub(crate) async fn context_get(&self, endpoint: &Url, body_limit: usize) -> Option<Vec<u8>> {
+        let request = self.driver.string(&self.context)?;
+        let params = json!({
+            "url": endpoint.as_str(),
+            "method": "GET",
+            "headers": [],
+            "maxRedirects": 0,
+            "timeout": 6000,
+        });
+        let driver = self.driver.clone();
+        tokio::spawn(async move {
+            let result = driver
+                .call(&request, "fetch", params, Duration::from_secs(7))
+                .await
+                .ok()?;
+            let response = &result["response"];
+            let fetch_uid = response["fetchUid"].as_str()?;
+            let key = json!({"fetchUid": fetch_uid});
+            let status = response["status"].as_u64();
+            let body = if status == Some(200) {
+                driver
+                    .call(
+                        &request,
+                        "fetchResponseBody",
+                        key.clone(),
+                        Duration::from_secs(2),
+                    )
+                    .await
+                    .ok()
+            } else {
+                None
+            };
+            let _ = driver
+                .call(&request, "disposeAPIResponse", key, CLOSE_TIMEOUT)
+                .await;
+            body.as_ref()
+                .and_then(|value| value["binary"].as_str())
+                .filter(|text| text.len() <= body_limit.div_ceil(3) * 4)
+                .and_then(|text| STANDARD.decode(text).ok())
+                .filter(|bytes| bytes.len() <= body_limit)
+        })
+        .await
+        .ok()?
     }
 
     pub(crate) fn tag_exception(
@@ -646,8 +615,7 @@ impl Pool {
                 return browser.close().await;
             }
         }
-        if let Profile::BitBrowser(id) = profile
-            && let Ok(provider) = Provider::load(workspace, generation, id).await
+        if let Ok(provider) = Provider::load(workspace, generation, &profile.0).await
             && self.active(workspace, generation)
         {
             return provider.close().await;
@@ -698,7 +666,6 @@ impl Pool {
             browser.provider = Some(provider);
         }
         browser.generation = generation;
-        browser.collection_page = None;
         self.windows_changed();
         Ok(())
     }
@@ -709,19 +676,7 @@ impl Pool {
         generation: u64,
         account: &AccountTarget,
     ) -> Result<TaskPage, OpenError> {
-        self.profile_page(workspace, generation, account, false)
-            .await
-    }
-
-    pub(crate) async fn collection_page(
-        self: &Arc<Self>,
-        workspace: &Workspace,
-        generation: u64,
-        account: &AccountTarget,
-    ) -> Result<TaskPage, Reply> {
-        self.profile_page(workspace, generation, account, true)
-            .await
-            .map_err(Into::into)
+        self.profile_page(workspace, generation, account).await
     }
 
     async fn profile_page(
@@ -729,7 +684,6 @@ impl Pool {
         workspace: &Workspace,
         generation: u64,
         account: &AccountTarget,
-        collection: bool,
     ) -> Result<TaskPage, OpenError> {
         self.remember_window(generation, &account.profile, account.window);
         let slot = self.slot(&account.profile, generation)?;
@@ -739,7 +693,7 @@ impl Pool {
         }
         self.resume_opened(workspace, generation, &mut opened)
             .await?;
-        let started = opened.is_none();
+        let mut started = opened.is_none();
         if started {
             *opened = Some(
                 self.start(
@@ -757,16 +711,53 @@ impl Pool {
             }
             return Err(session_changed().into());
         }
+        let id = {
+            let browser = opened.as_ref().unwrap();
+            if started && let Some(page) = browser.driver.first_page(&browser.context) {
+                Ok(page)
+            } else {
+                browser.driver.new_page(&browser.context).await
+            }
+        };
+        let id = match id {
+            Ok(id) => id,
+            Err(_) if !started => {
+                // An existing CDP-attached browser may have exited after its last tab closed;
+                // discard the stale handle and reopen cleanly once.
+                opened.take().unwrap().close().await;
+                if !self.active(workspace, generation) {
+                    return Err(session_changed().into());
+                }
+                started = true;
+                let fresh = self
+                    .start(
+                        workspace,
+                        generation,
+                        account.profile.clone(),
+                        account.window,
+                    )
+                    .await?;
+                let id = if let Some(page) = fresh.driver.first_page(&fresh.context) {
+                    page
+                } else {
+                    match fresh.driver.new_page(&fresh.context).await {
+                        Ok(page) => page,
+                        Err(cause) => {
+                            fresh.close().await;
+                            return Err(OpenError::from_driver(cause, navigation_failed()));
+                        }
+                    }
+                };
+                *opened = Some(fresh);
+                id
+            }
+            Err(cause) => {
+                opened.take().unwrap().close().await;
+                return Err(OpenError::from_driver(cause, navigation_failed()));
+            }
+        };
         let browser = opened.as_mut().unwrap();
         let driver = browser.driver.clone();
-        let id = if started && let Some(page) = driver.first_page(&browser.context) {
-            page
-        } else {
-            driver
-                .new_page(&browser.context)
-                .await
-                .map_err(|cause| OpenError::from_driver(cause, navigation_failed()))?
-        };
         if !self.active(workspace, generation) {
             if started {
                 opened.take().unwrap().close().await;
@@ -778,9 +769,6 @@ impl Pool {
         let identified = browser.window.id == 0 && account.window.id > 0;
         if identified {
             browser.window = account.window;
-        }
-        if collection {
-            browser.collection_page = Some(id.clone());
         }
         let page = TaskPage {
             driver,
@@ -812,10 +800,8 @@ impl Pool {
         if !self.active(workspace, generation) {
             return session_changed();
         }
-        if let Profile::BitBrowser(id) = &profile
-            && new_tab
-        {
-            let provider = match Provider::load(workspace, generation, id).await {
+        if new_tab {
+            let provider = match Provider::load(workspace, generation, &profile.0).await {
                 Ok(provider) => provider,
                 Err(reply) => return reply,
             };
@@ -887,80 +873,36 @@ impl Pool {
         if !self.active(workspace, generation) {
             return Err(session_changed().into());
         }
-        match profile {
-            Profile::Local(id) => {
-                let runtime = self.runtime.as_ref().ok_or_else(runtime_unavailable)?;
-                if !runtime.has_chromium(&driver.executable) {
-                    return Err(runtime_unavailable().into());
-                }
-                let directory = runtime
-                    .profile_directory(&id, true)
-                    .ok_or_else(|| Reply::error(500, "无法使用本机浏览器资料目录"))?;
-                let params = json!({
-                    "userDataDir":directory,"headless":runtime.headless,"channel":"chromium",
-                    "args":BACKGROUND_ARGS,"timeout":15000
-                });
-                let result = driver
-                    .call(
-                        &driver.chromium,
-                        "launchPersistentContext",
-                        params,
-                        START_TIMEOUT,
-                    )
-                    .await
-                    .map_err(|cause| {
-                        OpenError::from_driver(
-                            cause,
-                            Reply::error(500, "无法打开 Playwright Chromium 窗口"),
-                        )
-                    })?;
-                let context = guid(&result, "context")
-                    .map_err(|_| runtime_unavailable())?
-                    .to_owned();
-                Ok(Opened {
-                    generation,
-                    window,
-                    driver,
-                    close_target: Some(context.clone()),
-                    context,
-                    provider: None,
-                    collection_page: None,
-                })
-            }
-            Profile::BitBrowser(id) => {
-                let provider = Provider::load(workspace, generation, &id).await?;
-                if !self.active(workspace, generation) {
-                    return Err(session_changed().into());
-                }
-                let data = provider.open(None).await?;
-                let endpoint = match provider.debug_endpoint(&data, true).await {
-                    Ok(endpoint) => endpoint,
-                    Err(reply) => {
-                        provider.close().await;
-                        return Err(reply);
-                    }
-                };
-                let mut opened = Opened {
-                    generation,
-                    window,
-                    driver,
-                    context: String::new(),
-                    close_target: None,
-                    provider: Some(provider),
-                    collection_page: None,
-                };
-                let connected = if self.active(workspace, generation) {
-                    opened.connect(endpoint).await
-                } else {
-                    Err(session_changed().into())
-                };
-                if let Err(reply) = connected {
-                    opened.close().await;
-                    return Err(reply);
-                }
-                Ok(opened)
-            }
+        let provider = Provider::load(workspace, generation, &profile.0).await?;
+        if !self.active(workspace, generation) {
+            return Err(session_changed().into());
         }
+        let data = provider.open(None).await?;
+        let endpoint = match provider.debug_endpoint(&data, true).await {
+            Ok(endpoint) => endpoint,
+            Err(reply) => {
+                provider.close().await;
+                return Err(reply);
+            }
+        };
+        let mut opened = Opened {
+            generation,
+            window,
+            driver,
+            context: String::new(),
+            close_target: None,
+            provider: Some(provider),
+        };
+        let connected = if self.active(workspace, generation) {
+            opened.connect(endpoint).await
+        } else {
+            Err(session_changed().into())
+        };
+        if let Err(reply) = connected {
+            opened.close().await;
+            return Err(reply);
+        }
+        Ok(opened)
     }
 }
 

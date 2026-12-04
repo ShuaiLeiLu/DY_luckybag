@@ -24,38 +24,55 @@ fn cookie_fields(header: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-pub(crate) fn prepared_cookie_input(headers: &[Value]) -> Option<bool> {
-    let mut prepared = false;
+pub(super) fn cookie_value<'a>(header: &'a str, target: &str) -> Option<&'a str> {
+    cookie_fields(header)
+        .find(|&(name, _)| name == target)
+        .map(|(_, value)| value)
+}
+
+pub(crate) fn normalize_cookie_headers(headers: &[Value]) -> Option<Vec<String>> {
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
     for header in headers {
         if header.is_null() {
             continue;
         }
-        let header = header.as_str()?;
-        if !prepared {
-            prepared = cookie_fields(header).next().is_some();
+        let raw = header.as_str()?.trim();
+        if cookie_fields(raw).next().is_some() && seen.insert(raw) {
+            result.push(raw.to_owned());
         }
     }
-    Some(prepared)
+    Some(result)
 }
 
-pub(super) async fn group_has_cookie(
+pub(super) async fn group_cookies(
     workspace: &Workspace,
     generation: u64,
     targets: &[AccountTarget],
-) -> bool {
+) -> Vec<super::job::AutoImportedCookie> {
     let Ok(endpoint) = bitbrowser::browser_endpoint(workspace, generation).await else {
-        return false;
+        return Vec::new();
     };
-    let mut available = false;
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
     for id in targets.iter().filter_map(AccountTarget::bitbrowser_id) {
-        if let Ok(AccountCookies::Header(header)) =
-            browser::bitbrowser_account_cookie(workspace, generation, &endpoint, id).await
+        if let Ok(detail) =
+            browser::bitbrowser_account_cookie_detail(workspace, generation, &endpoint, id).await
+            && let AccountCookies::Header(header) = detail.cookies
             && cookie_fields(&header).next().is_some()
+            && seen.insert(header.clone())
         {
-            available = true;
+            result.push(super::job::AutoImportedCookie {
+                seq: detail
+                    .seq
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "-".into()),
+                group_name: detail.group_name.unwrap_or_else(|| "-".into()),
+                ck: header,
+            });
         }
     }
-    available
+    result
 }
 
 pub(crate) async fn check(workspace: &Workspace, input: &[Value]) -> Reply {

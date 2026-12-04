@@ -96,7 +96,7 @@ fn workbench_loads_the_packaged_page_and_completes_a_native_call() {
                     try {
                         const reply = await window.mygo.call('Workspace.WindowAlwaysOnTop');
                         const submit = document.querySelector('#auth-form #auth-submit');
-                        const correct = document.title === '智算' && submit &&
+                        const correct = document.title === '启航' && submit &&
                             document.styleSheets.length > 0 && reply.code === 200 && reply.data === true;
                         window.ipc.postMessage(correct ? 'smoke-ok' : 'smoke-failed');
                     } catch {

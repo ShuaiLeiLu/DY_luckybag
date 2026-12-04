@@ -158,7 +158,8 @@ async fn cancelling_clear_stops_waiting_for_a_receipt_and_preserves_the_window()
     fixture.delay_receipt.store(true, Ordering::Release);
     let site = website(fixture.clone()).await;
     let temp = Temp::new();
-    let (workspace, _api) = setup(fixture.clone(), Some(temp.runtime()), None).await;
+    let bit = crate::browser::tests::FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(fixture.clone(), Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     let home = Url::parse(&site.url("/")).unwrap();
     let room = site.url("/123");
@@ -282,7 +283,7 @@ async fn setup(
             .route("/api/browser/openAccountBrowser", post(|headers: HeaderMap, Json(body): Json<Value>| async move {
                 assert_eq!(headers["authorization"], format!("Bearer {TOKEN}"));
                 let data = match body["windowId"].as_i64() {
-                    Some(1) => json!({"profileId":FIRST}),
+                    Some(1) => json!({"externalId":FIRST}),
                     Some(2) => json!({"externalId":"fixture-provider"}),
                     _ => return (StatusCode::NOT_FOUND, Json(json!({"code":404}))),
                 };
@@ -437,7 +438,8 @@ async fn chromium_reads_existing_room_inventory_and_preserves_exact_wallet_value
     let fixture = Arc::new(Recorded::default());
     let site = website(fixture.clone()).await;
     let temp = Temp::new();
-    let (workspace, _api) = setup(fixture.clone(), Some(temp.runtime()), None).await;
+    let bit = crate::browser::tests::FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(fixture.clone(), Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     assert_eq!(
         open_with_home(&workspace, 1, None, &site.url("/123"))
@@ -480,7 +482,7 @@ async fn chromium_reads_wallet_and_backpack_in_already_attached_bitbrowser_windo
     let bootstrap = runtime.start(|| {}).await.unwrap();
     let chrome = bootstrap.executable.clone();
     drop(bootstrap);
-    let profile_dir = runtime.storage.join("backpack-provider-profile");
+    let profile_dir = temp.0.join("backpack-provider-profile");
     let mut chromium = tokio::process::Command::new(chrome)
         .arg("--headless")
         .arg("--no-sandbox")
@@ -516,7 +518,7 @@ async fn chromium_reads_wallet_and_backpack_in_already_attached_bitbrowser_windo
     let slot = workspace
         .browsers
         .slot(
-            &Profile::BitBrowser("fixture-provider".into()),
+            &Profile("fixture-provider".into()),
             workspace.session_generation().unwrap(),
         )
         .unwrap();
@@ -558,7 +560,8 @@ async fn chromium_sends_only_the_selected_backpack_gift_and_accounts_for_stock_o
     let fixture = Arc::new(Recorded::default());
     let site = website(fixture.clone()).await;
     let temp = Temp::new();
-    let (workspace, _api) = setup(fixture.clone(), Some(temp.runtime()), None).await;
+    let bit = crate::browser::tests::FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(fixture.clone(), Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     let home = Url::parse(&site.url("/")).unwrap();
     fixture.stock_out.store(true, Ordering::Release);

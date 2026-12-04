@@ -48,7 +48,8 @@ async fn evaluate(page: &TaskPage, expression: &str) -> Value {
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn backpack_uses_visible_controls_and_selects_only_the_matching_inventory_card() {
     let temp = Temp::new();
-    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
+    let bit = crate::browser::tests::FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     let server = Server::run(Router::new().route("/177", get(|| async { Html(ROOM) }))).await;
     let generation = workspace.session_generation().unwrap();

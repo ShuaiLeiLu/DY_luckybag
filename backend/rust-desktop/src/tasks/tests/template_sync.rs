@@ -120,13 +120,15 @@ async fn sync_while_assigning(first_code: StatusCode) {
         json!({"id":id,"windowId":id - 200,"templateId":template,"taskType":"lottery",
                "status":"waiting","progress":{"templateRevision":revision}})
     };
-    let server = Server::run(auth()
+    let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let server = Server::run(auth_with_provider(bit.address())
         .route("/", get(|| async { Html("<!doctype html><title>任务</title>") }))
         .route("/api/browser/openAccountBrowser", post(|headers: HeaderMap, Json(body): Json<Value>| async move {
             authorize(&headers);
             let window = body["windowId"].as_i64().unwrap();
             let profile = format!("00000000-0000-0000-0000-{window:012}");
-            Json(json!({"code":200,"data":{"profileId":profile}}))
+            Json(json!({"code":200,"data":{"externalId":profile}}))
         }))
         .route("/api/manager/startLiveLotteryBatch", post({
             let selection = selection.clone();
@@ -204,7 +206,6 @@ async fn sync_while_assigning(first_code: StatusCode) {
             assert_eq!(body, json!({"batchId":100}));
             Json(json!({"code":200}))
         }))).await;
-    let temp = Temp::new();
     let mut workspace = Workspace::connect(server.0, String::new()).unwrap();
     workspace.browsers = Arc::new(temp.pool());
     workspace.tasks.home = Cow::Owned(server.url("/"));

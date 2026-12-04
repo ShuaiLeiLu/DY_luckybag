@@ -97,10 +97,10 @@ impl Fixture {
     }
 }
 
-async fn api(fixture: Arc<Fixture>) -> Server {
-    Server::run(auth()
+async fn api(fixture: Arc<Fixture>, provider: std::net::SocketAddrV4) -> Server {
+    Server::run(auth_with_provider(provider)
         .route("/api/browser/openAccountBrowser", post(|| async {
-            Json(json!({"code":200,"data":{"profileId":FIRST}}))
+            Json(json!({"code":200,"data":{"externalId":FIRST}}))
         }))
         .route("/api/manager/startLiveLotteryBatch", post({
             let fixture = fixture.clone();
@@ -375,9 +375,10 @@ async fn run(case: Case, expected_updates: &[&str], expected_controls: &[&str]) 
         draw_disappeared: AtomicBool::new(false),
         join_retries: AtomicUsize::new(0),
     });
-    let api = api(fixture.clone()).await;
-    let site = site(fixture.clone()).await;
     let temp = Temp::new();
+    let bit = FakeBitBrowser::start(&temp).await;
+    let api = api(fixture.clone(), bit.address()).await;
+    let site = site(fixture.clone()).await;
     let mut workspace = Workspace::connect(api.0, String::new()).unwrap();
     workspace.browsers = Arc::new(temp.pool());
     workspace.tasks.home = Cow::Owned(site.url("/"));

@@ -8,7 +8,8 @@ use serde_json::json;
 #[ignore = "requires the Playwright runtime and Chromium fixture"]
 async fn closing_a_round_preserves_other_profiles_replacements_and_collectors() {
     let temp = Temp::new();
-    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
+    let bit = crate::browser::tests::FakeBitBrowser::start(&temp).await;
+    let (workspace, _api) = setup(Some(temp.runtime()), Some(bit.address())).await;
     login(&workspace).await;
     let generation = workspace.session_generation().unwrap();
     let first = task_account(&workspace, generation, 1).await.unwrap();
@@ -78,24 +79,10 @@ async fn closing_a_round_preserves_other_profiles_replacements_and_collectors() 
     );
     assert!(replacement.is_open() && other.is_open());
     assert_eq!(page_count(&workspace, SECOND).await, 1);
-    let collector = pool
-        .collection_page(&workspace, generation, &first)
-        .await
-        .unwrap();
-    assert!(
-        pool.close_round_window(&workspace, generation, &first, None)
-            .await
-    );
-    assert!(replacement.is_open() && collector.is_open());
-    assert!(
-        pool.close_round_window(&workspace, generation, &first, Some(&collector))
-            .await
-    );
-    assert!(replacement.is_open() && collector.is_open());
     assert!(
         pool.close_round_window(&workspace, generation, &first, Some(&replacement))
             .await
     );
-    assert!(!replacement.is_open() && collector.is_open());
+    assert!(!replacement.is_open());
     workspace.close_browsers().await;
 }

@@ -221,3 +221,52 @@ func (workspace *Workspace) ImportCollectionCookiesFromGroups(ctx context.Contex
 	data, _ := json.Marshal(result)
 	return apiResponse{Code: 200, Data: data}
 }
+
+func (workspace *Workspace) TakeAutoImportedCollectionCookies(ctx context.Context) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台读取自动导入的采集 CK。"}
+	}
+	workspace.mu.Lock()
+	token := workspace.token
+	workspace.mu.Unlock()
+	if token == "" {
+		return apiResponse{Code: 401, Message: "请先登录本地工作台。"}
+	}
+	return apiResponse{Code: 200, Data: json.RawMessage(`{"cookies":[]}`)}
+}
+
+func (workspace *Workspace) CheckBeijingTime(ctx context.Context) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台检查北京时间。"}
+	}
+	data, _ := json.Marshal(map[string]int64{"serverTime": time.Now().UnixMilli()})
+	return apiResponse{Code: 200, Data: data}
+}
+
+func (workspace *Workspace) GetAd(ctx context.Context) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台获取公告。"}
+	}
+	return apiResponse{Code: 200, Data: json.RawMessage(`[]`)}
+}
+
+func (workspace *Workspace) ShowContextMenu(ctx context.Context, _ []map[string]string) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台打开右键菜单。"}
+	}
+	return apiResponse{Code: 200, Data: json.RawMessage(`{"action":null}`)}
+}
+
+func (workspace *Workspace) SetWindowAutoArrangeConfig(ctx context.Context, _ map[string]any) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台设置窗口自动排列。"}
+	}
+	return apiResponse{Code: 200, Data: json.RawMessage(`{"ok":true}`)}
+}
+
+func (workspace *Workspace) GetGiftImages(ctx context.Context, _ []string) apiResponse {
+	if !workspace.trustedCaller(ctx) {
+		return apiResponse{Code: 403, Message: "只允许从本地工作台查询礼物图标。"}
+	}
+	return apiResponse{Code: 200, Data: json.RawMessage(`{}`)}
+}

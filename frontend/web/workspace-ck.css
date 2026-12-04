@@ -1,0 +1,66 @@
+/* CK 管理弹窗样式 */
+.ck-dialog { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px 20px 16px; }
+.ck-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--surface-overlay);
+  color: var(--accent-text);
+  font-size: var(--fs-body);
+}
+.ck-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: ck-spin .8s linear infinite;
+}
+@keyframes ck-spin { to { transform: rotate(360deg); } }
+
+.ck-import-row {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ck-import-row__label { font-size: var(--fs-fine); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.ck-table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0 8px; }
+.ck-table-toolbar__actions { display: flex; align-items: center; gap: 6px; }
+.ck-status { display: inline; font-size: var(--fs-fine); font-weight: 600; color: var(--text-3); }
+.ck-status--1 { color: var(--success); }
+.ck-status--2 { color: var(--danger); }
+
+.ck-confirm-body { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-body); line-height: 1.5; color: var(--text); }
+.ck-confirm-body__danger { color: var(--danger); font-weight: 600; }
+
+.browser-cookie-summary { color: var(--text-3); font-size: var(--fs-fine); white-space: nowrap; }
+.browser-cookie-table {
+  flex: 1;
+  min-height: 160px;
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.browser-cookie-table table { width: 100%; border-collapse: collapse; }
+.browser-cookie-table :is(th, td) { height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); text-align: left; font-size: var(--fs-fine); }
+.browser-cookie-table th:first-child,
+.browser-cookie-table td:first-child { width: 42px; text-align: center; }
+.browser-cookie-table td code {
+  display: block;
+  max-width: 280px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-fine);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-cookie-table__actions { display: flex; align-items: center; gap: 6px; }

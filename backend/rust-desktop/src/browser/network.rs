@@ -226,6 +226,7 @@ impl Network {
             .active_document(frame, watch, document)
     }
 
+    #[cfg(test)]
     pub(super) fn collection_awaiting(
         &self,
         frame: &str,

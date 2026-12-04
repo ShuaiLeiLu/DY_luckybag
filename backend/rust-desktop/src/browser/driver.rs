@@ -308,15 +308,6 @@ impl Driver {
         self.state.lock().unwrap().watch_page(page)
     }
 
-    pub(super) async fn observe_collection(
-        self: &Arc<Self>,
-        page: &str,
-        destination: Url,
-    ) -> Option<CollectionObservation> {
-        self.observe_collection_mode(page, destination, CollectionMode::Activities)
-            .await
-    }
-
     pub(super) async fn observe_backpack(
         self: &Arc<Self>,
         page: &str,
@@ -395,19 +386,6 @@ impl Driver {
             .unwrap()
             .network
             .collection_document(frame, mode, handle, document)
-    }
-
-    pub(super) fn collection_awaiting(
-        &self,
-        frame: &str,
-        mode: CollectionMode,
-        handle: &mpsc::WeakSender<CollectionResponse>,
-    ) -> bool {
-        self.state
-            .lock()
-            .unwrap()
-            .network
-            .collection_awaiting(frame, mode, handle)
     }
 
     pub(super) fn remove_collection_watch(

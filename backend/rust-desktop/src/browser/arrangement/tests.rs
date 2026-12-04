@@ -333,10 +333,10 @@ async fn known_provider_windows_can_arrange_without_reloading_the_group_catalog(
 async fn refused_bounds_keep_the_attempted_window_in_the_grid() {
     let temp = Temp::new();
     let runtime = temp.runtime();
-    let fixture = runtime.storage.join("window-driver.cjs");
+    let fixture = temp.0.join("window-driver.cjs");
     std::fs::write(&fixture, include_str!("window-driver.cjs")).unwrap();
     let driver = Arc::new(
-        Driver::start(&runtime.node, &fixture, &runtime.storage, || {})
+        Driver::start(&runtime.node, &fixture, &temp.0, || {})
             .await
             .unwrap(),
     );
@@ -345,7 +345,7 @@ async fn refused_bounds_keep_the_attempted_window_in_the_grid() {
     let generation = workspace.session_generation().unwrap();
     let pool = &workspace.browsers;
     for (id, context) in [(1, "first"), (2, "second"), (3, "third")] {
-        let profile = Profile::Local(format!("00000000-0000-0000-0000-{id:012}"));
+        let profile = Profile(format!("00000000-0000-0000-0000-{id:012}"));
         let window = Window { id, seq: 0 };
         pool.remember_window(generation, &profile, window);
         *pool.slot(&profile, generation).unwrap().lock().await = Some(Opened {
@@ -355,7 +355,6 @@ async fn refused_bounds_keep_the_attempted_window_in_the_grid() {
             context: context.into(),
             close_target: None,
             provider: None,
-            collection_page: None,
         });
     }
     let reply = arrange_call(
@@ -383,10 +382,7 @@ async fn refused_bounds_keep_the_attempted_window_in_the_grid() {
 fn local_slot(workspace: &Workspace, id: &str) -> Slot {
     workspace
         .browsers
-        .existing_slot(
-            &Profile::Local(id.into()),
-            workspace.session_generation().unwrap(),
-        )
+        .existing_slot(&Profile(id.into()), workspace.session_generation().unwrap())
         .unwrap()
 }
 

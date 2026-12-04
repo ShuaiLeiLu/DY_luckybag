@@ -1,21 +1,17 @@
+/* 窗口排列浮动 Popover */
 .window-arrange { position: relative; }
 .window-arrange-panel {
-  position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 6px);
   left: 0;
-  z-index: 70;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: 340px;
-  padding: 20px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
+  gap: 14px;
+  width: 344px;
+  padding: 16px;
 }
-.window-arrange-panel .checkbox-row { flex-direction: row-reverse; justify-content: space-between; }
-.window-arrange-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.window-arrange-fields label { display: flex; flex-direction: column; gap: 6px; color: var(--text-3); font-size: var(--fs-fine); }
+.window-arrange-panel .checkbox-row { flex-direction: row-reverse; justify-content: space-between; width: 100%; }
+.window-arrange-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.window-arrange-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-2); font-size: var(--fs-fine); }
 .window-arrange-fields input { width: 100%; }
 .window-arrange-actions { display: flex; gap: 8px; }
 .window-arrange-actions button { flex: 1 1 auto; padding: 0 8px; }
