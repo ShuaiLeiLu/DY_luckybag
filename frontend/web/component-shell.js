@@ -2,6 +2,8 @@
 
 let browserRuntimeCheck;
 let browserApiAvailable = false;
+let browserRuntimeRetryTimer = 0;
+const BROWSER_RUNTIME_RETRY_MS = 5000;
 let statusbarAdList = [];
 let statusbarAdIndex = 0;
 let statusbarAdTimer = 0;
@@ -131,6 +133,21 @@ function updateCurrentUserMeta(patch) {
   if (get('account-settings-expiry')) get('account-settings-expiry').textContent = expireFormatted;
 }
 
+function scheduleBrowserRuntimeRetry() {
+  clearTimeout(browserRuntimeRetryTimer);
+  browserRuntimeRetryTimer = 0;
+  if (!authenticated || browserApiAvailable) return;
+  browserRuntimeRetryTimer = setTimeout(() => {
+    browserRuntimeRetryTimer = 0;
+    if (!authenticated || browserApiAvailable) return;
+    if (get('browser-runtime-dialog')?.open || browserRuntimeCheck) {
+      scheduleBrowserRuntimeRetry();
+      return;
+    }
+    void checkBrowserRuntime(false, false, false, true);
+  }, BROWSER_RUNTIME_RETRY_MS);
+}
+
 function showBrowserRuntimeStatus(available, detail, baseUrl = '') {
   browserApiAvailable = Boolean(available);
   if (get('browser-runtime-label')) {
@@ -148,6 +165,7 @@ function showBrowserRuntimeStatus(available, detail, baseUrl = '') {
     get('browser-runtime-baseurl').textContent = baseUrl;
     get('browser-runtime-baseurl').hidden = !baseUrl;
   }
+  scheduleBrowserRuntimeRetry();
 }
 
 async function loadBrowserApiConfig() {
@@ -162,12 +180,13 @@ async function loadBrowserApiConfig() {
   return cfg;
 }
 
-async function checkBrowserRuntime(toastResult = false, useDraft = false, force = false) {
+async function checkBrowserRuntime(toastResult = false, useDraft = false, force = false, silent = false) {
   if (!authenticated || (browserRuntimeCheck && !force)) return false;
+  const wasAvailable = browserApiAvailable;
   const check = Symbol();
   browserRuntimeCheck = check;
   const button = get('check-browser-runtime');
-  button.disabled = true;
+  if (button && !silent) button.disabled = true;
   const draft = useDraft
     ? {
         host: (get('browser-api-host')?.value || '127.0.0.1').trim() || '127.0.0.1',
@@ -177,7 +196,7 @@ async function checkBrowserRuntime(toastResult = false, useDraft = false, force 
       }
     : {};
   const previewBase = draft.port ? `http://${draft.host}:${draft.port}` : '';
-  showBrowserRuntimeStatus(browserApiAvailable, '正在检测连接…', previewBase);
+  if (!silent) showBrowserRuntimeStatus(browserApiAvailable, '正在检测连接…', previewBase);
   try {
     const result = useDraft
       ? await window.mygo.call('Workspace.CheckBrowserApiStatus', draft)
@@ -188,6 +207,9 @@ async function checkBrowserRuntime(toastResult = false, useDraft = false, force 
     const baseUrl = status.baseUrl || previewBase;
     const detail = status.message || (available ? '连接成功' : '浏览器控制接口不可用');
     showBrowserRuntimeStatus(available, detail, baseUrl);
+    if (silent && available && !wasAvailable && typeof refreshTaskAccounts === 'function') {
+      void refreshTaskAccounts();
+    }
     if (toastResult) showToast(available ? '浏览器 API 连接成功' : detail, !available);
     return available;
   } catch (error) {
@@ -200,7 +222,7 @@ async function checkBrowserRuntime(toastResult = false, useDraft = false, force 
   } finally {
     if (browserRuntimeCheck === check) {
       browserRuntimeCheck = undefined;
-      button.disabled = false;
+      if (button) button.disabled = false;
     }
   }
 }
@@ -372,6 +394,8 @@ function openView(view) {
   ZApp.registerReset(() => {
     browserRuntimeCheck = undefined;
     browserApiAvailable = false;
+    clearTimeout(browserRuntimeRetryTimer);
+    browserRuntimeRetryTimer = 0;
     statusbarAdList = [];
     statusbarAdIndex = 0;
     clearInterval(statusbarAdTimer);
