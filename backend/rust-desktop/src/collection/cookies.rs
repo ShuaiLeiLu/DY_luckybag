@@ -24,12 +24,6 @@ fn cookie_fields(header: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-pub(super) fn cookie_value<'a>(header: &'a str, target: &str) -> Option<&'a str> {
-    cookie_fields(header)
-        .find(|&(name, _)| name == target)
-        .map(|(_, value)| value)
-}
-
 pub(crate) fn normalize_cookie_headers(headers: &[Value]) -> Option<Vec<String>> {
     let mut seen = HashSet::new();
     let mut result = Vec::new();

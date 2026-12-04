@@ -724,16 +724,29 @@ async function readWindowPin() {
       for (const id of windowIds) cache[id] = templateId;
       writeTaskWindowTemplateCache(cache);
       const sync = tpl && typeof syncTemplateWithRunning === 'function' ? await syncTemplateWithRunning(tpl) : {};
-      try {
-        const col = unwrap(await window.mygo.call('Workspace.LotteryCollectionStatus'));
-        if (['running', 'stopping'].includes(col?.status)) {
-          const accounts = windowIds.map(windowId => ({ windowId, templateId }));
-          const { scope } = await invoke('liveCollectionScope', { accounts, taskType: 'bound' });
-          if (scope) unwrap(await window.mygo.call('Workspace.SetLotteryCollectionScope', scope));
-        }
-      } catch { /* ignore */ }
-      await refreshTaskAccounts();
       const updated = sync.result?.updated?.length ?? 0;
+      const queued = sync.result?.queued?.length ?? 0;
+      // 1:1 with original 2.0.10 home.vue assignTemplateToWindow -> lottery-asyncConfig:
+      // only update collection scope when running tasks were synced, using all currently active task windows.
+      if (updated > 0 || queued > 0) {
+        try {
+          const col = unwrap(await window.mygo.call('Workspace.LotteryCollectionStatus'));
+          if (['running', 'stopping'].includes(col?.status)) {
+            const activeMembers = liveLotteryMembers(liveLotteryTask).filter(
+              member => ['waiting', 'prepared', 'joined'].includes(member?.status)
+            );
+            const activeAccounts = activeMembers.map(member => ({
+              windowId: Number(member.windowId),
+              templateId: windowIds.includes(Number(member.windowId)) ? templateId : Number(member.templateId) || 0,
+            })).filter(item => item.windowId > 0 && item.templateId > 0);
+            if (activeAccounts.length > 0) {
+              const { scope } = await invoke('liveCollectionScope', { accounts: activeAccounts, taskType: 'bound' });
+              if (scope) unwrap(await window.mygo.call('Workspace.SetLotteryCollectionScope', scope));
+            }
+          }
+        } catch { /* ignore */ }
+      }
+      await refreshTaskAccounts();
       showToast(`已将“${tpl?.name ?? '模板'}”分配给 ${windowIds.length} 个窗口${updated > 0 ? `，${updated} 个任务窗口已立即更新` : ''}`);
     });
   });

@@ -107,7 +107,7 @@ async fn read_http_body(
     sec_ch_ua: &str,
 ) -> Result<(Vec<u8>, u16), ()> {
     let target = if sign_abogus {
-        abogus::sign_url(endpoint, cookie_header, USER_AGENT)
+        abogus::sign_url(endpoint, USER_AGENT)
     } else {
         endpoint.to_owned()
     };
@@ -609,7 +609,9 @@ mod tests {
                         let saw_lottery = Arc::clone(&saw_lottery);
                         async move {
                             let params = query_map(&uri);
-                            if params.get("msToken").map(String::as_str) != Some("cktoken99")
+                            let ms_token = params.get("msToken").map(String::as_str).unwrap_or("");
+                            if ms_token.len() != 120
+                                || !ms_token.bytes().all(|b| b.is_ascii_alphanumeric())
                                 || params.get("a_bogus").map_or(0, String::len) < 100
                                 || params.get("room_id").map(String::as_str) != Some("999001")
                                 || params.get("query_from").map(String::as_str) != Some("1")

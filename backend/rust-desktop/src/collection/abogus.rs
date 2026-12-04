@@ -3,8 +3,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const CUSTOM_ALPHABET: &[u8; 64] =
     b"Dkdpgh2ZmsQB80/MfvV36XI1R45-WUAlEixNLwoqYTOPuzKFjJnry79HbGcaStCe";
 const UA_ALPHABET: &[u8; 64] = b"ckdp1h4ZKsUB80/Mfvw36XIgR25+WQAlEi7NLboqYTOPuzmFjJnryx9HVGDaStCe";
-const MS_TOKEN_ALPHABET: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+const MS_TOKEN_ALPHABET: &[u8; 62] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
 pub(crate) fn build_ms_token(length: usize) -> String {
     let len = if length == 0 { 107 } else { length };
@@ -371,13 +371,13 @@ fn query_escape(input: &str) -> String {
     out
 }
 
-pub(crate) fn sign_url(base_url: &str, cookie_header: &str, user_agent: &str) -> String {
-    let ms_token = super::cookies::cookie_value(cookie_header, "msToken")
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| build_ms_token(120));
+pub(crate) fn sign_url(base_url: &str, user_agent: &str) -> String {
+    // 1:1 with original 2.0.10 worker.jsc getLotteryInfo:
+    // always generate a fresh 120-char alphanumeric msToken via getMsToken(120) rather than
+    // copying/re-escaping msToken from the Cookie header.
+    let ms_token = build_ms_token(120);
     let sep = if base_url.contains('?') { '&' } else { '?' };
-    let unsigned = format!("{base_url}{sep}msToken={}", query_escape(&ms_token));
+    let unsigned = format!("{base_url}{sep}msToken={ms_token}");
     let sig = generate(&unsigned, "", user_agent);
     format!("{unsigned}&a_bogus={}", query_escape(&sig))
 }
