@@ -2,7 +2,7 @@
 
 ## 当前版本
 
-- 项目：智算（`zhisuan`），仓库位于 `C:\workspace\dy\qihang-replica`。桌面用 MyGo 0.10.0 + WebView2（`ZhisuanLocal.exe`）；后端为 Go 和 PostgreSQL，由 Docker Compose 启动。不要改 Magpie，不要接原厂的授权、业务或更新服务。
+- 项目：智算（`zhisuan`），仓库位于 `C:\workspace\dy\DY_luckybag`。桌面用 MyGo 0.10.0 + WebView2（`ZhisuanLocal.exe`）；后端为 Go 和 PostgreSQL，由 Docker Compose 启动。不要改 Magpie，不要接原厂的授权、业务或更新服务。
 - 运行中的 0.1.291 Go API（镜像 `zhisuan-api:0.1.291`，容器 `zhisuan-api`）监听 `127.0.0.1:8788`，`/health` 返回 `{"code":200,"data":{"database":"postgresql","ok":true,"service":"zhisuan-local-go"}}`。Go 和 PostgreSQL（容器 `zhisuan-postgres`，卷 `zhisuan-postgres`）均健康，既有用户数据已完整迁移保留。
 - **项目统一更名为 `zhisuan` / `Zhisuan` / `智算`**：Go 模块（`zhisuan.local/desktop`、`zhisuan.local/server`）、桌面配置（`mygo.json`、`ZhisuanLocal.exe`）、前端标题与本地存储键（`zhisuan-*`）、自定义 HTTP Header（`X-Zhisuan-*`）、Docker 服务/镜像/容器/数据卷及构建/离线脚本已全部统一更名。
 - **2.0.10 全量 REA 比对、抢福袋/抢红包闭环修复与 1:1 界面/操作顺序对齐已完成**：

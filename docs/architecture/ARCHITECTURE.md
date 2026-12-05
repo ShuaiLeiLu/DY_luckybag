@@ -6,7 +6,7 @@
 
 ```text
 C:\workspace\dy\
-├─ qihang-replica\        # 复刻软件主仓库
+├─ DY_luckybag\           # 项目源码主仓库
 │  ├─ frontend\web\       # 前端静态资源（index.html + 17 模块 JS + 12 层 CSS）
 │  ├─ backend\desktop\    # 桌面宿主、任务执行、Playwright/BitBrowser、纯 HTTP 采集
 │  ├─ backend\rust-api\    # Rust API、数据库迁移与容器镜像

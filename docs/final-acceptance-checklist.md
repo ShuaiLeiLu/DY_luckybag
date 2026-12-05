@@ -21,7 +21,7 @@
 ## 本机启动
 
 ```powershell
-cd C:\workspace\dy\qihang-replica
+cd C:\workspace\dy\DY_luckybag
 docker compose up -d --no-build --pull never --wait
 Invoke-RestMethod http://127.0.0.1:8788/health
 .\build\windows-amd64\QihangLocal.exe

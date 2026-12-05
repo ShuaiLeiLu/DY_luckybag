@@ -1,223 +1,264 @@
+<div align="center">
+
 # 智算本地工作台
 
-Rust 桌面将界面嵌入 Windows x64 可执行文件，通过 WebView2 桥接访问本机 API。Rust API 和 PostgreSQL 由 Docker Compose 启动。离线包提供 Playwright、Node.js 和 Chromium。
+**面向抖音直播福袋与红包场景的 Windows 本地任务工作台**
 
-Rust API 已在 Linux 通过空库部署验证。Windows 真机、手工 CK 和 BitBrowser 的现场验收由使用者在 Windows 上统一完成。从 `main` 获取源码后，按 [Windows 端交接](docs/windows-rust-handoff.md) 重新构建。手工 CK 和 BitBrowser 的纯 HTTP 采集路径仍返回 `503`。原版验收记录见 [0.1.291 验收清单](docs/final-acceptance-checklist.md)。
+[![GitHub Stars](https://img.shields.io/github/stars/ShuaiLeiLu/DY_luckybag?style=flat-square&logo=github&label=Stars)](https://github.com/ShuaiLeiLu/DY_luckybag/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/ShuaiLeiLu/DY_luckybag?style=flat-square&logo=github&label=Forks)](https://github.com/ShuaiLeiLu/DY_luckybag/forks)
+[![Last Commit](https://img.shields.io/github/last-commit/ShuaiLeiLu/DY_luckybag?style=flat-square&logo=git&label=Last%20Commit)](https://github.com/ShuaiLeiLu/DY_luckybag/commits/main)
+[![Issues](https://img.shields.io/github/issues/ShuaiLeiLu/DY_luckybag?style=flat-square&logo=github&label=Issues)](https://github.com/ShuaiLeiLu/DY_luckybag/issues)
 
-原版没有“活动下发”“活动批次”或“场次批次”用户步骤。用户选择窗口和模板后点击“开始任务”；采集未运行时先启动采集，成功后才启动任务。活动详情由采集线程内部读取，`batch_id` 只用于本机停止和状态查询。E283 已用 REA 复核原包 `Home.js:2971-3071` 与 `Collect.js:512-618`；E281 又核对了账号面板、定时任务卡片和窗口排列入口，见 `build/.qa/e283-original-flow-and-template-evidence.txt` 与 `build/.qa/e281-original-window-arrangement-and-extra-ui.txt`。
+[![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?style=flat-square&logo=windows)](https://github.com/ShuaiLeiLu/DY_luckybag)
+[![Rust](https://img.shields.io/badge/Rust-edition%202024-000000?style=flat-square&logo=rust)](https://github.com/ShuaiLeiLu/DY_luckybag)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql)](https://github.com/ShuaiLeiLu/DY_luckybag)
+[![Playwright](https://img.shields.io/badge/Playwright-Chromium%201.61.1-2EAD33?style=flat-square&logo=playwright)](https://github.com/ShuaiLeiLu/DY_luckybag)
+
+本地账号 · 模板化任务 · 浏览器自动化 · 定时调度 · 数据统计 · 飞书通知
+
+[功能特性](#功能特性) · [界面预览](#界面预览) · [快速开始](#快速开始) · [系统架构](#系统架构) · [项目状态](#项目状态与边界) · [Star History](#star-history)
+
+</div>
+
+> 截图中的账号、分组和任务数据均为演示数据。账号名、分组名、有效期等信息已做脱敏处理。
+
+<p align="center">
+  <img src="docs/images/workbench.png" alt="智算本地工作台 - 任务面板" width="100%" />
+</p>
+
+<p align="center">
+  <sub>任务面板：账号分组、直播间采集、模板分配、批量启停与实时汇总</sub>
+</p>
+
+## 项目简介
+
+智算本地工作台是一个面向 Windows x64 的本地桌面任务工作台，用于组织抖音直播间中的福袋、红包任务。项目将界面、任务执行、浏览器自动化和数据持久化拆分到明确的模块中，通过本机 HTTP API 与 PostgreSQL 协调运行。
+
+桌面端基于 Rust、Tao/Wry 和 WebView2，前端静态资源在编译时嵌入可执行文件。Rust API 负责账号、模板、计划、采集房间、历史记录和直播任务状态，PostgreSQL 保存业务数据。Playwright Chromium 与 BitBrowser Local API 用于浏览器窗口和直播页面的受控操作。
+
+项目默认仅使用本机账号和本机数据库，不访问原厂远程账户、业务或更新服务。本地账号独立于原软件账号；任务调度和浏览器控制在本机执行，直播页面操作仍需要联网。
+
+## 功能特性
+
+| 模块 | 主要能力 |
+| --- | --- |
+| 任务面板 | 账号分组、窗口加载与排列、模板分配、单窗/批量启停、运行状态与任务汇总 |
+| 任务模板 | 福袋、红包模板创建与编辑，筛选条件、消耗上限、轮次限制、休息策略和临时任务 |
+| 直播间采集 | 采集线程数配置、直播活动扫描、活动去重、CK 管理、采集状态与停止控制 |
+| 浏览器执行 | Playwright Chromium 持久化资料、BitBrowser Local API、任务标签页和账号掉线检测 |
+| 定时调度 | 按北京时间配置分组任务，支持启停、编辑、删除和运行记录 |
+| 自动化流程 | 分房、进房、开奖等待、连续任务、休息切换、异常检测和回执记录 |
+| 数据统计 | 按日期、分组和账号汇总参与、中奖、钻石、礼物及净收益 |
+| 通知能力 | 飞书机器人 Webhook、中奖提醒、日报、账号掉线和验证码提醒 |
+| 本地优先 | 本地账号、bcrypt 密码、桌面会话、PostgreSQL 命名卷和本机 API |
+
+更细的已验证行为、边界条件和验收记录见 [详细实现与验收记录](docs/DETAILED-NOTES.md)。
+
+## 界面预览
+
+| 任务模板 | 数据统计 |
+| :---: | :---: |
+| ![任务模板](docs/images/templates.png) | ![数据统计](docs/images/statistics.png) |
+
+<p align="center">
+  <img src="docs/images/login.png" alt="登录与本地账号" width="72%" />
+</p>
+
+<p align="center">
+  <sub>登录与本地账号：首次使用可在桌面端创建独立账号，数据保存在本机 PostgreSQL</sub>
+</p>
+
+## 技术栈
+
+| 层级 | 技术 |
+| --- | --- |
+| 桌面壳 | Rust 2024、Tao、Wry、WebView2 |
+| 前端 | 原生 HTML、分层 CSS、模块化原生 JavaScript，无前端构建链 |
+| 本机 API | Rust、Axum 0.8、SQLx |
+| 数据库 | PostgreSQL 16 |
+| 浏览器自动化 | Playwright Chromium 1.61.1、BitBrowser Local API |
+| 部署与打包 | Docker Compose、PowerShell、MyGo、NSIS |
+| 历史对照 | `backend/desktop/` 保留原 Go/MyGo 桌面实现与对照测试 |
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    UI[frontend/web] -->|invoke / Workspace.*| DESKTOP[Rust Desktop<br/>WebView2]
+    DESKTOP -->|127.0.0.1:8788| API[Rust API<br/>Axum]
+    API --> DB[(PostgreSQL 16)]
+    API --> FEISHU[飞书 Webhook]
+    DESKTOP --> PLAYWRIGHT[Playwright Chromium]
+    DESKTOP --> BITBROWSER[BitBrowser Local API]
+    PLAYWRIGHT --> LIVE[抖音直播页面]
+```
+
+核心依赖方向固定为：
+
+```text
+frontend -> desktop -> api -> PostgreSQL
+desktop -> Playwright / BitBrowser -> 直播页面
+```
+
+- `frontend/web/` 只负责界面和视图状态，所有能力通过 `invoke(action, payload)` 进入桌面绑定。
+- `backend/rust-desktop/` 负责 WebView2 宿主、本机会话、任务执行、Playwright 和本机 API 代理。
+- `backend/rust-api/` 管理 PostgreSQL schema、模板、计划、历史、采集房间和直播任务。
+- 桌面与 API 通过 `127.0.0.1:8788` 通信，API 不直接暴露到公网。
 
 ## 目录结构
 
-- `frontend/web/`：桌面界面 HTML、CSS 和 JavaScript。
-- `frontend/embed.go` 和 `backend/desktop/` 保存原版 Go 桌面实现与对照测试。
-- `backend/rust-api/`：Rust API、PostgreSQL 迁移和 Compose 镜像。
-- `backend/rust-desktop/`：Rust 桌面宿主、WebView2 桥接、本机会话和任务执行。
-- `docs/`：PRD 和原版功能目录。
-- `scripts/`：本地构建、离线包导出和启动脚本。
-- `testdata/`：本地 QA 使用的 Chromium 资料和隔离夹具，已被 Git 忽略。
-- `build/` 存放桌面安装包、离线包和本地验证产物。
+```text
+DY_luckybag/
+├─ frontend/
+│  ├─ web/                    # HTML、CSS、JavaScript 界面
+│  └─ embed.go                # 前端静态资源嵌入
+├─ backend/
+│  ├─ rust-desktop/           # Rust 桌面宿主、WebView2 桥接、任务执行
+│  ├─ rust-api/               # Rust API、PostgreSQL 迁移和容器镜像
+│  └─ desktop/                # Go/MyGo 原版对照实现与契约测试
+├─ docs/
+│  ├─ images/                 # README 截图
+│  ├─ architecture/           # 架构地图、ADR、状态与任务说明
+│  ├─ PRD.md                  # 产品需求文档
+│  └─ DETAILED-NOTES.md       # 详细实现、验证和部署记录
+├─ scripts/                   # 构建、验证、打包和离线导出脚本
+├─ deploy/                    # 生产 Compose 与 Caddy 配置
+├─ docker-compose.yml         # 本地 API 与 PostgreSQL
+├─ mygo.json                  # 桌面应用与版本配置
+└─ Cargo.toml                 # Rust workspace
+```
 
-## 前后端边界
+## 快速开始
 
-- `frontend/web/` 只负责页面、表单和视图状态。它不直接访问 HTTP API、数据库或 Playwright，所有能力通过 `invoke(action, payload)` 进入桌面绑定。
-- `backend/rust-desktop/` 是 Rust 桌面宿主和执行层，包含 WebView2、登录会话、Playwright 和本机 API 代理。
-- `backend/rust-api/` 管理 PostgreSQL schema、模板、计划、历史、采集房间和直播任务。
-- Rust 桌面在编译时嵌入 `frontend/web/` 的静态资源。
+### 环境要求
 
-依赖方向固定为 `frontend → desktop → api → PostgreSQL`，以及 `desktop → Playwright → 抖音页面`。完整规则见 `docs/architecture/ARCHITECTURE.md`。
+- Windows 10/11 x64
+- Microsoft Edge WebView2 Runtime
+- Docker Desktop，使用 Linux 容器
+- Rust stable，支持 edition 2024；仅从源码构建时需要
+- PowerShell 7 和 NSIS；仅生成安装包时需要
 
-## 验证
+### 方式一：使用离线包
+
+1. 从 [GitHub Releases](https://github.com/ShuaiLeiLu/DY_luckybag/releases) 下载完整的 Windows 离线包。
+2. 解压后保留目录结构，不要只复制单个可执行文件。
+3. 在离线包目录运行 `start-offline.ps1`，脚本会导入镜像、启动 API 和 PostgreSQL、安装 Playwright 运行时并打开桌面。
+4. 仅启动服务时可运行 `start-offline.ps1 -ServicesOnly`。
+5. 首次启动后在登录页创建本地账号；账号和业务数据仅保存在本机。
+
+### 方式二：从源码运行
+
+```powershell
+git clone https://github.com/ShuaiLeiLu/DY_luckybag.git
+Set-Location DY_luckybag
+
+docker compose up -d --build --wait
+cargo build --release --locked -p zhisuan-desktop
+.\target\release\zhisuan-desktop.exe
+```
+
+本地 API 默认监听 `http://127.0.0.1:8788`，可通过 `/health` 检查数据库连接。
+
+### 首次使用
+
+1. 在登录页创建本地账号并登录。
+2. 在任务面板中添加账号分组和浏览器窗口。
+3. 使用 Playwright 时，在打开的 Chromium 窗口中完成对应账号登录；使用 BitBrowser 时，先配置本地 API 地址和 Token。
+4. 创建或调整福袋、红包模板；首次读取模板时会生成三套内置模板。
+5. 先准备并启动直播间采集，采集成功后再选择模板并开始任务。
+6. 在统计页查看参与、中奖、钻石和礼物记录，在通知设置中配置飞书机器人。
+
+## 构建与验证
+
+统一验证入口：
 
 ```powershell
 .\scripts\verify.ps1
 .\scripts\verify.ps1 -BuildApi
 ```
 
-`verify.ps1` 使用 Docker 运行现有桌面端 Go 测试，以及 Rust 格式检查、Clippy 和 PostgreSQL 集成测试。本机有 Node.js 时也检查前端脚本。`-BuildApi` 额外构建 Rust API 镜像。
-
-在本机整理后的工作区中，`verify.ps1` 还会运行 `check-workspace-layout.ps1`，确认只有一个 `main` 分支、一个 worktree，且顶层没有兼容链接或 `legacy/` 残留。独立运行：
-
-```powershell
-.\scripts\check-workspace-layout.ps1
-```
-
-`build/` 只保留 `.qa`、`windows-amd64`、受保护的日常运行版本和最近三个离线包。清理历史版本：
-
-```powershell
-.\scripts\prune-builds.ps1 -WhatIf
-.\scripts\prune-builds.ps1
-```
-
-前端加载冒烟测试需要 Windows 上的 Playwright 运行时：
-
-```powershell
-$env:ZHISUAN_TEST_PLAYWRIGHT_ROOT = "$env:LOCALAPPDATA\ZhisuanLocal\PlaywrightRuntime\1.61.1"
-go test ./backend/desktop -run TestFrontendLoadsWithoutErrors
-```
-
-### Rust API 与数据库验证
-
-Compose 通过 `127.0.0.1:8788` 发布 Rust API。首次启动会在空 PostgreSQL 库初始化表结构。首次使用时在桌面登录页创建本地账号，读取模板时会生成三套内置模板。
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-ZHISUAN_TEST_DATABASE_URL=postgres://USER:PASSWORD@127.0.0.1:5432/TEST_DB cargo test -p zhisuan-api --all-targets --locked -- --include-ignored
-cargo test -p zhisuan-desktop --all-targets --locked
-DATABASE_URL=postgres://USER:PASSWORD@127.0.0.1:5432/TEST_DB cargo run --release --locked --bin zhisuan-api
-```
-
-数据库集成测试使用临时 schema。API 默认端口为 `8788`，服务启动时会恢复计划调度和日报。
+`verify.ps1` 会运行 Rust 格式检查、Clippy、API 集成测试、桌面测试和前端脚本检查；`-BuildApi` 额外构建 Rust API 镜像。
 
 ### Rust 桌面构建与验收
 
-Windows x64 上使用 `cargo build --release --locked -p zhisuan-desktop` 编译 Rust 桌面程序。下面的打包命令从对应 Rust 构建产物生成验证用的便携版和安装包。
-
-在 Windows 桌面会话中可验证工作台窗口的尺寸、位置和置顶设置。浏览器快捷键、缩放和导航手势等测试需要 WebView2 Runtime。
-
 ```powershell
-cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop workbench_window_matches_the_original_outer_size_and_minimum -- --ignored
-cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop workbench_restores_the_original_browser_controls -- --ignored
-cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop workbench_loads_the_packaged_page_and_completes_a_native_call -- --ignored
-```
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test -p zhisuan-desktop --all-targets --locked
 
-准备好 PowerShell 7 和 NSIS 后，可用仓库脚本为 Rust 桌面生成便携版及安装包。安装包沿用现有安装目录和卸载登记。验证时请使用独立的 Windows 测试环境。
-
-```powershell
+cargo build --release --locked -p zhisuan-desktop
 .\scripts\package-rust-desktop.ps1 -Executable .\target\release\zhisuan-desktop.exe
-$release = '.\build\.qa\windows-amd64-rust-0.1.291'
-.\scripts\export-offline.ps1 -ReleaseDirectory $release -Destination .\build\.qa\offline-windows-amd64-rust-0.1.291
 ```
 
-导出使用同版本的 Linux x64 API、PostgreSQL 镜像和 Playwright 运行时。如果桌面程序动态链接 WebView2，打包脚本会从程序旁边或 Cargo 的输出目录读取 x64 `WebView2Loader.dll`。目录内存在多个不同版本时，可用 `-WebView2Loader` 指定本次构建生成的 DLL。把整个离线目录复制到 Windows 后，用包内的 `start-offline.ps1` 启动。传入 `-ServicesOnly` 可仅启动 API 和数据库。
-
-隔离 Chromium 测试使用本机安装的 Playwright 1.61.1 运行时及临时账号资料。测试覆盖任务启停、任务浏览器和回执。页面来自本地夹具。
+导出离线包：
 
 ```powershell
-$env:ZHISUAN_BROWSER_TEST_ROOT = "$env:LOCALAPPDATA\ZhisuanLocal\PlaywrightRuntime\1.61.1"
-$env:ZHISUAN_BROWSER_TEST_NODE = Join-Path $env:ZHISUAN_BROWSER_TEST_ROOT 'driver\node.exe'
-.\scripts\verify.ps1 -Browser
+.\scripts\export-offline.ps1 `
+  -ReleaseDirectory .\build\.qa\windows-amd64-rust-0.1.291 `
+  -Destination .\build\.qa\offline-windows-amd64-rust-0.1.291
 ```
 
-## 启动 Rust 离线包
+Windows 真机、第三方浏览器和真实平台回执的验收步骤见 [Windows 端交接](docs/windows-rust-handoff.md)。
 
-把完整的离线包目录复制到 Windows x64 机器。在装有 WebView2 Runtime 和 Docker Desktop 的环境中运行包内 `start-offline.ps1`。脚本导入 Linux 容器镜像、启动 Rust API 和 PostgreSQL、校验 Playwright 运行时并打开桌面。传入 `-ServicesOnly` 可以单独启动服务。手动启动步骤见包内 `部署说明.md`。
+## 配置与数据
 
-桌面登录页的「创建账号」用于注册本地账号。Rust API 监听 `127.0.0.1:8788`，`/health` 会检查数据库连接。PostgreSQL 数据保存在 Compose 命名卷中，`docker compose stop` 停止服务并保留该卷。发布时同步更新 `mygo.json` 和 `docker-compose.yml` 的版本号。
+| 项目 | 默认位置或说明 |
+| --- | --- |
+| 本机 API | `http://127.0.0.1:8788` |
+| 健康检查 | `http://127.0.0.1:8788/health` |
+| PostgreSQL | Compose 命名卷 `zhisuan-postgres` |
+| Playwright 资料 | `%LOCALAPPDATA%\ZhisuanLocal\PlaywrightProfiles` |
+| Playwright 运行时 | `%LOCALAPPDATA%\ZhisuanLocal\PlaywrightRuntime\1.61.1` |
+| 飞书通知 | 在「诊断设置 → 通知设置」中保存 Webhook |
+| 版本号 | 同步维护 `mygo.json` 与 `docker-compose.yml` |
 
-如果需要离线构建 API，可使用缓存过 Linux x64 Rust 基础镜像和依赖的 Docker 执行 `./scripts/build-local-api.ps1`。打包完成后，可用 `docker compose up -d --no-build --pull never --wait` 启动已有镜像。
+## 项目状态与边界
 
-## 生产部署与 GitHub Release
+- Rust API 已通过空库部署、重启、迁移和 PostgreSQL 集成验证。
+- Rust 桌面已通过本地回归、前端桥接和 Chromium 隔离夹具测试。
+- 手工 CK 和 BitBrowser 的纯 HTTP 采集路径仍返回 `503`，需要接入平台授权采集接口后才能进行现场验收。
+- 真实账号、平台扣费、参与回执和开奖回执仍需在独立 Windows 测试环境中验证。
+- 当前生产发布流程仍使用现有 Go/MyGo 入口；Rust 生产切换需要单独更新构建路径、客户端配置并完成部署验证。
+- 本项目不隶属于抖音或原软件服务方，不提供账号、邀请码、Cookie 或平台授权。
 
-[Production release](.github/workflows/production.yml) 是现有 Go 生产发布流程，监听 `main` 的推送。本次 Rust 合并只发布源码，使用 `[skip ci]` 跳过自动发布。Rust 生产切换还需更新 API 构建路径、生产 Windows 客户端配置及部署验证。下述部署配置用于参考现有生产流程。
+## 文档
 
-生产 API 地址为 `https://47.102.96.126`。从 GitHub Release 下载并解压 `Zhisuan-Windows-x64.zip`，运行 `start-production.ps1` 即可安装随包提供的 Playwright 运行时并启动客户端。生产客户端连接服务器，Windows 需要 WebView2 Runtime。
+| 文档 | 内容 |
+| --- | --- |
+| [详细实现与验收记录](docs/DETAILED-NOTES.md) | 功能验证、边界条件、构建打包和部署细节 |
+| [产品需求文档](docs/PRD.md) | 产品目标、角色、流程和验收要求 |
+| [原版功能目录](docs/original-feature-catalog.md) | 原软件功能清单与对照信息 |
+| [系统架构](docs/architecture/ARCHITECTURE.md) | 模块职责、依赖规则和技术栈 |
+| [架构决策记录](docs/architecture/decisions/) | ADR-0001 至 ADR-0008 |
+| [Windows 端交接](docs/windows-rust-handoff.md) | 真机构建、第三方服务验收和采集交接 |
+| [最终验收清单](docs/final-acceptance-checklist.md) | 0.1.291 验收记录 |
 
-生产服务器在 `/opt/zhisuan` 运行 [Docker Compose](deploy/production/compose.yml)，业务容器名为 `zhisuan-api`。Go API 通过已有的 Docker 网络连接 `postgres`，使用独立的 `zhisuan` 数据库和 `zhisuan_app` 账号。服务器的 `.env` 配置 `API_HOST`、`IMAGE_REPOSITORY`、`DATABASE_NETWORK` 和 `DATABASE_URL`。GitHub `production` 环境保存 `PRODUCTION_SSH_KEY` 和 `PRODUCTION_SSH_HOST_KEY`，该密钥在服务器仅可调用 `deploy.sh` 执行发布。
+## 参与贡献
 
-[共享 Caddy](deploy/shared-caddy/compose.yml) 在服务器 `/opt/caddy` 独立运行，使用 `caddy` 容器和已有的证书卷。`80` 跳转到 HTTPS，两套 API 共用 `443`。`/fingerbox/` 下的请求转发至 `fingerbox-backend`，其余路径转发至 `zhisuan-api`。两个项目的发布流程分别管理自己的业务容器。更新 Compose、Caddy 配置或部署脚本时，需要同步服务器上对应目录的文件。
+1. Fork 仓库并从 `main` 创建功能分支。
+2. 保持 `frontend -> desktop -> api -> PostgreSQL` 的依赖方向，不绕过 `invoke()` 直接访问 HTTP API。
+3. 提交前运行 `.\scripts\verify.ps1`。
+4. 涉及界面变更时同步更新截图；截图只使用演示数据，并对账号、分组、Cookie、路径、房间号等信息脱敏。
+5. 在 Issue 或 Pull Request 中说明变更范围、验证方式和已知限制。
 
-## 已验证能力
+## 许可证
 
-- 本机注册、登录、退出和账号数据隔离。本地账号与原软件账号相互独立；没有原服务邀请码，也不代表获得原服务授权。密码用 bcrypt 存储，会话凭据保留在桌面主进程，不暴露给页面。
-- 任务模板创建、编辑、列表、复制和删除；诊断设置及本地 JSON 读写。
-- 账号模板列表为空时，首次读取会生成小包、大包和红包三套内置模板。已有模板的账号继续使用保存的模板。至少保留一套模板。
-- 模板发生版本冲突时，当前草稿保留。点「刷新」并成功读取列表后，编辑器会载入所选模板的最新版。如果该模板已删除，编辑器改为显示列表首项。保存成功后继续选中保存的模板。
-- 保存或重命名已有模板后，使用该模板的等待窗口会载入最新版。分房回包在途时，当场按此前的配置执行。接收分房结果后同步的等待设置可用于当场开奖。已开始的开奖后倒计时按原截止时间运行，下一次分房使用最新版模板。
-- 福袋模板表单可设置类型、交替方式、自定义节奏、轮次时长、参与次数及钻石消耗上限。`lotteryBagScope`、`bagMixStrategy` 和 `bagMixPattern` 支持原版 `{ "value": ..., "label": ... }` 写法和直接值。表单编辑保留模板里的其余字段。
-- 红包和福袋都可设置本轮运行时长、参与次数及对应的休息时间。红包沿用原模板两个预算的 `free` 字段，适用于所有红包子类型。两类任务均按账号总上限、适用的钻石消耗、轮次额度、本轮中奖条件的顺序检查。福袋先检查时长额度，红包先检查参与次数额度。
-- 「福袋筛选」使用原版模板的剩余时间范围、在线人数上限、最少包数和初筛概率字段。新模板默认剩余 70–120 秒，关闭自定义范围时使用 40–600 秒。人数和包数限制默认关闭，初筛概率默认启用且为 10%。初筛和二筛在编辑器中使用百分数，模板和分房请求以小数保存阈值。
-- 福袋和红包模板的「账号总上限」可设置总参与次数、总运行时长和总中奖。达到上限会结束整个任务。时长按分钟设置并跨轮累计，空闲休息时间不计入。新模板的运行时长和参与次数上限默认启用，阈值各为 999。总中奖默认关闭。
-- 仅粉丝团福袋使用 `spendDiamond`、`cycleSpendDiamond`，全付费红包使用 `redBagSpendDiamond`、`cycleRedBagSpendDiamond`。同时达到总额和单轮额度时优先显示总额已到。真实平台回执仍待验收。
-- 登录后进入「任务工作台」。在账号窗口选择已保存模板，点击「分配任务」绑定后点击「开始任务」；采集未运行时先准备并启动采集，成功后才启动任务。模板页分开显示列表和编辑区，定时计划结果在任务工作台查看。任务默认按启动时的模板配置执行，可停止，本地服务重启后继续处理尚未完成的任务。原版没有独立测试抽屉，自 0.1.289 起已移除本机测试抽屉、测试参与记录和「启动测试」入口。
-- 「账号与分组」在本机数据库保存当前工作台账号的分组和浏览器窗口。Rust 桌面用 Playwright 启动包内 Chromium，每个账号使用独立的持久资料目录。首次打开需要在新 Chromium 窗口内登录。浏览器资料保存在 `%LOCALAPPDATA%\ZhisuanLocal\PlaywrightProfiles`，改名、移动分组、关闭和重开均使用同一资料。移除窗口只移除工作台记录。福袋任务使用所选账号窗口的浏览器资料。
-- 一批候选全部被筛掉时，福袋或红包任务会显示「暂无符合条件的候选，等待匹配」。等待分房期间保留旧候选的跳过原因，临时任务的休息截止继续有效；后续使用最新已保存模板重新分房。
-- 手动停止或定时时段结束时会把待参与的候选标为跳过，并清除休息计时。已有参与回执会保留，尚无开奖结果的记录显示「已登记，开奖未确认」。已确认的结果继续按原状态显示。
-- 模板改动在任务运行中按原版快照语义处理：已在途的分房按启动时配置执行，接收分房结果后同步的等待设置可用于当场开奖，下一场使用最新已保存模板。福袋与红包切换后，账号总参与、中奖及运行时长从新类型当前累计值重新起算。
-- 临时休息模板在启动时保存快照；进入休息时按该快照执行，提前结束可在截止前继续，达到截止恢复主模板。替换临时模板或调整休息时长按原版的下一场和原休息起点规则处理。
-- 原版没有「本机福袋与红包测试任务」抽屉、测试参与记录、同步模板或批量同步模板入口；自 0.1.289 起已删除这些额外界面，只保留原版已有的分配任务和开始任务。
-- 新开福袋轮次按原版生成槽位随机种子，用于「按比例」策略。种子随任务保存，服务重启后沿用该轮的种子和累计量。
-- 在模板编辑器选择「红包」，可设置钻石红包、礼物红包或全部红包，再勾选子类型。切换范围会按原版重置对应的子类型选项。保存后在账号窗口通过「开始任务」运行。旧模板的 `taskType`、`redBagRange`、`redBagSubTypes` 和其他字段继续保存在 JSON 中。全付费红包检查单轮及总钻石消耗上限，已登记的参与会先结算。
-- 红包分房优先使用模板中明确选择的有效子类型。没有有效选择时，使用所选范围的默认子类型。剩余时间总开关统一控制最短和最长时间。关掉总开关或导入缺少总开关的旧模板时，分房按 40–300 秒筛选。
-- 「红包单份均值范围」可分别设置下限和上限，边界值允许登记，留空代表该端不限。新建红包模板默认启用，下限为 5 个钻石。分房与回放记录保留每个红包的单份均值和范围筛选结果。
-- 红包模板还支持最少包数、总价值范围和剩余时间范围。新建时包数限制关闭，启用后的初始最少包数为 1。总价值下限默认 80，剩余时间默认 40 至 180 秒。分房与回放记录保留相应指标和跳过原因。
-- 福袋和红包模板的「轮次设置」可限制本轮中奖次数或连续未中奖次数。新建模板的两项默认关闭，阈值均为 1。启用后按本机已开奖的参与计算，跳过的活动不计入，中奖会清空连续未中奖次数。
-- 循环执行默认最多 999 轮，关闭上限后可持续运行，用户可以停止。达到时长、参与次数、中奖或连续未中奖阈值时，按各自的休息设置等待，时间单位为分钟。已达到总轮数时直接完成。休息截止时间保存在 PostgreSQL，服务重启后按原定时间继续。早期本地模板缺少循环字段时仍沿用单轮行为，启用「限制循环执行轮数」并保存即可写入循环配置。
-- 在「本轮休息类型」选择「休息期间执行临时任务」，再选当前本地账号的已保存模板。休息期间按启动时保存的临时模板快照运行，提前结束可在截止前继续运行，达到截止时间恢复主模板。主模板轮数和临时活动分别显示。被选模板无法解析时按普通休息执行。
-- 同类型临时任务的参与、中奖、实际运行时长和钻石消耗计入主任务的账号总量。福袋与红包各自累计。临时任务自己的总参与、中奖和时长条件从本次休息开始计算，总消耗使用该类型的账号累计值。
-- 本机采集服务通过 `POST /api/v2/addLiveRoom` 和 `POST /api/v2/checkLiveRoom` 接收活动与检查是否需要查房间详情。请求使用本地账号会话。提交的 `lotteryList` 或 `redBagList` 条目包含 `webRid`、对应的 `lotteryId` 或 `redBagId`，以及以 Unix 秒表示的 `endTime`。查重时发送 `lotteryWebRidList` 和 `redBagWebRidList`，`data` 按类型返回当前账号没有未结束活动的房间 ID。至少剩 60 秒的活动按账号、类型和活动 ID 去重保存。上传可包含 `roomId`，福袋可包含在线人数、袋数、参与人数 `joinTotal`、奖品总量 `prizeCount` 和每包均值 `average`。匹配结果会返回这批已保存的指标。同一活动的对外房间编号、已有内部房间编号、结束时间和活动类型一致时，重复提交可补齐缺失字段。独立采集器在查重时会重新查询缺少执行字段的旧记录，以便补齐后用于自动分房。
-- 采集详情页打开直播间后，独立 Playwright 会监听该网页发出的入房、福袋详情及红包列表请求。收到同一房间的有效响应后，将活动编号、开奖时间和已识别的筛选字段提交本机采集服务，供当前账号的模板使用。福袋分房响应也能返回采集到的奖品名称 `lotteryName`、奖品类型 `lotteryType` 和开始时间 `startTime`。红包支持三种钻石子类型和三种礼物子类型。钻石红包从第三项标签读份数，礼物红包从第四项读份数。奖品总量除以有效份数后四舍五入，作为单份均值提交。红包上传也接受原版份数字段 `luckyCount` 和均值字段 `average`，用于补入工作台字段缺失的值。 同一详情响应内出现重复红包编号时，按原版上传行为采集第一条有效记录。
-- 原版没有独立的采集页面、活动下发或场次批次步骤。「直播间采集」是面板顶部工具条，用于手动开始/停止采集、CK 管理和线程数；点击「开始任务」时，如果采集未运行，程序先准备采集并启动，成功后才派发直播任务。采集线程内部读取 CK、首页活动标记和详情回包，活动详情不是用户前置输入。本机没有「直播间（手动）」独立采集页，也没有活动下发/活动批次/场次批次入口。
-- 采集范围默认包含福袋和红包，采集线程数默认 5，可设为 1–5。运行中的范围修改从下一轮生效。停止采集会关闭采集器打开的页面，并保留用户先前打开的账号页面。
-- 采集器读取首页活动标记后在本机查重，再并行核实房间；同一房间的两类活动共用详情页。详情页导航上限为 15 秒，活动详情、内部房间号和活动编号核对通过后才入库。首页遇到临时断连或 HTTP 5xx 时等待 2–5 秒重试；查重临时失败约 20 秒后重试，入库临时失败约 41 秒后重传。至少剩余 60 秒的活动才进入本机匹配。
-- 单个采集详情页关闭或崩溃时，其他详情页会继续核实队列里的房间。退出页手里的房间如果仍有效，后续发现时可以重新核实。采集首页或全部详情页退出时，采集器结束并关闭它打开的页面。
-- 同一次首页发现中，收到第一批活动标记后继续接收最多 5 秒。各批福袋和红包按类型去重。同一公开房间号对应了多个内部房间号时，进入房间后必须从网页核对内部编号。
-- 自动采集详情页在房间打开后的前 12 秒查找活动信息图标。图标暂时无法点击时会在这个时限内重试。已有相关详情请求等待响应的房间，可以继续等到第 20 秒。活动编号和房间身份核对通过后才入库。
-- 采集首页遇到临时断连或 HTTP 5xx 时，采集器等待 2–5 秒再打开首页。列表请求遇到同类故障时，先留出时间接收后续有效列表或使用页面上可见的直播间链接，然后在仍无候选时重新打开首页。首页 HTTP 403 会结束采集并显示错误。停止采集会取消待执行的重试。
-- 本机查重暂时失败后，采集器等待约 20 秒再刷新首页并核对活动。入库暂时失败时，采集器保留该房间已读到的活动及原编号，约 41 秒后重传。重传前复核活动至少还有 60 秒。停止采集时取消等待中的重传。
-- `POST /api/manager/assignRoom` 使用当前本机账号的 `windowId` 和 `templateId`，从已采集的福袋和红包中筛选候选。响应以窗口编号字符串作为 `requestId`，返回严格匹配 `STRICT_MATCH`、调剂匹配 `ADJUSTED_MATCH` 或暂无匹配 `NO_MATCH`。自动分房只使用已取得内部房间编号的活动。
-- 福袋和红包模板都可在「分房方式」选择「随机分房」。本机按模板筛选候选并核对房间名额，随后按所选账号执行浏览器流程。自动分房遇到本机服务短时不可用、回复格式无效或可重试的分房错误时，按 5、10、20、30 秒重试，之后保持 30 秒间隔。正常匹配或无匹配回包都会重置间隔。定时和临时任务的截止时间优先。
-- 单账号、批量和定时直播任务在自动分房与参与登记时均使用模板的同房账号数上限。一个窗口在同一房间的多条未过期记录只占一个名额。仅查看房间的手动分房不占名额。
-- 在任务工作台选择模板并点击「绑定所选窗口」，可为各账号窗口保存模板。所选窗口中已有绑定时，「按窗口模板启动」按各自配置开同一批任务，可混合福袋和红包，批内未绑定的窗口使用列表首个模板。删除模板时，受影响的绑定改用首个可用模板。运行中重新绑定会通过现有模板同步应用，并按场次状态立即生效或等待结算。
-- 退出登录时，本机服务在同一事务内结束该会话手动启动的福袋与红包任务并注销会话，已打开的账号窗口继续保留。重新登录后可重新打开本人账号对应的窗口。退出桌面工作台会关闭它管理的窗口。新版桌面异常退出后，用同一 Windows 桌面资料和工作台账号重新登录时也会收尾上次留下的手动任务。已记录的参与和开奖结果可继续查询。较早版本或直接 API 创建且未关联桌面资料的任务可从工作台停止。
-- 免费福袋任务在参与前使用当前房间返回的最新活动详情再次核对条件。条件 3 和 6 确认为免费，粉丝团以及无法确认类型的活动会跳过参与。
-- 「任务工作台」把按分组显示的账号窗口与模板、分房和任务状态放在同一页。可单独勾选窗口或勾选分组，一次打开或关闭所选的 Playwright 浏览器。Rust 桌面按账号资料目录串行处理同一窗口的操作。一个窗口的页面加载期间，其他窗口和本机接口可以继续工作。分房时选择一个窗口。管理分组有独立入口。窄窗口会把账号栏移到任务区上方。
-- 「背包清理 · 仅探测直播间」按所选账号窗口读取直播间标题、主播、房间编号和网页编号。填写抖音直播间地址后可设置并发和结束关窗。探测过程中点「停止探测」会让当前窗口收尾，排队窗口不再启动。
-- 「分配直播间」按所选模板的首轮条件查询当前账号已采集的活动。没有匹配或详情待补齐时，每隔 5 秒复查本机数据库。可点击「停止等待分房」，切换账号或模板也会结束本次等待。匹配到唯一房间时，桌面再次核对匹配结果，再用所选账号的 Playwright 专用任务标签打开房间和福袋或红包面板。后续分房复用该标签。浏览器导航失败时，会为下一次分房尝试更换标签。福袋面板可读取页面显示的倒计时、参与人数和福袋数量。直播网页返回当前房间的有效福袋编号时，桌面据此核对派发的福袋。如果编号已更换，跳过原活动并重新分房。如果编号一致且面板显示「已参与」，桌面会显示该状态。红包面板等待内嵌框架中的内容加载。候选不确定、活动过期、房间跳转或面板打不开时显示状态。面板显示参与需要评论时会提示。
-- 「启动福袋」接受全部、仅免费和仅粉丝团模板。勾选多个窗口时可整批开始和停止，各窗口分别显示进度与结果。程序从本机采集表匹配活动，在各自的 Playwright 任务标签核对房间、福袋编号、开奖时间和参与条件。福袋和红包模板的「同一直播间最多账号数」默认为 1，可设为 1–20。多窗口分房和参与登记按账号窗口核对该上限。符合条件时，通过福袋面板的「一键发评论参与福袋」控件发送参与评论。面板的「已参与」和开奖提示按场次保存在 PostgreSQL。同一账号窗口的同一福袋只登记一次，活动发生变化或页面缺少确认时会显示「未确认」并结束该任务。
-- 发送参与评论后，如果福袋面板仍开着且约 1.5 秒后仍没有「已参与」，工作台会在核对同一场次后点一次福袋图标刷新面板。如果图标点击关闭了面板，会重新打开以读取回执。评论在这段流程只发送一次。
-- 工作台从确认「已参与」的面板读取福袋开奖和奖品。开奖时主动重开面板后，如页面生成了新面板，工作台会等该次重开后的详情确认同一福袋。换场或无法核对时，历史仍保留已确认的参与，开奖状态记为「未确认」。
-- 「全部」模板按所选策略和分项时长或次数额度切换免费与粉丝团场次。分房和登记使用同一个轮次状态，本地服务重启后沿用已保存的槽位、游标与种子。分项额度关闭时，两类福袋均可匹配。钻石额度用完后，可继续执行额度允许的免费场次。
-- 粉丝团模板在需要新加入、且当前控件明确显示 1 钻时，先在本机核对单号和单轮额度并登记预算。点击加入后最多等待 30 秒识别评论参与按钮，活动和任务的截止时间优先。已是成员的场次可以直接评论参与。仅在看到同一场活动的「已参与」后，日报才计入这笔消耗。该流程已在隔离环境验证，平台实际扣费和回执待验收。
-- 模板可以设置进入直播间后开面板的等待范围。福袋可按面板倒计时卡秒参与，新建福袋模板默认 8–12 秒。旧模板缺少卡秒字段时保留原有执行方式。启用卡秒后，倒计时缺失、等待中更换活动或活动到期的场次会跳过。
-- 福袋模板可分别设置免费和粉丝团的二次筛选概率。打开面板后读取三次数据，取有效倒计时居中的样本，用福袋数除以参与人数与当前阈值比较。低于阈值时等待下一场。新建模板的两个默认阈值均为 0.05，已有模板按保存的设置执行。
-- 福袋和红包的连续任务可设置「开奖后等待」。明确的开奖结果先入库，等待结束后再按设置关窗、重新分房或开始轮次休息。福袋或红包已确认参与且到达开奖时间后，活动详情明确清空时，桌面仍在原参与面板等待结果。提前清空、面板被替换或出现另一场活动时，原场次保留为「未确认」。中途停止时保留已保存的开奖结果。连续任务自然结束时保留账号浏览器。新建模板默认启用 10–20 秒。
-- 选择红包模板后，同一入口变为「启动红包」，支持单窗口和批量启停。Playwright 核对房间及唯一尚未结束的红包，找到内嵌面板里的「抢」控件后提交领取。抢包控件消失且登记时核对的原面板显示倒计时时，工作台登记参与。明确的到账或未中奖提示由同一面板读出，钻石数量和礼物件数分别保存。面板被替换时保留此前已确认的参与，缺少同场证据的结果记为未确认。候选更换或有多场同时显示时等待重新分房。已点击后失去面板或未看到参与确认时，结果显示「未确认」。真实平台参与与开奖仍待现场核对。
-- 自动红包点图标后，每次最多等框架内内容 5 秒，间隔约 2 秒，最多点击 3 次。打开后最多等面板可读 20 秒，再分别等「抢」控件挂载和显示，各最多 10 秒。活动截止、停止任务和面板更换会中止对应等待。
-- 自动福袋和红包先为所选账号启动独立 Playwright Chromium 的任务标签，再开始请求分房。没有候选房间时保留标签等待，浏览器启动失败时在对应任务显示错误。
-- 等待候选时，空白任务页打开直播首页。任务状态根据该账号的页面发出的资料查询显示「账号窗口已连接」或「请检查账号是否掉线」，供单窗、批次及定时任务查看。只在当前桌面进程保留状态。
-- 「开始采集」使用自己的 Playwright 窗口，采集状态同时显示该窗口的登录情况。采集窗口从未登录恢复连接后，当前批次结束即重新找房。公开直播间仍按收到的活动数据采集。
-- 入房请求返回 HTTP 5xx 时，采集保留已核实的内部房间号。尚无成功的入房响应时，仍可用首页中无冲突的房间号核对当前页面返回的有效活动。明确拒绝或房间号冲突时跳过不相符的活动。
-- 红包模板可以单独启用领取前的面板剩余时间复核，新建模板上限为 90 秒。工作台在登记前和点击前读取面板，超过上限或明确显示「红包已过期」时跳过。分房时的剩余时间筛选仍按各自的模板字段执行。
-- 活动进入领取阶段后，普通钻石、送小心心和普通礼物红包会按模板复核面板总值、份数和均值。人气和团粉红包在领取阶段复核面板总值。启用的面板条件不满足时跳过该场，钻石预留在面板条件通过后执行。
-- 红包领取前，用最新网页响应复核子类型。送小心心、人气票和灯牌需要页面显示当前场次的送礼条件和 1 钻报价，再核对红包单号与单轮额度。「今日已送过灯牌」且无当前报价时可按零消耗处理。仅有「本小时已送人气票」时等待明确的当前条件。日报分开统计确认的红包和福袋消耗。
-- 送小心心和送人气票点「抢」后，如果同一面板弹出送礼确认，会复核当前活动、送礼类型及 1 钻报价。确认按钮唯一且尚未出现参与倒计时时，最多点击一次。收到同一场次的参与倒计时后才确认参与和消耗。
-- 团粉红包点「抢」后，如果出现新的粉丝团任务面板，会在已入团的任务列表核对唯一的「送灯牌」任务及 1 钻报价。送出后，等同场次的红包面板显示「今日已送过灯牌」、当前无报价且奖品总值一致，再点一次「抢」。确认参与和消耗仍以该场次出现参与倒计时为准。
-- 普通钻石红包、普通礼物红包和点赞红包在领取前按同一场次的面板重新分类。面板仍要求点赞时跳过，显示「红包价值」时按普通礼物红包检查。模板须同时允许分房类型和面板确认的类型，金额、份数和均值须满足已启用的筛选项。点击前再次核对面板条件。普通红包按零钻消耗登记。自动完成点赞和真实平台回执仍待验证。
-- 每场开奖并完成配置的等待后，程序按当前模板检查账号总上限、本轮时长与参与次数，以及本轮中奖和连续未中奖条件。空闲休息时间不计入运行时长。连续执行已在隔离直播间联调，真实平台现场回执待验收。
-- 直播任务也可使用「休息期间执行临时任务」。支持在福袋和红包模板之间切换，使用启动时保存的临时模板。同类型的临时参与、中奖和运行时长计入主模板的账号总量，其轮次单独计算。不同类型的场次按实际类型记录。临时模板提前结束一轮可继续执行，达到自身账号上限后等待主模板恢复。达到休息截止时，已发出的分房可完成当场参与、开奖和开奖等待，随后恢复主模板。定时计划和手动停止按各自的停止时点结束。找不到可执行的临时模板时，使用普通休息。
-- 直播任务运行时，勾选账号窗口并在「同步所选窗口」选择主模板或当前临时模板，可同步已保存的免费福袋或红包模板。活动已登记时，新模板在该活动结算后应用。切换类型时重新起算账号上限，切回时恢复同一轮内原类型的用量。同步主模板时，休息截止按原起点重算。同步当前临时模板沿用原休息截止，后续休息使用主模板配置的临时模板。
-- 每次进入新的休息时段，临时任务会重新起算本次的账号上限和轮次用量。此前的临时参与、中奖和实际运行时长按活动类型保留。批量停止和定时结束也会保存截至停止时刻的临时任务用量。
-- 福袋中奖时，同一事务保存场次结果和「历史记录」中的中奖明细。明细按账号窗口和活动编号去重，按页面已识别的奖品及数量汇总。领奖面板先等待实物名称最多 3 秒，再等待钻石文案最多 3 秒。两段均未取得详情时，中奖历史按原版保存「未知物品 ×1」，到账统计以已确认奖品字段为准。既有历史中的缺失数量继续显示「未记录」。
-- 本机 Rust API发生临时连接或响应错误时，分房按 5、10、20、30 秒逐次重试，之后每 30 秒重试一次。恢复查询并确认暂无匹配后，回到每 5 秒检查一次。模板更新生效时，对应窗口重新分房，再遇到临时错误从 5 秒重试。等待中的重试可随分房一起停止。
-- 直播间跳转失败、页面换房、活动过期或无法确认福袋或红包面板时，本次分房继续等待其他活动。失败活动的编号保留到该活动结束，取消或重新开始分房会清空这次等待记录。
-- 直播间出现滑块验证时，自动任务结束当前账号窗口的执行并提示检查。已经确认参与的场次保留回执，结果标记为「未确认」。手动分房遇到该页面时会显示验证提示。
-- 分房后的导航默认等待页面完整加载，最多 30 秒。当前工作台账号可在「诊断设置」里分别配置 `lotteryRoomLoadTimeoutSeconds` 和 `redBagRoomLoadTimeoutSeconds`。查找福袋和红包图标可分别通过同页的输入框配置，默认各 10 秒。自动福袋点击图标后，每次最多等面板 5 秒，中间隔约 2 秒，最多点击 3 次；图标查找失败或面板始终打不开时继续分房。福袋面板打开后，最多等待 30 秒识别评论参与按钮。各项均使用正整数秒，活动截止时间优先。网页返回 HTTP 错误时，工作台会显示状态码。
-- 在「诊断设置」中勾选「暂停直播视频并收起礼物栏和评论区」并保存。之后自动分配的福袋和红包任务页会暂停视频、收起礼物栏和评论区，也会处理页面稍后加载的这些内容。默认关闭。
-- 在「诊断设置」中勾选「开奖后关闭账号浏览器」并保存，之后自动任务在保存明确的中奖或未中奖结果后关闭执行该场活动的账号浏览器。连续任务回到等待分房，下次匹配时重新打开。默认关闭。
-- 「诊断设置」的「通知设置」可按当前本机账号保存飞书机器人 Webhook，并分别开启福袋与红包的中奖通知。点击「发送测试消息」会使用当前输入的地址，可以在保存之前测试。中奖推送在新中奖记录入库后触发。 [飞书自定义机器人使用指南](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot?lang=zh-CN)
-- 飞书通知可分别开启直播定时任务的启动、结束和结束统计。仅开启结束统计时，也会在计划结束后收到包含本次参与、中奖、钻石获得及消耗的通知。
-- 可分别设置飞书日报的北京时间和范围。默认 20:00，范围可选今日、昨日、近 3 天和近 7 天。
-- 验证码和账号掉线提醒可分别开启。账号持续掉线期间只提醒一次，检测到恢复在线后再次掉线会重新提醒。
-- 在「诊断设置」配置「窗口账号掉线后」。默认停止并关闭窗口，也可停止并保留窗口或继续任务。较新在线状态会使较早的掉线响应失效，已经确认的参与回执会保留。
-- 在「诊断设置」配置「出现滑块验证码后」。默认停止并关闭窗口，也可保留当前窗口或跳过当前活动继续分房。两种停止模式可触发已开启的验证码提醒，事前确认并保存的参与回执会保留。
-- 在「诊断设置」配置「参与付费福袋余额不足时」。默认停止任务并关闭账号窗口，也可保留窗口或换房继续。停止时可通过「通知设置」开启独立的「钻石余额不足提醒」。
-- 原版没有「直播间（手动）」独立采集入口。需要手动查看房间时只打开官方直播页面，不因此启动活动采集；采集由面板工具条或开始任务触发。任务分房会继续等待完整页面并检查活动面板。直播页面需要联网。
-- 「定时任务」按北京时间每天启动所选模板，新建计划默认 09:00–11:00。计划使用已配置的本机账号分组，到点为分组内可用的各账号窗口派发免费福袋或红包任务。桌面须保持打开并登录，直播账号需在各自的 Playwright 窗口登录。原版计划卡片只有启用、编辑和删除，自 0.1.289 起已移除「查看任务」「查看直播窗口」和执行方式标签。超过 25 秒没有桌面接收时跳过本时段，桌面连接中断超过 30 秒时停止。
-- 计划按分组编号保存，改名后仍关联原分组。计划限当天时段，同一分组的启用时段不得重叠。分组已移除或没有可运行的窗口时记为跳过。到结束时间自动停止，保留已登记的参与和已确认的奖品。编辑同组同模板计划的结束时间会更新现有任务。已错过的时段会跳过，API 重启时正在运行的定时时段标为中断。计划保存在本机 PostgreSQL。
-- 定时任务只能选择明确标记为福袋或红包的模板。已保存的计划如果在启动时引用了缺少类型或类型无效的模板，会跳过本次运行并保留计划，编辑后可重新选择模板。
-- 运行中重排分组顺序、修改名称或调整时段时，原任务继续执行到新的结束时间。更换模板或分组成员时按新配置调度。已完成的计划可通过修改时段重新调度，旧运行记录保存在 PostgreSQL。计划的启停通过列表按钮操作。
-- 「统计」可切换「数据」「中奖」和「送礼」，按分组、窗口和日期查询并翻页。「数据」按日期或账号汇总。「中奖」和「送礼」可使用关键词筛选。以北京时间计，参与归入确认日，中奖及奖品归入开奖确认日。
-- 直播日报分别汇总已确认的参与、中奖、钻石和实物件数。「红包钻石及礼物折算」汇总到账钻石与按启航 2.0.6 随包礼物表计算的礼物价值。同名礼物采用表中第一条记录，查不到价格时仍保留中奖明细和礼物件数。直播活动的钻石支出仍显示「未记录」。
-- 中奖和送礼的表格底部显示符合当前筛选条件的汇总。送礼钻石合计使用有效的原始 `unit_diamond` 字段。
+仓库暂未附带 `LICENSE` 文件。使用、分发、商业授权或二次发布前，请先与仓库作者确认。
 
-## 源码与参考
+---
 
-- 发布构建使用 `frontend/web/`、`backend/rust-desktop/` 和 `backend/rust-api/`。Go 桌面代码用于原版行为对照。
-- 原始样本和已提取证据位于本项目之外的 `../reverse-engineering/`，包括 `app/resources/app.asar`、`src/` 和 `qihang-legacy-reference/`。
-- REA 证据 `ev_18232c88cf41c47879bb9af2dfbbb58fd6ecbeb627a5516ecad20d8683917e2d` 只覆盖选定的三个源文件，不能证明全部服务已复刻。
-- 礼物明细字段由 REA SQLite 证据 `ev_ae41113d61b9269b48eac4f6e7d29bcafb248c8de3479a9b79ea939fdbaae64d` 核对；统计口径为本地实现，不等同于已验证与原版在线报表逐项一致。
-- 中奖汇总结合原版的 `controller/history/getWinningDetailSummary` 入口和 REA SQLite 证据 `ev_f799b91301db491256900ca542b6ad147e10e16e4d3c8c82609080efa912e803` 的奖品、数量、类别和时间字段实现；本机原表无数据，无法据此确认原版汇总口径逐项一致。
-- 任务执行边界由 REA 应用静态图 `ev_9a2cd83cf4ae5c9e67e08437a2bc62aed5f196cc5ab899d676e407d21ec3aa6f` 核对。分析选取了三个任务/采集入口文件，不能据此认定已验证原版运行行为或外部依赖已消除。
-- 手动直播入口对应原版单独的浏览器入口职责。REA 包内证据 `ev_3c9bc2acb2e9e3c748c63e05aecebda16f566e2c378f2c440adeee68563290dd` 确认了渲染、桥接与主进程样本位置；解码记录中的 `controller/browser/openBrowser` 和 `controller/browser/openAccountBrowser` 不足以证明原版浏览器实现或自动参与已复刻。
-- 福袋轮次计算对照 `LotteryBagPlan.jsc` 的 `evaluateLotteryBagRound`。真实模板预算输入和旧版测试输入经独立 Go/PostgreSQL 环境逐项验证了 2,824 组状态，覆盖四种策略、槽位切换、轮次结束与累计量。验证范围是本地轮次决策。
+## Star History
+
+以下是项目在 GitHub 上的 Star 增长趋势，图表由 Star History 实时生成。
+
+如果图表未加载，可打开 [Star History 动态页面](https://star-history.com/#ShuaiLeiLu/DY_luckybag&Date) 查看。
+
+<p align="center">
+  <a href="https://star-history.com/#ShuaiLeiLu/DY_luckybag&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ShuaiLeiLu/DY_luckybag&amp;type=Date&amp;theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ShuaiLeiLu/DY_luckybag&amp;type=Date" />
+      <img alt="GitHub Star History" src="https://api.star-history.com/svg?repos=ShuaiLeiLu/DY_luckybag&amp;type=Date" width="100%" />
+    </picture>
+  </a>
+</p>
