@@ -305,8 +305,22 @@ pub(super) async fn filter_used(
     .bind(owner)
     .bind(now)
     .bind(window)
-    .bind(room_ids)
-    .fetch_all(db)
+    .bind(&room_ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let assigned = sqlx::query_as::<_, (String, i64)>(
+        "select match_assignment->>'webRid',window_id from live_lottery_tasks
+         where user_id=$1 and window_id<>$3 and status in ('waiting','prepared','joined')
+           and match_assignment is not null
+           and coalesce((match_assignment->>'settled')::boolean,false)=false
+           and (match_assignment->>'endTime')::bigint>$2
+           and match_assignment->>'webRid'=any($4)",
+    )
+    .bind(owner)
+    .bind(now)
+    .bind(window)
+    .bind(&room_ids)
+    .fetch_all(&mut *db)
     .await?;
     let mut own = HashSet::new();
     let mut occupied: HashMap<&str, HashSet<i64>> = HashMap::new();
@@ -318,6 +332,9 @@ pub(super) async fn filter_used(
         } else {
             occupied.entry(web).or_default().insert(*used);
         }
+    }
+    for (web, used) in &assigned {
+        occupied.entry(web.as_str()).or_default().insert(*used);
     }
     rooms.retain(|room| {
         !own.contains(room.id.as_str())

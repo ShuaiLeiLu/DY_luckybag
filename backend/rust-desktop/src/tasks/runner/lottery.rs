@@ -314,6 +314,13 @@ impl Round<'_> {
                         self.room.lottery_id,
                         response.revision
                     ));
+                    if stage == Stage::Waiting
+                        && body.is_some()
+                        && info.is_none()
+                        && observation.current_detail(response.revision)
+                    {
+                        return Observed::Unconfirmed(stage, "当前直播间福袋已结束或已更换");
+                    }
                     if stage == Stage::Joined && !matching && !cleared {
                         return Observed::Unconfirmed(stage, "未在当前福袋面板确认开奖");
                     }

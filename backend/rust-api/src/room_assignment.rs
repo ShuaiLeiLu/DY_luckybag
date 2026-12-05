@@ -90,6 +90,14 @@ async fn assign_room(
         tracking,
     } = request;
     let get = |key| input.get(key).unwrap_or(&Value::Null);
+    if tracking {
+        sqlx::query(
+            "select pg_advisory_xact_lock(hashtextextended('live-lottery-assign:'||$1::bigint::text,0))",
+        )
+        .bind(user.id)
+        .execute(&mut *db)
+        .await?;
+    }
     let mut previous_match_message = None;
     let (config, scope) = if let Some(task) = live {
         let task = read_task(db, user.id, window, task, tracking)

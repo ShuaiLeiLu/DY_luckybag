@@ -343,14 +343,10 @@ impl Participation {
                     .click(LotteryControl::Icon, Some(revision), &deadline)
                     .await
                 {
-                    return if observation
-                        .panel()
-                        .await
-                        .is_some_and(|panel| panel.verification)
-                    {
-                        Next::Verification
-                    } else {
-                        Next::Skip("检查参与状态失败")
+                    return match observation.panel().await {
+                        Some(panel) if panel.verification => Next::Verification,
+                        Some(panel) if panel.joined => Next::Joined(now_millis()),
+                        _ => Next::Skip("检查参与状态失败"),
                     };
                 }
                 self.reopened_at = Some(now_millis());

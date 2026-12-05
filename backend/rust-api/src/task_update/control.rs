@@ -81,6 +81,7 @@ pub(super) async fn apply(
                 settlement::abandon(db, task, now).await?;
             }
             if mode == "ignore" {
+                task.assignment = None;
                 task.release();
                 task.message = format!("{reason}，跳过当前活动并继续分房");
             } else {
