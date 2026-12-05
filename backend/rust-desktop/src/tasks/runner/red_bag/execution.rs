@@ -315,7 +315,16 @@ impl<'a, 'round> Worker<'a, 'round> {
                 last_claim_count = state.claim_count;
                 last_claim_visible = state.claim_visible;
                 last_parts = state.parts.clone();
-                if state.claim_count == 1 {
+                if state.claim_count == 0
+                    && state.parts.iter().any(|part| part.contains("红包已抢光"))
+                {
+                    diag::record(format!(
+                        "rb_sold_out task={} web_rid={} parts={:?}",
+                        self.round.work.member.id, self.round.room.web_rid, state.parts
+                    ));
+                    return Err(Fault::Unconfirmed("红包已抢光"));
+                }
+                if state.claim_count >= 1 {
                     let until = *ready_until.get_or_insert_with(|| {
                         self.expiry.min(Instant::now() + Duration::from_secs(10))
                     });

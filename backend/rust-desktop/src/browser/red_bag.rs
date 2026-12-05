@@ -15,6 +15,7 @@ const PANEL: &str = ".scale_container";
 const PANEL_VISIBLE: &str = ".scale_container:visible";
 const CLAIM: &str =
     r#"x-view.snatch_button_container[accessibility-label="抢"][user-interaction-enabled="true"]"#;
+const CLAIM_VISIBLE: &str = r#"x-view.snatch_button_container[accessibility-label="抢"][user-interaction-enabled="true"]:visible"#;
 const FAN_SHELL: &str = "#RightPanelLayout iframe:visible";
 const FAN_GATE: &str = ".fansclub-before .bottom-btn-text:visible";
 const FAN_ROW: &str =
@@ -70,6 +71,10 @@ impl Element {
 
     async fn find(&self, selector: &str) -> Option<Self> {
         Self::select(&self.driver, &self.id, selector).await
+    }
+
+    async fn find_first(&self, selector: &str) -> Option<Self> {
+        Self::select_first(&self.driver, &self.id, selector).await
     }
 
     async fn read<T: DeserializeOwned>(&self, expression: &str, value: Value) -> Option<T> {
@@ -343,8 +348,12 @@ impl RedBagPanel<'_> {
         trial: bool,
         current_deadline: impl Fn() -> Option<Instant>,
     ) -> bool {
-        let Some(control) = self.panel.find(CLAIM).await else {
-            return false;
+        let control = match self.panel.find_first(CLAIM_VISIBLE).await {
+            Some(control) => control,
+            None => match self.panel.find_first(CLAIM).await {
+                Some(control) => control,
+                None => return false,
+            },
         };
         let (room, panel) = tokio::join!(self.room.snapshot(), self.read());
         if room.is_some_and(|room| !room.verification)
@@ -378,8 +387,8 @@ impl RedBagPanel<'_> {
         if !self.current() {
             return None;
         }
-        let dialog = self.panel.find(DIALOG).await?;
-        let control = dialog.find(CONFIRM).await?;
+        let dialog = self.panel.find_first(DIALOG).await?;
+        let control = dialog.find_first(CONFIRM).await?;
         RedBagGift::capture(self, dialog, control, None, Duration::from_secs(2)).await
     }
 

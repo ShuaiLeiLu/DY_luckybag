@@ -16,21 +16,26 @@
         } else if (node.matches('x-view.snatch_button_container')) {
             claims.push(node);
         } else if (node.matches('x-view.count_down_canvas_container_exp') &&
-            !clock && /[0-9]/.test(node.textContent)) {
-            clock = node;
+            /[0-9]/.test(node.textContent)) {
+            if (!clock || (!visible(clock) && visible(node))) {
+                clock = node;
+            }
         }
         if (node.matches('.root-button-area-right-container')) {
             confirmations.push(node);
         }
     }
+    const confirmTexts = [...new Set(
+        confirmations.map(node => node.closest('lynx-wrapper')?.innerText).filter(Boolean)
+    )];
     return JSON.stringify({
         visible: visible(panel),
         claimCount: claims.length,
-        claimVisible: claims.length === 1 && visible(claims[0]),
+        claimVisible: claims.some(visible),
         parts,
         countdownPresent: !!clock,
         countdown: clock && visible(clock) ? clock.textContent : null,
-        confirmationCount: confirmations.length,
-        confirmationText: confirmations.length === 1 ? confirmations[0].closest('lynx-wrapper')?.innerText : null,
+        confirmationCount: confirmTexts.length,
+        confirmationText: confirmTexts.length === 1 ? confirmTexts[0] : null,
     });
 }
