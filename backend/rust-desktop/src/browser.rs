@@ -343,18 +343,39 @@ impl TaskPage {
     }
 
     pub(crate) async fn context_get(&self, endpoint: &Url, body_limit: usize) -> Option<Vec<u8>> {
+        self.context_get_with_headers(endpoint, &[], body_limit, Duration::from_secs(6))
+            .await
+    }
+
+    pub(crate) async fn context_get_with_headers(
+        &self,
+        endpoint: &Url,
+        headers: &[(&str, &str)],
+        body_limit: usize,
+        timeout: Duration,
+    ) -> Option<Vec<u8>> {
         let request = self.driver.string(&self.context)?;
+        let header_list: Vec<Value> = headers
+            .iter()
+            .map(|(name, value)| json!({"name": name, "value": value}))
+            .collect();
+        let timeout_ms = timeout.as_millis().clamp(1000, 30_000) as u64;
         let params = json!({
             "url": endpoint.as_str(),
             "method": "GET",
-            "headers": [],
+            "headers": header_list,
             "maxRedirects": 0,
-            "timeout": 6000,
+            "timeout": timeout_ms,
         });
         let driver = self.driver.clone();
         tokio::spawn(async move {
             let result = driver
-                .call(&request, "fetch", params, Duration::from_secs(7))
+                .call(
+                    &request,
+                    "fetch",
+                    params,
+                    Duration::from_millis(timeout_ms + 1000),
+                )
                 .await
                 .ok()?;
             let response = &result["response"];

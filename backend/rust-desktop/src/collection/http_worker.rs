@@ -1,32 +1,33 @@
 use std::{
+    collections::HashMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use futures_util::future::join_all;
 use reqwest::{Client, StatusCode, Url};
 use tokio::sync::watch;
 
-use crate::{Workspace, browser};
+use crate::{Workspace, browser, tasks::diag_record};
 
 use super::{
     abogus,
-    cookies::account_headers,
     details::{
         Activities, ActivityReply, RoomEntry, decode_lottery_data, decode_red_bags_data,
-        valid_room_id,
+        diagnose_lottery_drop, valid_room_id,
     },
     feed::{Kinds, RoomWork, Rooms, decode_feed_with_count},
     upload::UploadQueue,
 };
 
-const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const FEED_PATH: &str = concat!(
-    "/webcast/feed/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&browser_language=zh-CN",
-    "&enter_from=page_refresh&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_platform=Win32&browser_name=Chrome&browser_version=114.0.0.0",
+    "/webcast/feed/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN",
+    "&enter_from=page_refresh&cookie_enabled=true&screen_width=2560&screen_height=1440",
+    "&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=114.0.0.0",
     "&channel=channel_pc_web&request_tag_from=web&need_map=1&liveid=1&is_draw=1&inner_from_drawer=0",
     "&custom_count=8&action=load_more&action_type=loadmore&enter_source=web_homepage_hot_web_live_card&source_key=web_homepage_hot_web_live_card",
 );
@@ -34,11 +35,66 @@ const LOTTERY_DETAIL_PATH: &str = "/webcast/lottery/melon/lottery_info/";
 const RED_BAG_DETAIL_PATH: &str = "/webcast/luckybox/box/list/";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_BODY_BYTES: usize = 2 << 20;
-const VISIT_DELAY_MIN_MS: u64 = 200;
-const VISIT_DELAY_MAX_MS: u64 = 700;
+// 1:1 with original 2.0.10 worker.jsc: VISIT_DELAY_MIN_SECONDS = 2, VISIT_DELAY_MAX_SECONDS = 5.
+#[cfg(not(test))]
+const VISIT_DELAY_MIN_MS: u64 = 2000;
+#[cfg(not(test))]
+const VISIT_DELAY_MAX_MS: u64 = 5000;
+#[cfg(test)]
+const VISIT_DELAY_MIN_MS: u64 = 10;
+#[cfg(test)]
+const VISIT_DELAY_MAX_MS: u64 = 30;
+const ROOM_COOLDOWN: Duration = Duration::from_secs(30);
 const FEED_DELAY_MIN_MS: u64 = 1500;
 const FEED_DELAY_MAX_MS: u64 = 3500;
 const CHECK_RETRY_DELAY: Duration = Duration::from_secs(20);
+
+/// Cross-thread room cooldown deduplicator so N worker threads do not hammer the same room
+/// simultaneously (mirroring original CollectManager.js central queue deduplication).
+struct RecentRooms {
+    ttl: Duration,
+    seen: Mutex<HashMap<(String, u8), Instant>>,
+}
+
+impl RecentRooms {
+    fn new(ttl: Duration) -> Self {
+        Self {
+            ttl,
+            seen: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn claim(&self, web_rid: &str, wanted: Kinds) -> Kinds {
+        let now = Instant::now();
+        let mut seen = self.seen.lock().unwrap();
+        if seen.len() > 2048 {
+            seen.retain(|_, until| *until > now);
+        }
+        let mut granted = Kinds::NONE;
+        for (kind, bit) in [(Kinds::LOTTERY, 1u8), (Kinds::RED_BAG, 2u8)] {
+            if !wanted.contains(kind) {
+                continue;
+            }
+            let key = (web_rid.to_owned(), bit);
+            if seen.get(&key).is_some_and(|until| *until > now) {
+                continue;
+            }
+            seen.insert(key, now + self.ttl);
+            granted = granted | kind;
+        }
+        granted
+    }
+}
+
+fn body_preview(body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(body);
+    let compact: String = text
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .take(240)
+        .collect();
+    compact
+}
 
 pub(super) const ERR_COOKIE_MISSING: &str = "未添加采集 CK";
 pub(super) const ERR_RATE_LIMITED: &str = "平台拒绝了当前窗口的访问，已停止采集。";
@@ -98,42 +154,92 @@ fn jitter_ms(min_ms: u64, max_ms: u64) -> Duration {
     Duration::from_millis(min_ms + delta)
 }
 
+#[derive(Clone, Copy)]
+enum RequestProfile<'a> {
+    /// 1:1 with original worker.jsc getLiveRoom.
+    Feed { cookie: &'a str },
+    /// 1:1 with original worker.jsc getLotteryInfo (a_bogus signed, with Cookie, no X-Secsdk-Csrf-Token).
+    Lottery { cookie: &'a str, referer: &'a str },
+    /// 1:1 with original worker.jsc getRedBagInfo (minimal headers, no Cookie, no a_bogus).
+    RedBag { referer: &'a str },
+}
+
+fn scope_label(scope: Kinds) -> &'static str {
+    match scope {
+        Kinds::LOTTERY => "lottery",
+        Kinds::RED_BAG => "redBag",
+        Kinds::BOTH => "all",
+        _ => "none",
+    }
+}
+
 async fn read_http_body(
     client: &Client,
     endpoint: &str,
-    cookie_header: &str,
-    referer: &str,
-    sign_abogus: bool,
-    sec_ch_ua: &str,
+    profile: RequestProfile<'_>,
 ) -> Result<(Vec<u8>, u16), ()> {
-    let target = if sign_abogus {
-        abogus::sign_url(endpoint, USER_AGENT)
-    } else {
-        endpoint.to_owned()
+    let target = match profile {
+        RequestProfile::Lottery { .. } => abogus::sign_url(endpoint, USER_AGENT),
+        RequestProfile::Feed { .. } | RequestProfile::RedBag { .. } => endpoint.to_owned(),
     };
     let mut request = client.get(&target).timeout(HTTP_TIMEOUT);
-    for (name, value) in account_headers(browser::LIVE_HOME, cookie_header) {
-        if matches!(
-            name,
-            "Accept-Language" | "Referer" | "Sec-CH-UA" | "Sec-CH-UA-Platform"
-        ) {
-            continue;
+    match profile {
+        RequestProfile::Feed { cookie } => {
+            request = request
+                .header("Accept", "application/json, text/plain, */*")
+                .header(
+                    "Accept-Language",
+                    "zh-CN,zh;q=0.9,en-GB;q=0.8,en-US;q=0.7,en;q=0.6",
+                )
+                .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
+                .header("Priority", "u=1, i")
+                .header("Referer", browser::LIVE_HOME)
+                .header(
+                    "Sec-CH-UA",
+                    "\"Chromium\";v=\"130\", \"Not:A - Brand\";v=\"24\"",
+                )
+                .header("Sec-CH-UA-Mobile", "?0")
+                .header("Sec-CH-UA-Platform", "\"Windows\"")
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Site", "same-origin")
+                .header("User-Agent", USER_AGENT);
+            if !cookie.is_empty() {
+                request = request.header("Cookie", cookie);
+            }
         }
-        request = request.header(name, value);
-    }
-    request = request
-        .header(
-            "Accept-Language",
-            "zh-CN,zh;q=0.9,en-GB;q=0.8,en-US;q=0.7,en;q=0.6",
-        )
-        .header("Cache-Control", "no-cache")
-        .header("Pragma", "no-cache")
-        .header("Sec-CH-UA-Platform", "\"Windows\"");
-    if !sec_ch_ua.is_empty() {
-        request = request.header("Sec-CH-UA", sec_ch_ua);
-    }
-    if !referer.is_empty() {
-        request = request.header("Referer", referer);
+        RequestProfile::Lottery { cookie, referer } => {
+            request = request
+                .header("Accept", "application/json, text/plain, */*")
+                .header(
+                    "Accept-Language",
+                    "zh-CN,zh;q=0.9,en-GB;q=0.8,en-US;q=0.7,en;q=0.6",
+                )
+                .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
+                .header("Priority", "u=1, i")
+                .header("Referer", referer)
+                .header(
+                    "Sec-CH-UA",
+                    "\"Google Chrome\";v=\"143\", \"Chromium\";v=\"143\", \"Not A(Brand\";v=\"24\"",
+                )
+                .header("Sec-CH-UA-Mobile", "?0")
+                .header("Sec-CH-UA-Platform", "\"Windows\"")
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Site", "same-origin")
+                .header("User-Agent", USER_AGENT);
+            if !cookie.is_empty() {
+                request = request.header("Cookie", cookie);
+            }
+        }
+        RequestProfile::RedBag { referer } => {
+            request = request
+                .header("Referer", referer)
+                .header("User-Agent", USER_AGENT)
+                .header("Content-Type", "application/json");
+        }
     }
     let mut response = request.send().await.map_err(|_| ())?;
     let status = response.status();
@@ -185,26 +291,33 @@ pub(super) async fn read_feed(client: &Client, home: &Url, cookie_header: &str) 
     let Ok((body, status)) = read_http_body(
         client,
         endpoint.as_str(),
-        cookie_header,
-        browser::LIVE_HOME,
-        false,
-        "\"Chromium\";v=\"130\", \"Not:A - Brand\";v=\"24\"",
+        RequestProfile::Feed {
+            cookie: cookie_header,
+        },
     )
     .await
     else {
+        diag_record("[collection] feed_request_error");
         return FeedOutcome::Retryable;
     };
     if status == StatusCode::TOO_MANY_REQUESTS.as_u16() {
+        diag_record("[collection] feed_rate_limited status=429");
         return FeedOutcome::RateLimited;
     }
     if matches!(status, 401 | 403 | 301 | 302 | 303 | 307 | 308) {
+        diag_record(format!("[collection] feed_unauthorized status={status}"));
         return FeedOutcome::Unauthorized;
     }
     if status != StatusCode::OK.as_u16() {
+        diag_record(format!("[collection] feed_http_error status={status}"));
         return FeedOutcome::Retryable;
     }
     let (mut rooms, scanned, ok) = decode_feed_with_count(&body);
     if !ok {
+        diag_record(format!(
+            "[collection] feed_decode_failed bytes={}",
+            body.len()
+        ));
         return FeedOutcome::Retryable;
     }
     rooms.retain_verified_entries();
@@ -230,27 +343,30 @@ pub(super) async fn read_room_details(
     let specs = [
         (
             Kinds::LOTTERY,
+            "lottery",
             LOTTERY_DETAIL_PATH,
             format!(
                 "?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&enter_from=web_live&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=143.0.0.0&room_id={}&query_from=1",
                 entry.room_id
             ),
-            true,
-            "\"Google Chrome\";v=\"143\", \"Chromium\";v=\"143\", \"Not A(Brand\";v=\"24\"",
+            RequestProfile::Lottery {
+                cookie: cookie_header,
+                referer: &referer,
+            },
         ),
         (
             Kinds::RED_BAG,
+            "redBag",
             RED_BAG_DETAIL_PATH,
             format!(
                 "?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&enter_from=web_live&cookie_enabled=true&screen_width=1680&screen_height=1050&browser_language=zh-CN&browser_platform=MacIntel&browser_name=Chrome&browser_version=142.0.0.0&room_id={}",
                 entry.room_id
             ),
-            false,
-            "\"Google Chrome\";v=\"142\", \"Chromium\";v=\"142\", \"Not A(Brand\";v=\"24\"",
+            RequestProfile::RedBag { referer: &referer },
         ),
     ];
 
-    for (kind, path, query, sign_abogus, sec_ch_ua) in specs {
+    for (kind, kind_name, path, query, profile) in specs {
         if !wanted.contains(kind) {
             continue;
         }
@@ -258,42 +374,89 @@ pub(super) async fn read_room_details(
             continue;
         };
         let endpoint = format!("{base}{query}");
-        let Ok((body, status)) = read_http_body(
-            client,
-            &endpoint,
-            cookie_header,
-            &referer,
-            sign_abogus,
-            sec_ch_ua,
-        )
-        .await
-        else {
+        let Ok((body, status)) = read_http_body(client, &endpoint, profile).await else {
+            diag_record(format!(
+                "[collection] {kind_name}_request_error web_rid={web_rid} room_id={}",
+                entry.room_id
+            ));
             continue;
         };
-        if matches!(status, 429 | 401 | 403) {
+        if status == StatusCode::TOO_MANY_REQUESTS.as_u16() {
+            diag_record(format!(
+                "[collection] {kind_name}_rate_limited web_rid={web_rid} room_id={} status=429",
+                entry.room_id
+            ));
             return (activities, status);
         }
+        if matches!(status, 401 | 403) {
+            diag_record(format!(
+                "[collection] {kind_name}_denied web_rid={web_rid} room_id={} status={status}",
+                entry.room_id
+            ));
+            // RedBag requests do not carry Cookie (matching original worker.jsc), so 401/403
+            // must not invalidate a CK from the CookiePool.
+            if kind == Kinds::LOTTERY {
+                return (activities, status);
+            }
+            continue;
+        }
         if status != StatusCode::OK.as_u16() {
+            diag_record(format!(
+                "[collection] {kind_name}_http_error web_rid={web_rid} room_id={} status={status}",
+                entry.room_id
+            ));
             continue;
         }
         let Ok(reply) = serde_json::from_slice::<ActivityReply<'_>>(&body) else {
+            diag_record(format!(
+                "[collection] {kind_name}_json_invalid web_rid={web_rid} room_id={} bytes={}",
+                entry.room_id,
+                body.len()
+            ));
             continue;
         };
         if reply.status_code != 0 {
+            diag_record(format!(
+                "[collection] {kind_name}_status_code web_rid={web_rid} room_id={} status_code={} body={}",
+                entry.room_id,
+                reply.status_code,
+                body_preview(&body)
+            ));
             continue;
         }
         let Some(data) = reply.data else {
+            diag_record(format!(
+                "[collection] {kind_name}_missing_data web_rid={web_rid} room_id={}",
+                entry.room_id
+            ));
             continue;
         };
         let min_end = minimum_end();
         if kind == Kinds::LOTTERY {
             if let Some(lottery) = decode_lottery_data(data, web_rid, entry, None, min_end) {
+                diag_record(format!(
+                    "[collection] lottery_ok web_rid={web_rid} room_id={} lottery_id={} type={} end_time={}",
+                    entry.room_id, lottery.id, lottery.kind, lottery.end_time
+                ));
                 activities.lotteries.push(lottery);
+            } else {
+                let reason = diagnose_lottery_drop(data, min_end);
+                diag_record(format!(
+                    "[collection] lottery_drop web_rid={web_rid} room_id={} reason={reason}",
+                    entry.room_id
+                ));
             }
         } else {
-            activities
-                .red_bags
-                .extend(decode_red_bags_data(data, web_rid, entry, None, min_end));
+            let bags = decode_red_bags_data(data, web_rid, entry, None, min_end);
+            if !bags.is_empty() {
+                diag_record(format!(
+                    "[collection] red_bag_ok web_rid={web_rid} room_id={} count={} first_copies={:?}",
+                    entry.room_id,
+                    bags.len(),
+                    bags[0].copies_count
+                ));
+            }
+            activities.red_bags.extend(bags);
         }
     }
     (activities, 0)
@@ -332,12 +495,18 @@ where
     }
     let home = Url::parse(workspace.tasks.home()).map_err(|_| "直播活动首页暂时不可用")?;
     let pool = Arc::new(CookiePool::new(cookies));
+    let recent = Arc::new(RecentRooms::new(ROOM_COOLDOWN));
     let worker_threads = threads.clamp(1, 5);
     let active_workers = Arc::new(AtomicUsize::new(worker_threads));
     let (worker_cancel, _) = watch::channel(false);
     let fatal_error: Mutex<Option<String>> = Mutex::new(None);
     on_cookie_count(pool.len());
     on_active_threads(worker_threads);
+    diag_record(format!(
+        "[collection] scan_start threads={worker_threads} cookies={} scope={}",
+        pool.len(),
+        scope_label(scope_for_round())
+    ));
 
     let scope_ref = &scope_for_round;
     let cookie_count_ref = &on_cookie_count;
@@ -351,6 +520,7 @@ where
     // fetching room details with visit jitter, and pushing into the shared upload queue.
     let workers = (0..worker_threads).map(|_| {
         let pool = Arc::clone(&pool);
+        let recent = Arc::clone(&recent);
         let active_workers = Arc::clone(&active_workers);
         let worker_cancel = worker_cancel.clone();
         let mut local_stop = worker_cancel.subscribe();
@@ -418,6 +588,10 @@ where
                                 let Some(entry) = item.feed_entry.as_ref() else {
                                     continue;
                                 };
+                                let claimed = recent.claim(&item.web_rid, item.kinds);
+                                if claimed.is_empty() {
+                                    continue;
+                                }
                                 let Some((detail_ck, _)) = pool.next() else {
                                     break;
                                 };
@@ -440,7 +614,7 @@ where
                                         &detail_ck,
                                         &item.web_rid,
                                         entry,
-                                        item.kinds,
+                                        claimed,
                                     ) => result,
                                 };
                                 if denial == StatusCode::TOO_MANY_REQUESTS.as_u16() {
@@ -472,7 +646,13 @@ where
                         Err(reply) if reply.retryable => {
                             delay = CHECK_RETRY_DELAY;
                         }
-                        Err(reply) => break Err(reply.message),
+                        Err(reply) => {
+                            diag_record(format!(
+                                "[collection] check_rooms_fatal code={} msg={}",
+                                reply.code, reply.message
+                            ));
+                            break Err(reply.message);
+                        }
                     }
                 }
 
@@ -498,8 +678,14 @@ where
     join_all(workers).await;
     on_active_threads(0);
     match fatal_error.into_inner().unwrap() {
-        Some(err) => Err(err),
-        None => Ok(()),
+        Some(err) => {
+            diag_record(format!("[collection] scan_exit err={err}"));
+            Err(err)
+        }
+        None => {
+            diag_record("[collection] scan_exit ok");
+            Ok(())
+        }
     }
 }
 
@@ -564,14 +750,19 @@ mod tests {
                     move |headers: HeaderMap, uri: Uri| {
                         let saw_feed = Arc::clone(&saw_feed);
                         async move {
+                            let raw_query = uri.query().unwrap_or("");
                             let params = query_map(&uri);
                             if headers.get("cookie").and_then(|v| v.to_str().ok())
-                                != Some("sessionid=ok; msToken=cktoken99")
+                                != Some("sessionid=ok; csrf_session_id=csrf123; msToken=cktoken99")
                             {
                                 return (StatusCode::UNAUTHORIZED, Json(json!({})));
                             }
                             if params.contains_key("a_bogus")
                                 || params.contains_key("msToken")
+                                || raw_query.matches("browser_language=").count() != 1
+                                || headers.contains_key("x-secsdk-csrf-token")
+                                || headers.get("sec-ch-ua").and_then(|v| v.to_str().ok())
+                                    != Some("\"Chromium\";v=\"130\", \"Not:A - Brand\";v=\"24\"")
                                 || headers.get("referer").and_then(|v| v.to_str().ok())
                                     != Some(browser::LIVE_HOME)
                             {
@@ -615,6 +806,15 @@ mod tests {
                                 || params.get("a_bogus").map_or(0, String::len) < 100
                                 || params.get("room_id").map(String::as_str) != Some("999001")
                                 || params.get("query_from").map(String::as_str) != Some("1")
+                                || headers.contains_key("x-secsdk-csrf-token")
+                                || headers.get("cookie").and_then(|v| v.to_str().ok())
+                                    != Some("sessionid=ok; csrf_session_id=csrf123; msToken=cktoken99")
+                                || headers.get("sec-ch-ua").and_then(|v| v.to_str().ok())
+                                    != Some("\"Google Chrome\";v=\"143\", \"Chromium\";v=\"143\", \"Not A(Brand\";v=\"24\"")
+                                || !headers
+                                    .get("user-agent")
+                                    .and_then(|v| v.to_str().ok())
+                                    .is_some_and(|ua| ua.contains("Chrome/143.0.0.0"))
                                 || headers.get("referer").and_then(|v| v.to_str().ok())
                                     != Some("https://live.douyin.com/777001")
                             {
@@ -652,7 +852,13 @@ mod tests {
                         async move {
                             let params = query_map(&uri);
                             if params.contains_key("a_bogus")
+                                || params.contains_key("msToken")
                                 || params.get("room_id").map(String::as_str) != Some("999001")
+                                || headers.contains_key("cookie")
+                                || headers.contains_key("x-secsdk-csrf-token")
+                                || headers.contains_key("sec-ch-ua")
+                                || headers.get("content-type").and_then(|v| v.to_str().ok())
+                                    != Some("application/json")
                                 || headers.get("referer").and_then(|v| v.to_str().ok())
                                     != Some("https://live.douyin.com/777001")
                             {
@@ -668,9 +874,9 @@ mod tests {
                                         "send_time": (future_end - 180) * 1000,
                                         "delay_time": 180,
                                         "title": "钻石红包",
-                                        "diamond_count": 200,
-                                        "business_type": 2,
-                                        "biz_extra": "{\"tags\":[\"first\",\"second\",\"20份\"]}"
+                                        "diamond_count": 1999,
+                                        "business_type": 775,
+                                        "biz_extra": "{\"tags\":{\"775\":\"616\"}}"
                                     }]
                                 })),
                             )
@@ -687,7 +893,7 @@ mod tests {
 
         let client = Client::new();
         let home = Url::parse(&format!("http://{addr}/")).unwrap();
-        let cookie = "sessionid=ok; msToken=cktoken99";
+        let cookie = "sessionid=ok; csrf_session_id=csrf123; msToken=cktoken99";
 
         let FeedOutcome::Rooms { rooms, scanned } = read_feed(&client, &home, cookie).await else {
             panic!("expected rooms from feed");
@@ -709,5 +915,65 @@ mod tests {
         assert_eq!(activities.lotteries[0].id, "100000000000555001");
         assert_eq!(activities.red_bags.len(), 1);
         assert_eq!(activities.red_bags[0].id, "100000000000666001");
+        assert_eq!(activities.red_bags[0].start_time, Some(future_end - 180));
+        assert_eq!(activities.red_bags[0].end_time, future_end);
+        assert_eq!(activities.red_bags[0].copies_count, Some(616));
+        assert_eq!(activities.red_bags[0].average_diamond, Some(3.0));
+    }
+
+    #[tokio::test]
+    async fn red_bag_403_does_not_invalidate_cookie_while_lottery_403_does() {
+        let app = Router::new()
+            .route(
+                "/webcast/luckybox/box/list/",
+                get(|| async { (StatusCode::FORBIDDEN, Json(json!({}))) }),
+            )
+            .route(
+                "/webcast/lottery/melon/lottery_info/",
+                get(|| async { (StatusCode::FORBIDDEN, Json(json!({}))) }),
+            );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = Client::new();
+        let home = Url::parse(&format!("http://{addr}/")).unwrap();
+        let entry = RoomEntry {
+            room_id: "999001".into(),
+            online_total: json!(50),
+        };
+        let (_, red_bag_denial) = read_room_details(
+            &client,
+            &home,
+            "sessionid=ok",
+            "777001",
+            &entry,
+            Kinds::RED_BAG,
+        )
+        .await;
+        assert_eq!(red_bag_denial, 0);
+
+        let (_, lottery_denial) = read_room_details(
+            &client,
+            &home,
+            "sessionid=ok",
+            "777001",
+            &entry,
+            Kinds::LOTTERY,
+        )
+        .await;
+        assert_eq!(lottery_denial, 403);
+    }
+
+    #[test]
+    fn recent_rooms_deduplicates_per_kind_within_cooldown() {
+        let recent = RecentRooms::new(Duration::from_secs(30));
+        assert_eq!(recent.claim("777001", Kinds::LOTTERY), Kinds::LOTTERY);
+        assert_eq!(recent.claim("777001", Kinds::LOTTERY), Kinds::NONE);
+        assert_eq!(recent.claim("777001", Kinds::BOTH), Kinds::RED_BAG);
+        assert_eq!(recent.claim("777001", Kinds::BOTH), Kinds::NONE);
+        assert_eq!(recent.claim("777002", Kinds::BOTH), Kinds::BOTH);
     }
 }

@@ -22,7 +22,7 @@ fn log_path() -> Option<PathBuf> {
 }
 
 #[cfg(not(test))]
-pub(in crate::tasks::runner) fn record(message: impl AsRef<str>) {
+pub(crate) fn record(message: impl AsRef<str>) {
     let Some(path) = log_path() else {
         return;
     };
@@ -53,4 +53,4 @@ pub(in crate::tasks::runner) fn record(message: impl AsRef<str>) {
 }
 
 #[cfg(test)]
-pub(in crate::tasks::runner) fn record(_message: impl AsRef<str>) {}
+pub(crate) fn record(_message: impl AsRef<str>) {}

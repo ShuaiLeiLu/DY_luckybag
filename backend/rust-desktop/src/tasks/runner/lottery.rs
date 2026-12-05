@@ -1,6 +1,7 @@
 mod participation;
 
 use participation::{Next, POLL, Participation};
+use reqwest::Url;
 use sha2::{Digest, Sha256};
 
 use super::room::{Observed, Outcome, Round, Stage, VERIFICATION_MESSAGE};
@@ -8,6 +9,18 @@ use super::*;
 use crate::browser::{
     LotteryDraw, LotteryEvent, LotteryObservation, LotteryReply, LotteryResponse,
 };
+use crate::collection::abogus;
+
+const STATE_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const STATE_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+const STATE_CHECK_LIMIT: usize = 128 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+enum RoomLotteryState {
+    Active,
+    None { status_code: i64, prompts: String },
+    Unknown,
+}
 
 #[derive(Default)]
 struct PanelReceipt {
@@ -159,11 +172,45 @@ impl Round<'_> {
                         return Observed::Exception("verification", VERIFICATION_MESSAGE);
                     }
                     Next::Missing => {
-                        diag::record(format!(
-                            "lot_missing task={} web_rid={} activity={}",
-                            self.work.member.id, self.room.web_rid, self.room.lottery_id
-                        ));
-                        return Observed::Exception("missingLottery", "直播间看不到福袋图标");
+                        let state = tokio::select! {
+                            biased;
+                            _ = cancelled.wait_for(|stop| *stop) => {
+                                return Observed::Finished(Outcome::Stopped);
+                            }
+                            state = self.fetch_room_lottery_state() => state,
+                        };
+                        match state {
+                            RoomLotteryState::None {
+                                status_code,
+                                prompts,
+                            } => {
+                                diag::record(format!(
+                                    "lot_missing task={} web_rid={} activity={} state=none status_code={status_code} prompts={prompts}",
+                                    self.work.member.id, self.room.web_rid, self.room.lottery_id
+                                ));
+                                return Observed::Exception(
+                                    "missingLottery",
+                                    "直播间看不到福袋图标",
+                                );
+                            }
+                            RoomLotteryState::Active => {
+                                diag::record(format!(
+                                    "lot_missing_skip task={} web_rid={} activity={} state=active",
+                                    self.work.member.id, self.room.web_rid, self.room.lottery_id
+                                ));
+                                return Observed::Unconfirmed(stage, "福袋找包超时，更换直播间");
+                            }
+                            RoomLotteryState::Unknown => {
+                                diag::record(format!(
+                                    "lot_missing_skip task={} web_rid={} activity={} state=unknown",
+                                    self.work.member.id, self.room.web_rid, self.room.lottery_id
+                                ));
+                                return Observed::Unconfirmed(
+                                    stage,
+                                    "无法确认福袋信息，更换直播间",
+                                );
+                            }
+                        }
                     }
                     Next::InsufficientBalance => {
                         return Observed::Exception("insufficientBalance", "");
@@ -275,10 +322,18 @@ impl Round<'_> {
             }
             match response.kind {
                 LotteryReply::Detail => {
-                    let body = read_body(observation, &response, cancelled)
+                    let parsed = read_body(observation, &response, cancelled)
                         .await
-                        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                        .filter(|body| body["status_code"] == 0);
+                        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+                    let detail_status = parsed
+                        .as_ref()
+                        .and_then(|value| integer(&value["status_code"]));
+                    let detail_prompts = parsed
+                        .as_ref()
+                        .and_then(|value| value["data"]["prompts"].as_str())
+                        .unwrap_or_default()
+                        .to_owned();
+                    let body = parsed.filter(|body| integer(&body["status_code"]) == Some(0));
                     let info = body
                         .as_ref()
                         .map(|body| &body["data"]["lottery_info"])
@@ -308,7 +363,7 @@ impl Round<'_> {
                             .is_some_and(Value::is_null);
                     detail = (matching || cleared).then_some(response.revision);
                     diag::record(format!(
-                        "lot_detail task={} web_rid={} activity={} rev={} matching={matching} cleared={cleared} club={club:?} expected_fans={fans_club}",
+                        "lot_detail task={} web_rid={} activity={} rev={} status_code={detail_status:?} prompts={detail_prompts} matching={matching} cleared={cleared} club={club:?} expected_fans={fans_club}",
                         self.work.member.id,
                         self.room.web_rid,
                         self.room.lottery_id,
@@ -367,6 +422,70 @@ impl Round<'_> {
         receipt["retryReceipt"] = json!(true);
         receipt
     }
+
+    /// 1:1 with original 2.0.10 Lottery.jsc fetchRoomLotteryState().
+    async fn fetch_room_lottery_state(&self) -> RoomLotteryState {
+        let room_id = self.room.room_id.trim();
+        let web_rid = self.room.web_rid.trim();
+        if room_id.is_empty() || web_rid.is_empty() {
+            return RoomLotteryState::Unknown;
+        }
+        let Ok(home) = Url::parse(self.workspace.tasks.home()) else {
+            return RoomLotteryState::Unknown;
+        };
+        let origin = home.origin().ascii_serialization();
+        let base = format!(
+            "{origin}/webcast/lottery/melon/lottery_info/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&enter_from=web_live&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=140.0.0.0&room_id={room_id}&query_from=1"
+        );
+        let signed = abogus::sign_url(&base, STATE_USER_AGENT);
+        let Ok(url) = Url::parse(&signed) else {
+            return RoomLotteryState::Unknown;
+        };
+        let referer = format!("{origin}/{web_rid}");
+        let headers = [
+            ("accept", "application/json, text/plain, */*"),
+            ("accept-language", "zh-CN,zh;q=0.9"),
+            ("priority", "u=1, i"),
+            ("referer", referer.as_str()),
+            ("sec-ch-ua-mobile", "?0"),
+            ("sec-ch-ua-platform", "\"Windows\""),
+            ("sec-fetch-dest", "empty"),
+            ("sec-fetch-mode", "cors"),
+            ("sec-fetch-site", "same-origin"),
+            ("user-agent", STATE_USER_AGENT),
+        ];
+        let Some(body) = self
+            .page
+            .context_get_with_headers(&url, &headers, STATE_CHECK_LIMIT, STATE_CHECK_TIMEOUT)
+            .await
+        else {
+            // Original Lottery.jsc catches HTTP/network errors and returns "active" so transient
+            // network failures do not falsely trigger missingLottery.
+            return RoomLotteryState::Active;
+        };
+        classify_room_lottery_state(&body)
+    }
+}
+
+fn classify_room_lottery_state(body: &[u8]) -> RoomLotteryState {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return RoomLotteryState::Unknown;
+    };
+    let Some(status_code) = integer(&value["status_code"]) else {
+        return RoomLotteryState::Unknown;
+    };
+    if status_code == 0 {
+        RoomLotteryState::Active
+    } else {
+        let prompts = value["data"]["prompts"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        RoomLotteryState::None {
+            status_code,
+            prompts,
+        }
+    }
 }
 
 async fn read_body(
@@ -400,7 +519,8 @@ fn room_matches(info: &Value, room: &Room) -> bool {
 }
 
 fn matches_activity_info(info: &Value, room: &Room) -> bool {
-    matches_id(&info["lottery_id_str"], &room.lottery_id)
+    (matches_id(&info["lottery_id_str"], &room.lottery_id)
+        || matches_id(&info["lottery_id"], &room.lottery_id))
         && integer(&info["draw_time"]) == Some(room.end_time)
         && room_matches(info, room)
 }

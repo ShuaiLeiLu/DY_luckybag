@@ -138,3 +138,50 @@ fn decodes_exact_lottery_ids_and_never_interprets_missing_or_early_results_as_a_
         .remove("user_lucky_info");
     assert!(decode_draw(&serde_json::to_vec(&value).unwrap(), &room).is_none());
 }
+
+#[test]
+fn classifies_room_lottery_state_1_to_1_with_original() {
+    assert_eq!(
+        classify_room_lottery_state(br#"{"status_code":0,"data":{"lottery_info":{}}}"#),
+        RoomLotteryState::Active
+    );
+    assert_eq!(
+        classify_room_lottery_state(br#"{"status_code":0,"data":{}}"#),
+        RoomLotteryState::Active
+    );
+    assert_eq!(
+        classify_room_lottery_state(
+            r#"{"status_code":4033230,"data":{"prompts":"系统升级中，暂不支持"}}"#.as_bytes()
+        ),
+        RoomLotteryState::None {
+            status_code: 4033230,
+            prompts: "系统升级中，暂不支持".into(),
+        }
+    );
+    assert_eq!(
+        classify_room_lottery_state(br#"{"status_code":4001,"data":{}}"#),
+        RoomLotteryState::None {
+            status_code: 4001,
+            prompts: String::new(),
+        }
+    );
+    assert_eq!(
+        classify_room_lottery_state(br#"not json"#),
+        RoomLotteryState::Unknown
+    );
+    assert_eq!(
+        classify_room_lottery_state(br#"{"data":{}}"#),
+        RoomLotteryState::Unknown
+    );
+}
+
+#[test]
+fn matches_activity_info_falls_back_to_numeric_lottery_id() {
+    let room = room();
+    let fallback = json!({
+        "lottery_id": "99007199254740993001",
+        "room_id": "456",
+        "draw_time": 1796206000
+    });
+    assert!(matches_activity_info(&fallback, &room));
+}

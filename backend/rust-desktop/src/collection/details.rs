@@ -73,6 +73,8 @@ pub(crate) struct RedBag {
     pub(crate) id: String,
     pub(crate) web_rid: String,
     pub(crate) room_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) start_time: Option<i64>,
     pub(crate) end_time: i64,
     #[serde(rename = "type")]
     pub(crate) kind: i32,
@@ -173,7 +175,10 @@ fn present_raw<'de, D: Deserializer<'de>>(
 
 #[derive(Deserialize)]
 struct LotteryDetails<'a> {
+    #[serde(default)]
     lottery_id_str: Value,
+    #[serde(default)]
+    lottery_id: Value,
     draw_time: Value,
     #[serde(borrow)]
     conditions: &'a RawValue,
@@ -221,6 +226,48 @@ pub(crate) fn decode_lottery(
     decode_lottery_data(successful_data(body)?, web_rid, entry, feed, minimum_end)
 }
 
+fn lottery_id_from_details(lottery_id_str: &Value, lottery_id: &Value) -> Option<String> {
+    match lottery_id_str {
+        Value::String(id)
+            if !id.is_empty()
+                && id.trim() == id
+                && !id.contains('\0')
+                && id.chars().count() <= 120 =>
+        {
+            Some(id.clone())
+        }
+        id @ Value::Number(_) => Some(numeric_id(id)?.to_owned()),
+        Value::Null => Some(numeric_id(lottery_id)?.to_owned()),
+        _ => None,
+    }
+}
+
+pub(super) fn diagnose_lottery_drop(data: &RawValue, minimum_end: i64) -> &'static str {
+    let raw = data.get().trim();
+    if raw == "{}" || raw == "null" {
+        return "empty_data";
+    }
+    let Ok(LotteryEnvelope {
+        lottery_info: details,
+    }) = serde_json::from_str::<LotteryEnvelope<'_>>(raw)
+    else {
+        return "missing_lottery_info";
+    };
+    if lottery_id_from_details(&details.lottery_id_str, &details.lottery_id).is_none() {
+        return "invalid_id";
+    }
+    if integer(&details.draw_time)
+        .filter(|&end| end > 0 && end >= minimum_end)
+        .is_none()
+    {
+        return "expired_or_under_60s";
+    }
+    if lottery_kind(details.conditions).is_none() {
+        return "unsupported_conditions";
+    }
+    "invalid_lucky_count"
+}
+
 pub(super) fn decode_lottery_data(
     data: &RawValue,
     web_rid: &str,
@@ -231,18 +278,7 @@ pub(super) fn decode_lottery_data(
     let LotteryEnvelope {
         lottery_info: details,
     } = serde_json::from_str(data.get()).ok()?;
-    let id = match details.lottery_id_str {
-        Value::String(id)
-            if !id.is_empty()
-                && id.trim() == id
-                && !id.contains('\0')
-                && id.chars().count() <= 120 =>
-        {
-            id
-        }
-        id @ Value::Number(_) => numeric_id(&id)?.to_owned(),
-        _ => return None,
-    };
+    let id = lottery_id_from_details(&details.lottery_id_str, &details.lottery_id)?;
     let end_time = integer(&details.draw_time).filter(|&end| end > 0 && end >= minimum_end)?;
     let kind = lottery_kind(details.conditions)?;
     let lucky_count = match details.lucky_count.map(RawValue::get) {
@@ -330,7 +366,9 @@ pub(super) fn decode_red_bags_data(
         let Some(id) = numeric_id(&row["box_id_str"]) else {
             continue;
         };
-        let Some(end_time) = red_bag_end(row).filter(|&end| end >= minimum_end) else {
+        let Some((start_time, end_time)) =
+            red_bag_times(row).filter(|&(_, end)| end >= minimum_end)
+        else {
             continue;
         };
         let Some(prize_count) = optional_count(&row["diamond_count"]) else {
@@ -339,9 +377,9 @@ pub(super) fn decode_red_bags_data(
         if !seen.insert(id) {
             continue;
         }
-        let copies_count = copies_tag(&row["business_type"])
-            .and_then(|index| tags.get(index))
-            .and_then(copies);
+        // 1:1 with original worker.jsc getRedBagInfo: bizExtra.tags[item.business_type]
+        // works on both JSON objects (e.g. {"775":"616"} on live Douyin) and JSON arrays.
+        let copies_count = red_bag_tag_value(tags, &row["business_type"]).and_then(copies);
         let average_diamond = copies_count
             .filter(|&copies| copies > 0)
             .map(|copies| (prize_count as f64 / copies as f64).round());
@@ -349,6 +387,7 @@ pub(super) fn decode_red_bags_data(
             id: id.into(),
             web_rid: web_rid.into(),
             room_id: entry.room_id.clone(),
+            start_time: Some(start_time),
             end_time,
             kind,
             sub_type: sub_type.into(),
@@ -361,7 +400,7 @@ pub(super) fn decode_red_bags_data(
     result
 }
 
-fn red_bag_end(row: &Value) -> Option<i64> {
+fn red_bag_times(row: &Value) -> Option<(i64, i64)> {
     let start = integer(&row["send_time"])? / 1000;
     let delay = match &row["delay_time"] {
         Value::Null => 0,
@@ -371,7 +410,8 @@ fn red_bag_end(row: &Value) -> Option<i64> {
     if start <= 0 {
         return None;
     }
-    start.checked_add(delay).map(|end| end.max(0))
+    let end = start.checked_add(delay).map(|end| end.max(0))?;
+    Some((start, end))
 }
 
 fn red_bag_kind(title: &Value, tab: &Value) -> Option<(i32, &'static str)> {
@@ -430,12 +470,36 @@ pub(crate) fn string_number(value: &str) -> Option<f64> {
     value.parse().ok()
 }
 
-fn copies_tag(value: &Value) -> Option<usize> {
+fn red_bag_tag_key(value: &Value) -> Option<String> {
     match unwrap_single(value) {
-        Value::String(text) if text == "2" => Some(2),
-        Value::String(text) if text == "3" => Some(3),
-        value if value.as_f64() == Some(2.0) => Some(2),
-        value if value.as_f64() == Some(3.0) => Some(3),
+        Value::Number(number) => {
+            if let Some(int) = number.as_i64() {
+                Some(int.to_string())
+            } else if let Some(uint) = number.as_u64() {
+                Some(uint.to_string())
+            } else {
+                number
+                    .as_f64()
+                    .filter(|n| n.is_finite() && n.fract() == 0.0)
+                    .map(|n| format!("{n:.0}"))
+            }
+        }
+        Value::String(text) if !text.is_empty() => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn red_bag_tag_value<'a>(tags: &'a Value, business_type: &Value) -> Option<&'a Value> {
+    let key = red_bag_tag_key(business_type)?;
+    match tags {
+        Value::Object(map) => map.get(&key),
+        Value::Array(items) => {
+            let index = key.parse::<usize>().ok()?;
+            if index.to_string() != key {
+                return None;
+            }
+            items.get(index)
+        }
         _ => None,
     }
 }

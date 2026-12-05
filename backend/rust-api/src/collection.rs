@@ -135,6 +135,7 @@ fn red_bag_metrics(fields: &Fields) -> Result<Option<Fields>, ApiError> {
             optional(fields, "copiesCount").or_else(|| optional(fields, "luckyCount")),
         ),
         ("prizeCount", optional(fields, "prizeCount")),
+        ("startTime", optional(fields, "startTime")),
     ] {
         if let Some(count) = read_count(value, key)? {
             details.insert(key.to_owned(), json!(count));
@@ -302,7 +303,7 @@ mod tests {
                  "hitRate":0.4,"luckyCount":"2", "onlineTotal":0, "joinTotal":3, "conditions":"message"}
             ],
             "redBagList": [
-                {"redBagId":"bag","webRid":"r","endTime":2000, "type":[2], "redBagSubType":"common_gift",
+                {"redBagId":"bag","webRid":"r","startTime":1820,"endTime":2000, "type":[2], "redBagSubType":"common_gift",
                  "copiesCount":null, "luckyCount":"3", "average":0.5, "prizeCount":10}
             ]
         }"#).unwrap();
@@ -313,6 +314,7 @@ mod tests {
         assert_eq!(result[0].hit_rate, Some(0.4));
         assert_eq!(result[0].lucky_count, Some(2));
         assert_eq!(result[0].lottery_metrics.as_ref().unwrap()["joinTotal"], 3);
+        assert_eq!(result[1].red_bag.as_ref().unwrap()["startTime"], 1820);
         assert_eq!(result[1].red_bag.as_ref().unwrap()["copiesCount"], 3);
         assert_eq!(result[1].red_bag.as_ref().unwrap()["averageDiamond"], 0.5);
         assert_eq!(
@@ -325,7 +327,7 @@ mod tests {
                 },
                 {
                     "kind":"redBag","activity_id":"bag","web_rid":"r","end_time":2000,
-                    "red_bag":{"type":2,"redBagSubType":"common_gift","copiesCount":3,"averageDiamond":0.5,"prizeCount":10}
+                    "red_bag":{"type":2,"redBagSubType":"common_gift","startTime":1820,"copiesCount":3,"averageDiamond":0.5,"prizeCount":10}
                 }
             ])
         );

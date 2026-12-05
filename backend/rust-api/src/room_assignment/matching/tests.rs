@@ -77,3 +77,57 @@ fn legacy_red_bag_metrics_keep_fractional_and_wrong_type_fields_distinct() {
     assert_eq!(malformed.json("redBag").unwrap()["prizeCount"], "18.5");
     assert!(array.json("redBag").unwrap().get("redBagSubType").is_none());
 }
+
+fn lottery_room(id: &str, end: i64, prize: i64, join_total: i64) -> Room {
+    let details = json!({
+        "prizeCount": prize,
+        "joinTotal": join_total,
+        "average": prize as f64 / 3.0,
+    })
+    .to_string();
+    let row = (
+        format!("web_{id}"),
+        Some(format!("room_{id}")),
+        id.into(),
+        end,
+        Some(100),
+        Some(3),
+        Some(3.0),
+        None,
+        Some(Json(serde_json::from_str(&details).unwrap())),
+    );
+    Room::from_row(row, "lottery").unwrap()
+}
+
+#[test]
+fn adjusted_fallback_prefers_in_window_then_nearest_remaining_time_over_far_rooms() {
+    let now = 10_000;
+    let config = json!({
+        "taskType": {"value": "lottery"},
+        "lotteryBagScope": {"value": "freeOnly"},
+        "lotteryRange": {"value": "small"},
+        "smallRemainTimeSeconds": {"enabled": true, "value": 90},
+        "smallRemainMinTimeSeconds": {"enabled": true, "value": 70},
+        "smallRemainMaxTimeSeconds": {"enabled": true, "value": 120},
+        "hitRate": {"enabled": true, "value": 0.05},
+        "allowAdjustment": {"enabled": true}
+    });
+    let criteria = Criteria::read(&config, Some("freeOnly")).unwrap();
+
+    // Neither passes strict hitRate >= 0.05 (3/1000 = 0.003), so adjusted runs.
+    // Even though `far` has much higher prizeCount, `in_window` (95s) must win over `far` (475s).
+    let far = lottery_room("far", now + 475, 500, 1000);
+    let in_window = lottery_room("in_window", now + 95, 30, 1000);
+    match select(&criteria, &[far, in_window], now) {
+        Outcome::Matched(room, true) => assert_eq!(room.id, "in_window"),
+        _ => panic!("expected adjusted in-window match"),
+    }
+
+    // When no room is inside 70..120s, nearest ring (135s -> 15s outside) beats far (475s).
+    let far = lottery_room("far", now + 475, 500, 1000);
+    let near = lottery_room("near", now + 135, 30, 1000);
+    match select(&criteria, &[far, near], now) {
+        Outcome::Matched(room, true) => assert_eq!(room.id, "near"),
+        _ => panic!("expected adjusted nearest-ring match"),
+    }
+}

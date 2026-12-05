@@ -377,21 +377,50 @@ pub(super) fn select<'a>(criteria: &Criteria, rooms: &'a [Room], now: i64) -> Ou
     if uncertain {
         return Outcome::Missing("活动详情缺少本次筛选所需数据");
     }
-    if criteria.adjusted
-        && let Some(room) = best(
+    if criteria.adjusted {
+        if let Some(room) = best(
             criteria,
             rooms
                 .iter()
-                .filter(|room| in_range(room, true) && room.adjusted_core(criteria)),
-        )
-    {
-        return Outcome::Matched(room, true);
+                .filter(|room| in_range(room, false) && room.adjusted_core(criteria)),
+        ) {
+            return Outcome::Matched(room, true);
+        }
+        let adjusted: Vec<_> = rooms
+            .iter()
+            .filter(|room| in_range(room, true) && room.adjusted_core(criteria))
+            .collect();
+        if let Some(min_ring) = adjusted
+            .iter()
+            .map(|room| distance_ring(criteria, room, now))
+            .min()
+            && let Some(room) = best(
+                criteria,
+                adjusted
+                    .into_iter()
+                    .filter(|room| distance_ring(criteria, room, now) == min_ring),
+            )
+        {
+            return Outcome::Matched(room, true);
+        }
     }
     Outcome::Missing(if criteria.smart {
         "暂无严格匹配候选，智能进房人数规则待验证"
     } else {
         "暂无符合条件的直播间"
     })
+}
+
+fn distance_ring(criteria: &Criteria, room: &Room, now: i64) -> i64 {
+    let seconds = room.end.saturating_sub(now) as f64;
+    let outside = if seconds < criteria.min_remaining {
+        criteria.min_remaining - seconds
+    } else if seconds > criteria.max_remaining {
+        seconds - criteria.max_remaining
+    } else {
+        0.0
+    };
+    (outside / 30.0).ceil() as i64
 }
 
 fn best<'a>(criteria: &Criteria, candidates: impl Iterator<Item = &'a Room>) -> Option<&'a Room> {

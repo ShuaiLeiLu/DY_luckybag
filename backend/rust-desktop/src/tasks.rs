@@ -15,6 +15,7 @@ use tokio::sync::{Mutex as AsyncMutex, Semaphore, watch};
 use tokio::time::{Instant, timeout_at};
 
 use crate::{Reply, Workspace, browser::AccountTarget, collection::Kinds};
+pub(crate) use runner::diag_record;
 pub(crate) use schedules::set_collection_cookies;
 
 const API_TIMEOUT: Duration = Duration::from_secs(5);

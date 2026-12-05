@@ -115,7 +115,7 @@ async fn check_with(client: &Client, endpoint: &Url, input: &[Value]) -> Reply {
     Reply::data(json!(statuses))
 }
 
-pub(super) fn account_headers<'a>(home: &'a str, raw: &'a str) -> Vec<(&'static str, &'a str)> {
+fn account_headers<'a>(home: &'a str, raw: &'a str) -> Vec<(&'static str, &'a str)> {
     let mut headers = vec![
         ("Accept", "application/json, text/plain, */*"),
         ("Accept-Language", "zh-CN,zh;q=0.9"),

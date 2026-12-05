@@ -2,6 +2,8 @@ mod account;
 mod diag;
 mod lottery;
 mod red_bag;
+
+pub(crate) use diag::record as diag_record;
 mod room;
 
 use std::time::{SystemTime, UNIX_EPOCH};

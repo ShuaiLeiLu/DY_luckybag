@@ -41,6 +41,7 @@ fn red_bag(id: &str, web_rid: &str, room_id: &str, end_time: i64) -> RedBag {
         id: id.to_owned(),
         web_rid: web_rid.to_owned(),
         room_id: room_id.to_owned(),
+        start_time: None,
         end_time,
         kind: 1,
         sub_type: "common_diamond".into(),

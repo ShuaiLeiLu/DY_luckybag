@@ -190,7 +190,7 @@ impl Participation {
                     .is_some_and(|panel| panel.verification)
                 {
                     return Next::Verification;
-                } else {
+                } else if now_millis() >= find {
                     return Next::Missing;
                 }
             }

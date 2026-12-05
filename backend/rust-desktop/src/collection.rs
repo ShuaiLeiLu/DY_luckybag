@@ -1,4 +1,4 @@
-mod abogus;
+pub(crate) mod abogus;
 mod cookies;
 pub(crate) mod details;
 mod feed;

@@ -193,6 +193,30 @@ fn lottery_distinguishes_zero_missing_and_unparseable_values_and_rejects_invalid
     boundary["draw_time"] = json!(MINIMUM);
     boundary["lottery_id_str"] = json!("legacy-activity");
     assert_eq!(lottery(&boundary).unwrap().id, "legacy-activity");
+
+    let mut fallback = lottery_row();
+    fallback.as_object_mut().unwrap().remove("lottery_id_str");
+    fallback["lottery_id"] = json!("888000111222");
+    assert_eq!(lottery(&fallback).unwrap().id, "888000111222");
+
+    let raw_empty = RawValue::from_string("{}".into()).unwrap();
+    assert_eq!(diagnose_lottery_drop(&raw_empty, MINIMUM), "empty_data");
+    let raw_expired = RawValue::from_string(
+        json!({"lottery_info": {"lottery_id_str": "1", "draw_time": MINIMUM - 1, "conditions": [{"type": 3}]}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        diagnose_lottery_drop(&raw_expired, MINIMUM),
+        "expired_or_under_60s"
+    );
+    let raw_cond = RawValue::from_string(
+        json!({"lottery_info": {"lottery_id_str": "1", "draw_time": END, "conditions": [{"type": 99}]}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        diagnose_lottery_drop(&raw_cond, MINIMUM),
+        "unsupported_conditions"
+    );
 }
 
 #[test]
@@ -222,7 +246,7 @@ fn red_packets_keep_exact_identity_expiry_both_tag_columns_and_the_first_valid_d
     assert_eq!(
         payload["redBagList"][0],
         json!({
-            "redBagId":ACTIVITY,"webRid":WEB,"roomId":ROOM,"endTime":END,
+            "redBagId":ACTIVITY,"webRid":WEB,"roomId":ROOM,"startTime":1700000000,"endTime":END,
             "type":1,"redBagSubType":"common_diamond","onlineTotal":83,"prizeCount":108,
             "copiesCount":13,"averageDiamond":8,
         })
@@ -332,7 +356,57 @@ fn red_packet_tag_counts_follow_decimal_scientific_and_hexadecimal_forms() {
         );
         assert_eq!(packets(&[row])[0].sub_type, subtype);
     }
-    for unsupported in [json!(1), json!("02"), json!([2, 3]), Value::Null] {
+    for (business_type, expected) in [
+        (json!(0), None),
+        (json!(1), None),
+        (json!(2), Some(2)),
+        (json!(3), Some(3)),
+    ] {
+        let row = packet(
+            json!(ACTIVITY),
+            "钻石红包",
+            business_type.clone(),
+            json!({"tags":["a","b","2份","3份"]}),
+        );
+        assert_eq!(packets(&[row])[0].copies_count, expected, "{business_type}");
+    }
+    let idx_row = packet(
+        json!(ACTIVITY),
+        "钻石红包",
+        json!(1),
+        json!({"tags":["5份","12份","2份","3份"]}),
+    );
+    let idx_records = packets(&[idx_row]);
+    assert_eq!(
+        (idx_records[0].copies_count, idx_records[0].average_diamond),
+        (Some(12), Some(9.0))
+    );
+    for (business_type, tags, expected_copies, expected_avg) in [
+        (
+            json!(775),
+            json!({"775": "616", "2": "20"}),
+            Some(616),
+            Some(3.0),
+        ),
+        (json!(775), json!({"775": 616}), Some(616), Some(3.0)),
+        (json!("775"), json!({"775": "616"}), Some(616), Some(3.0)),
+        (json!(775), json!({"776": "616"}), None, None),
+    ] {
+        let mut live_row = packet(
+            json!(ACTIVITY),
+            "钻石红包",
+            business_type.clone(),
+            json!({"tags": tags}),
+        );
+        live_row["diamond_count"] = json!(1999);
+        let decoded = packets(&[live_row]);
+        assert_eq!(
+            (decoded[0].copies_count, decoded[0].average_diamond),
+            (expected_copies, expected_avg),
+            "{business_type}"
+        );
+    }
+    for unsupported in [json!("02"), json!([2, 3]), Value::Null] {
         let row = packet(
             json!(ACTIVITY),
             "钻石红包",
