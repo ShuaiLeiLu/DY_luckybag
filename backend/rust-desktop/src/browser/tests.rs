@@ -28,7 +28,7 @@ static TEMP_ID: AtomicUsize = AtomicUsize::new(0);
 #[test]
 fn saved_browser_slots_are_only_reused_by_their_own_account_and_current_session() {
     let pool = Arc::new(Pool::default());
-    let profile = Profile("same-external-id".into());
+    let profile = Profile::BitBrowser("same-external-id".into());
     pool.set_arrangement(1, Some(11), None);
     let original = pool.slot(&profile, 1).unwrap();
 
@@ -63,10 +63,16 @@ impl Temp {
     }
 
     pub(super) fn runtime(&self) -> Runtime {
+        let bundle = PathBuf::from(
+            std::env::var_os("ZHISUAN_BROWSER_TEST_ROOT")
+                .expect("set ZHISUAN_BROWSER_TEST_ROOT to a Playwright 1.61.1 runtime"),
+        );
         Runtime {
-            bundle: std::env::var_os("ZHISUAN_BROWSER_TEST_ROOT")
-                .expect("set ZHISUAN_BROWSER_TEST_ROOT to a Playwright 1.61.1 runtime")
-                .into(),
+            storage: self.0.clone(),
+            headless: true,
+            driver_dir: bundle.join("driver"),
+            browser_dir: bundle.join("browsers"),
+            bundle,
             node: std::env::var_os("ZHISUAN_BROWSER_TEST_NODE")
                 .expect("set ZHISUAN_BROWSER_TEST_NODE to the Playwright Node executable")
                 .into(),
@@ -390,6 +396,8 @@ pub(super) async fn setup(
             assert_eq!(headers["authorization"], format!("Bearer {TOKEN}"));
             let data = match body["windowId"].as_i64().unwrap() {
                 1 => json!({"externalId": FIRST}),
+                11 => json!({"profileId": FIRST}),
+                12 => json!({"profileId": SECOND}),
                 2 => json!({"externalId": SECOND}),
                 3 => json!({"externalId": ""}),
                 4 => json!({"profileId":"", "externalId":" bit-profile ", "seq":22}),
@@ -464,7 +472,7 @@ pub(crate) async fn page_count(workspace: &Workspace, profile: &str) -> usize {
     };
     let slot = workspace
         .browsers
-        .existing_slot(&Profile(profile.into()), generation);
+        .existing_slot(&Profile::BitBrowser(profile.into()), generation);
     let Some(slot) = slot else {
         return 0;
     };
@@ -630,9 +638,11 @@ async fn task_window_removal_validates_authority_and_reports_incomplete_cleanup(
 
 #[tokio::test]
 async fn bridge_checks_session_ownership_parameters_and_missing_runtime() {
+    // Window 11 has a local Playwright profile; window 1 belongs to an external provider.
+    let local_window = json!(11);
     let (workspace, _api) = setup(None, None).await;
     assert_eq!(
-        call(&workspace, "OpenAccountBrowser", vec![json!(1)])
+        call(&workspace, "OpenAccountBrowser", vec![local_window.clone()])
             .await
             .code,
         401
@@ -669,19 +679,19 @@ async fn bridge_checks_session_ownership_parameters_and_missing_runtime() {
             "https:example.test",
             "file:///abc",
         ] {
-            let reply = call(&workspace, method, vec![json!(1), json!(url)]).await;
+            let reply = call(&workspace, method, vec![local_window.clone(), json!(url)]).await;
             assert_eq!(reply.code, 400);
             assert!(reply.message.starts_with(name));
         }
         assert_eq!(
-            call(&workspace, method, vec![json!(1), json!(22)])
+            call(&workspace, method, vec![local_window.clone(), json!(22)])
                 .await
                 .code,
             400
         );
         for url in ["https://", "http://127.0.0.1/fixture"] {
             assert_eq!(
-                call(&workspace, method, vec![json!(1), json!(url)])
+                call(&workspace, method, vec![local_window.clone(), json!(url)])
                     .await
                     .code,
                 503
@@ -689,14 +699,14 @@ async fn bridge_checks_session_ownership_parameters_and_missing_runtime() {
         }
     }
     assert_eq!(
-        call(&workspace, "OpenAccountBrowser", vec![json!(1)])
+        call(&workspace, "OpenAccountBrowser", vec![local_window.clone()])
             .await
             .code,
         503
     );
     workspace.close_browsers().await;
     assert_eq!(
-        call(&workspace, "OpenAccountBrowser", vec![json!(1)])
+        call(&workspace, "OpenAccountBrowser", vec![local_window.clone()])
             .await
             .code,
         409
@@ -1115,7 +1125,7 @@ async fn attaches_to_bitbrowser_cdp_and_closes_only_its_managed_profile() {
 
     let slot = workspace
         .browsers
-        .slot(&Profile("bit-profile".into()), generation)
+        .slot(&Profile::BitBrowser("bit-profile".into()), generation)
         .unwrap();
     let (driver, connected, previous) = {
         let opened = slot.lock().await;
@@ -1163,4 +1173,34 @@ async fn attaches_to_bitbrowser_cdp_and_closes_only_its_managed_profile() {
     workspace.close_browsers().await;
     assert_eq!(closed.load(Ordering::Relaxed), 3);
     child.kill().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires the Playwright runtime and Chromium fixture"]
+async fn independent_local_profiles_launch_and_navigate_concurrently() {
+    let temp = Temp::new();
+    let (workspace, _api) = setup(Some(temp.runtime()), None).await;
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let site = Server::run(Router::new().route(
+        "/parallel",
+        get(move || {
+            let barrier = barrier.clone();
+            async move {
+                barrier.wait().await;
+                "parallel"
+            }
+        }),
+    ))
+    .await;
+    login(&workspace).await;
+    let page = site.url("/parallel");
+    let (first, second) = tokio::join!(
+        open_with_home(&workspace, 11, None, &page),
+        open_with_home(&workspace, 12, None, &page)
+    );
+    ok(first);
+    ok(second);
+    assert!(temp.0.join("PlaywrightProfiles").join(FIRST).is_dir());
+    assert!(temp.0.join("PlaywrightProfiles").join(SECOND).is_dir());
+    workspace.close_browsers().await;
 }

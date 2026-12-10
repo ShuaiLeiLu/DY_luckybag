@@ -14,7 +14,7 @@ use windows_sys::Win32::{
 
 #[test]
 fn windows_executable_contains_the_original_release_identity() {
-    let metadata: Value = serde_json::from_str(include_str!("../../../mygo.json")).unwrap();
+    let metadata: Value = serde_json::from_str(include_str!("../../../desktop.json")).unwrap();
     let name = metadata["name"].as_str().unwrap();
     let title = metadata["windows"]["displayName"].as_str().unwrap();
     let version = metadata["version"].as_str().unwrap();

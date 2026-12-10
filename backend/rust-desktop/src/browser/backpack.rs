@@ -186,9 +186,15 @@ async fn read_inventory(
     target: &AccountTarget,
     home: &Url,
 ) -> Result<(String, Vec<InventoryGift>), Reply> {
-    let endpoint = bitbrowser::browser_endpoint(workspace, generation).await?;
-    let cookies =
-        bitbrowser_account_cookie(workspace, generation, &endpoint, &target.profile.0).await?;
+    let cookies = match &target.profile {
+        Profile::BitBrowser(id) => {
+            let endpoint = bitbrowser::browser_endpoint(workspace, generation).await?;
+            bitbrowser_account_cookie(workspace, generation, &endpoint, id).await?
+        }
+        Profile::Local(_) => {
+            account_cookies(workspace, generation, target.window.id, &mut None).await?
+        }
+    };
     let AccountCookies::Header(cookies) = cookies else {
         return Err(Reply::error(422, SIGN_IN));
     };

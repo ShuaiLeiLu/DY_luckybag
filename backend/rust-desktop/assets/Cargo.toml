@@ -1,0 +1,11 @@
+[package]
+name = "zhisuan-web-assets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+miniz_oxide = "0.8"
+
+[build-dependencies]
+miniz_oxide = "0.8"

@@ -76,6 +76,7 @@ type Fields = Map<String, Value>;
 struct App {
     db: PgPool,
     password_workers: Arc<Semaphore>,
+    auth_limiter: Arc<account::AuthRateLimiter>,
 }
 
 pub fn app(pool: PgPool) -> Router {
@@ -89,6 +90,7 @@ pub fn app(pool: PgPool) -> Router {
         .with_state(App {
             db: pool,
             password_workers: Arc::new(Semaphore::new(workers)),
+            auth_limiter: Arc::new(account::AuthRateLimiter::new()),
         })
 }
 

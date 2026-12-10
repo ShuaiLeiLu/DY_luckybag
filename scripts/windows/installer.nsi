@@ -38,6 +38,7 @@ BrandingText " "
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(MYGO_DESKTOP_SHORTCUT)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateDesktopShortcut
 !include "MUI2.nsh"
+!include "TextFunc.nsh"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -117,6 +118,30 @@ FunctionEnd
 !insertmacro CloseApp ""
 !insertmacro CloseApp "un."
 
+; Older two-process packages listed their helper in this manifest. Only
+; remove that exact owned file, after the replacement desktop is installed.
+Function RemoveLegacyService
+  IfFileExists "$INSTDIR\zhisuan-service.exe" 0 done
+  ClearErrors
+  FileOpen $0 "$INSTDIR\.mygo-files" r
+  IfErrors done
+  read_entry:
+    ClearErrors
+    FileRead $0 $1
+    IfErrors close_manifest
+    ${TrimNewLines} $1 $1
+    StrCmp $1 "zhisuan-service.exe" remove_service read_entry
+  remove_service:
+    FileClose $0
+    ClearErrors
+    Delete "$INSTDIR\zhisuan-service.exe"
+    IfErrors 0 done
+    Abort "Unable to remove the previous desktop service."
+  close_manifest:
+    FileClose $0
+  done:
+    ClearErrors
+FunctionEnd
 
 Section
   Push "$INSTDIR"
@@ -126,6 +151,7 @@ Section
     File "WebView2Loader.dll"
   !endif
   File "${APP_EXE}"
+  Call RemoveLegacyService
   File ".mygo-files"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"

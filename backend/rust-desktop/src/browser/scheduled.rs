@@ -1,18 +1,22 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{AccountTarget, Profile, Window, Workspace};
+use super::{Account, AccountTarget, Profile, Window, Workspace};
 
 pub(crate) fn scheduled_account(
-    _workspace: &Workspace,
+    workspace: &Workspace,
     window_id: i64,
-    _profile_id: &str,
+    profile_id: &str,
     external_id: &str,
     seq: i64,
 ) -> Option<AccountTarget> {
     if window_id <= 0 {
         return None;
     }
-    let profile = profile(external_id)?;
+    let profile = profile(
+        profile_id,
+        external_id,
+        workspace.browsers.runtime.is_some(),
+    )?;
     Some(AccountTarget {
         profile,
         window: Window {
@@ -22,9 +26,21 @@ pub(crate) fn scheduled_account(
     })
 }
 
-fn profile(external_id: &str) -> Option<Profile> {
+fn profile(profile_id: &str, external_id: &str, local: bool) -> Option<Profile> {
     let external_id = external_id.trim();
-    (!external_id.is_empty()).then(|| Profile(external_id.into()))
+    if !external_id.is_empty() {
+        return Some(Profile::BitBrowser(external_id.into()));
+    }
+    if !local {
+        return None;
+    }
+    Account {
+        profile_id: profile_id.into(),
+        external_id: String::new(),
+        seq: 0,
+    }
+    .profile()
+    .ok()
 }
 
 #[derive(Default)]
@@ -34,14 +50,16 @@ struct RunSources {
 }
 
 pub(crate) struct ScheduledSources {
+    local: bool,
     runs: HashMap<i64, RunSources>,
     seen: HashSet<Profile>,
     targets: Vec<AccountTarget>,
 }
 
 impl ScheduledSources {
-    pub(crate) fn new(_workspace: &Workspace) -> Self {
+    pub(crate) fn new(workspace: &Workspace) -> Self {
         Self {
+            local: workspace.browsers.runtime.is_some(),
             runs: HashMap::new(),
             seen: HashSet::new(),
             targets: Vec::new(),
@@ -73,9 +91,9 @@ impl ScheduledSources {
             // The API sends the full list once per run. An empty list still suppresses fallback.
             let profiles = std::mem::take(profiles);
             let externals = std::mem::take(&mut run.externals);
-            for (index, _) in profiles.iter().enumerate() {
+            for (index, profile_id) in profiles.iter().enumerate() {
                 let external_id = externals.get(index).map_or("", String::as_str);
-                if let Some(source) = profile(external_id) {
+                if let Some(source) = profile(profile_id, external_id, self.local) {
                     self.push(source, Window { id: 0, seq: 0 });
                 }
             }

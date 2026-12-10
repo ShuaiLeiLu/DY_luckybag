@@ -518,7 +518,7 @@ async fn chromium_reads_wallet_and_backpack_in_already_attached_bitbrowser_windo
     let slot = workspace
         .browsers
         .slot(
-            &Profile("fixture-provider".into()),
+            &Profile::BitBrowser("fixture-provider".into()),
             workspace.session_generation().unwrap(),
         )
         .unwrap();

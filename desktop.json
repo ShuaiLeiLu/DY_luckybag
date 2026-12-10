@@ -1,0 +1,10 @@
+{
+  "name": "ZhisuanLocal",
+  "slug": "zhisuan-local",
+  "identifier": "local.zhisuan.workspace",
+  "version": "0.1.291",
+  "windows": {
+    "displayName": "智算",
+    "installDirName": "ZhisuanLocal"
+  }
+}

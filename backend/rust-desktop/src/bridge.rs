@@ -71,7 +71,10 @@ pub(crate) async fn document_left() {
 pub fn trusted_page(page: &str) -> bool {
     matches!(
         page,
-        "http://mygo.localhost/" | "http://mygo.localhost/index.html"
+        "http://mygo.localhost/"
+            | "http://mygo.localhost/index.html"
+            | "mygo://localhost/"
+            | "mygo://localhost/index.html"
     )
 }
 
@@ -251,6 +254,15 @@ pub async fn invoke(workspace: &Arc<Workspace>, call: &Call) -> Reply {
                 .await
         }
         ("Workspace.CheckBeijingTime", []) => check_beijing_time(workspace).await,
+        ("Workspace.RestoreRememberedPassword", [Value::String(user), Value::String(cipher)]) => {
+            #[cfg(windows)]
+            if let Ok(password) = crate::password::recover(user, cipher) {
+                return Reply::data(Value::String(password));
+            }
+            #[cfg(not(windows))]
+            let _ = (user, cipher);
+            Reply::error(422, "无法恢复记住的密码")
+        }
         ("Workspace.GetAd", []) => get_ad(workspace).await,
         ("Workspace.SetWindowAutoArrangeConfig", [config]) if config.is_object() => {
             set_window_auto_arrange_config(workspace, config)
@@ -288,6 +300,7 @@ pub async fn invoke(workspace: &Arc<Workspace>, call: &Call) -> Reply {
             | "Workspace.SetLiveTaskConcurrency"
             | "Workspace.CheckBeijingTime"
             | "Workspace.GetAd"
+            | "Workspace.RestoreRememberedPassword"
             | "Workspace.SetWindowAutoArrangeConfig"
             | "Workspace.GetGiftImages",
             _,

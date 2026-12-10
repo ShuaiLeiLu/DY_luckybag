@@ -1,4 +1,6 @@
-use super::{Instance, desktop_profile_id, desktop_profile_paths, socket_path, window_pin_path};
+#[cfg(windows)]
+use super::socket_path;
+use super::{Instance, desktop_profile_id, desktop_profile_paths, window_pin_path};
 use serde_json::Value;
 use socket2::{Domain, SockAddr, Socket, Type};
 use std::{
@@ -92,6 +94,7 @@ fn the_window_pin_accepts_the_original_appdata_paths() {
 }
 
 #[test]
+#[cfg(windows)]
 fn desktop_profile_matches_go_for_lexical_paths_and_windows_case_mapping() {
     for (root, temp, expected) in [
         (
@@ -148,8 +151,9 @@ fn desktop_profile_matches_go_for_drive_and_unc_paths() {
 }
 
 #[test]
+#[cfg(windows)]
 fn windows_socket_name_and_path_limit_match_the_packaged_go_client() {
-    let metadata: Value = serde_json::from_str(include_str!("../../../../mygo.json")).unwrap();
+    let metadata: Value = serde_json::from_str(include_str!("../../../../desktop.json")).unwrap();
     let name = metadata["name"].as_str().unwrap();
     let identifier = metadata["identifier"].as_str().unwrap();
     let file = "mygo--1-c891437ebcba.sock";

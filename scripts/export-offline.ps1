@@ -1,18 +1,20 @@
-﻿param(
+param(
     [string]$Destination,
     [string]$PlaywrightRuntimeArchive,
-    [string]$ReleaseDirectory
+    [string]$ReleaseDirectory,
+    [string]$ApiImage
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $release = if ($ReleaseDirectory) { (Resolve-Path -LiteralPath $ReleaseDirectory).Path } else { Join-Path $project 'build\windows-amd64' }
-$metadata = Get-Content -LiteralPath (Join-Path $project 'mygo.json') -Raw | ConvertFrom-Json
+$metadata = Get-Content -LiteralPath (Join-Path $project 'desktop.json') -Raw | ConvertFrom-Json
 if (!$Destination) { $Destination = Join-Path $project "build\offline-windows-amd64-$($metadata.version)" }
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 if (Test-Path -LiteralPath $Destination) { throw "目标目录已存在：$Destination" }
 
 $executable = Join-Path $release "$($metadata.name).exe"
+if ((& $executable --print-api-origin | Out-String).Trim() -ne 'http://127.0.0.1:8788' -or $LASTEXITCODE -ne 0) { throw '离线部署需要连接本机 API 的桌面程序。' }
 $installer = Join-Path $release "$($metadata.slug)-setup-$($metadata.version)-amd64.exe"
 foreach ($file in $executable, $installer) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "请先构建 Windows 产物：$file" }
@@ -67,6 +69,7 @@ try {
     if ($configuration.services.api.image -ne "zhisuan-api:$($metadata.version)") {
         throw 'Compose 后端镜像版本与桌面版本不一致。'
     }
+    if ($ApiImage) { $configuration.services.api.image = $ApiImage }
     $images = foreach ($name in 'api', 'postgres') {
         $service = $configuration.services[$name]
         $service.Remove('build')

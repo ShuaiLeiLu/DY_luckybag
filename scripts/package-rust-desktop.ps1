@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$metadata = Get-Content -LiteralPath (Join-Path $project 'mygo.json') -Raw | ConvertFrom-Json
+$metadata = Get-Content -LiteralPath (Join-Path $project 'desktop.json') -Raw | ConvertFrom-Json
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
 if (!$Destination) { $Destination = Join-Path $project "build/.qa/windows-amd64-rust-$($metadata.version)" }
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)

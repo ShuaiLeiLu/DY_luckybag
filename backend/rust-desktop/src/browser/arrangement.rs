@@ -245,13 +245,15 @@ impl Pool {
             return;
         }
         let previous = profiles.arrangement.windows.insert(profile.clone(), window);
-        profiles.arrangement.external.insert(
-            window.id,
-            External {
-                window,
-                id: profile.0.clone(),
-            },
-        );
+        if let Profile::BitBrowser(id) = profile {
+            profiles.arrangement.external.insert(
+                window.id,
+                External {
+                    window,
+                    id: id.clone(),
+                },
+            );
+        }
         let changed = previous.is_none_or(|previous| previous.id != window.id)
             && profiles.slots.contains_key(&(owner, profile.clone()));
         drop(profiles);

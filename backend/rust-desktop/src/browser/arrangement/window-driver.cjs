@@ -1,6 +1,8 @@
 const positions = {};
 const contexts = ['first', 'second', 'third'];
 let pending = Buffer.alloc(0);
+let closingPage;
+let waitForClose;
 
 function send(message) {
     const body = Buffer.from(JSON.stringify(message));
@@ -31,6 +33,21 @@ function receive({ id, guid, method, params }) {
         return result({ session: { guid: `${guid}-cdp` } });
     }
     if (method === 'detach') return result({});
+    if (method === 'close' && guid.endsWith('-page')) {
+        closingPage = guid;
+        result({});
+        if (waitForClose) waitForClose({});
+        return;
+    }
+    if (method === 'fixtureWaitClose') {
+        if (closingPage) return result({});
+        waitForClose = result;
+        return;
+    }
+    if (method === 'fixtureReleaseClose' && closingPage) {
+        send({guid:closingPage, method:'close', params:{}});
+        return result({});
+    }
     if (method === 'fixturePositions') return result(positions);
     if (method !== 'send') return reject(`unexpected driver command ${method}`);
 

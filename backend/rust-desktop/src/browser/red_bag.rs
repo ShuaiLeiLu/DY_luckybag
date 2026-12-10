@@ -101,37 +101,39 @@ impl Element {
         Some(Frame::new(&self.driver, id))
     }
 
-    async fn unoccluded(&self) -> bool {
+    async fn visible_in_dom(&self) -> bool {
         self.read::<bool>(
             r#"node => {
                 if (!node.isConnected) return 'false';
                 const rect = node.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) return 'false';
                 const style = getComputedStyle(node);
-                if (style.visibility !== 'visible' || style.pointerEvents === 'none' || parseFloat(style.opacity) <= 0) {
+                if (style.visibility !== 'visible' || parseFloat(style.opacity) <= 0) {
                     return 'false';
                 }
-                const cx = rect.left + rect.width / 2;
-                const cy = rect.top + rect.height / 2;
-                const root = node.getRootNode();
-                const hit = (root && typeof root.elementFromPoint === 'function' ? root : node.ownerDocument).elementFromPoint(cx, cy);
-                if (!hit) return 'false';
-                if (hit === node || node.contains(hit)) return 'true';
-                for (let cur = hit; cur; cur = cur.parentElement ?? cur.getRootNode?.()?.host) {
-                    if (cur === node) return 'true';
-                }
-                return 'false';
+                return 'true';
             }"#,
             json!({"value":{"v":"undefined"},"handles":[]}),
         )
-        .await == Some(true)
+        .await
+            == Some(true)
     }
 
-    async fn click(&self, deadline: Instant, cap: Duration, trial: bool, force: bool) -> bool {
+    async fn click(
+        &self,
+        deadline: Instant,
+        cap: Duration,
+        trial: bool,
+        force: bool,
+        delay_ms: Option<u64>,
+    ) -> bool {
         let remaining = cap.min(deadline.saturating_duration_since(Instant::now()));
         let mut params = json!({"timeout":remaining.as_millis().max(1),"trial":trial});
         if force {
             params["force"] = json!(true);
+        }
+        if let Some(delay) = delay_ms {
+            params["delay"] = json!(delay);
         }
         !remaining.is_zero()
             && self
@@ -241,7 +243,9 @@ impl RedBagRoom {
             .await
             .is_some_and(|room| room.icon && !room.verification)
             && self.frame.current()
-            && icon.click(deadline, Duration::MAX, false, false).await
+            && icon
+                .click(deadline, Duration::MAX, false, false, Some(100))
+                .await
     }
 
     pub(crate) async fn capture_panel(&self) -> Option<RedBagPanel<'_>> {
@@ -363,21 +367,18 @@ impl RedBagPanel<'_> {
             && self.current()
             && let Some(deadline) = current_deadline()
         {
+            // 1:1 with original 2.0.10 Lottery.jsc: Douyin's Lynx red-bag button is verified as
+            // attached & visible and clicked with { force: true, timeout: 2000, delay: 200 }.
+            // Non-force hit-testing / elementFromPoint fails on Lynx overlay layers.
+            if !self.current() || !control.visible_in_dom().await {
+                return false;
+            }
             if trial {
-                return control.click(deadline, timeout, true, false).await
-                    || (self.current() && control.unoccluded().await);
+                return !deadline.saturating_duration_since(Instant::now()).is_zero();
             }
-            let soft = timeout.min(Duration::from_millis(900));
-            if control.click(deadline, soft, false, false).await {
-                return true;
-            }
-            if self.current()
-                && control.unoccluded().await
-                && let Some(retry_deadline) = current_deadline()
-            {
-                return control.click(retry_deadline, timeout, false, true).await;
-            }
-            false
+            control
+                .click(deadline, timeout, false, true, Some(200))
+                .await
         } else {
             false
         }
@@ -486,9 +487,25 @@ impl<'a> RedBagGift<'a> {
                 .is_none_or(|(_, frame)| frame.current())
             && let Some(deadline) = current_deadline()
         {
-            self.control
-                .click(deadline, self.timeout, false, false)
+            if self
+                .control
+                .click(
+                    deadline,
+                    self.timeout.min(Duration::from_millis(900)),
+                    false,
+                    false,
+                    None,
+                )
                 .await
+            {
+                return true;
+            }
+            self.panel.current()
+                && self.control.visible_in_dom().await
+                && self
+                    .control
+                    .click(deadline, self.timeout, false, true, Some(200))
+                    .await
         } else {
             false
         }

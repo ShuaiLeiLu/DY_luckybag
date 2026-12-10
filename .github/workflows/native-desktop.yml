@@ -1,0 +1,78 @@
+name: Native Rust desktop
+on:
+  workflow_call:
+    inputs:
+      runtime_tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      runtime_tag:
+        description: Versioned tag that will contain runtime archives
+        type: string
+        required: true
+  push:
+    branches: ['codex/rust-native-candidate*']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, label: Windows-x64 }
+          - { os: ubuntu-24.04, label: Linux-x64 }
+          - { os: macos-15, label: macOS-arm64 }
+          - { os: macos-15-intel, label: macOS-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ZHISUAN_API_ORIGIN: ${{ vars.PRODUCTION_API_ORIGIN }}
+      RUNTIME_TAG: ${{ inputs.runtime_tag || format('candidate-{0}', github.sha) }}
+      LABEL: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.18.0'
+      - name: Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth
+      - name: Verify native workspace and bridge
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          [[ "$ZHISUAN_API_ORIGIN" =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+$ ]]
+          [[ "$ZHISUAN_API_ORIGIN" != https://localhost* && "$ZHISUAN_API_ORIGIN" != https://127.* ]]
+          cargo test --locked -p zhisuan-desktop --all-targets
+          rustc --edition=2024 --test frontend/rust-ui/src/lib.rs -o "$RUNNER_TEMP/workbench-ui-tests.exe"
+          "$RUNNER_TEMP/workbench-ui-tests.exe"
+          node --test backend/rust-desktop/tests/bridge.mjs frontend/rust-ui/tests/workbench.mjs
+      - name: Exercise the embedded login in WebKitGTK
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test --locked -p zhisuan-desktop --bin zhisuan-desktop packaged_login_dispatches -- --ignored
+      - name: Build and package
+        run: bash scripts/package-native.sh "$LABEL" dist "$RUNTIME_TAG"
+      - name: Measure both distribution archives
+        run: |
+          set -euo pipefail
+          cargo test --quiet --locked --manifest-path scripts/measure-candidate/Cargo.toml
+          version=$(node -p 'require("./desktop.json").version')
+          base="dist/Zhisuan-$version-$LABEL"
+          extension=zip
+          if [[ "$LABEL" == Linux-x64 ]]; then extension=tar.gz; fi
+          cargo run --quiet --locked --manifest-path scripts/measure-candidate/Cargo.toml -- "$LABEL" "$base.$extension" "$base-bundled.$extension" \
+            dist/driver-*.tar.gz dist/browsers-*.tar.gz > "dist/$LABEL-measurements.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
