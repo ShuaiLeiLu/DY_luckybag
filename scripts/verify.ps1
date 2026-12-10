@@ -6,36 +6,6 @@
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 
-function Get-GoVersion([string]$ModuleFile) {
-    $match = Select-String -LiteralPath $ModuleFile -Pattern '^go\s+(\S+)' | Select-Object -First 1
-    if (!$match) { throw "无法读取 Go 版本：$ModuleFile" }
-    return $match.Matches[0].Groups[1].Value
-}
-
-function Invoke-GoModule([string]$Version, [string]$Directory, [string[]]$GoArgs) {
-    $mount = (Resolve-Path -LiteralPath $Directory).Path
-    & docker run --rm -v "${mount}:/src" -v zhisuan-go-mod-cache:/go/pkg/mod -w /src "golang:$Version-alpine" go @GoArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "Go 命令失败：$Directory $($GoArgs -join ' ')"
-    }
-}
-
-$desktopVersion = Get-GoVersion (Join-Path $project 'go.mod')
-
-if (Get-Command node -ErrorAction SilentlyContinue) {
-    $scripts = Get-ChildItem (Join-Path $project 'frontend\web') -Filter '*.js' | Sort-Object Name
-    foreach ($file in $scripts) {
-        & node --check $file.FullName
-        if ($LASTEXITCODE -ne 0) { throw "JavaScript 语法检查失败：$($file.Name)" }
-    }
-    & node --test (Join-Path $project 'backend\rust-desktop\tests\bridge.mjs')
-    if ($LASTEXITCODE -ne 0) { throw '桌面 JavaScript 桥接测试失败。' }
-} else {
-    Write-Warning '未找到 node，跳过 JavaScript 语法检查。'
-}
-
-Invoke-GoModule $desktopVersion $project @('test', './...')
-Invoke-GoModule $desktopVersion $project @('vet', './...')
 $network = 'zhisuan-verify-' + [guid]::NewGuid().ToString('N')
 $database = "$network-pg"
 docker network create $network | Out-Null
@@ -56,7 +26,14 @@ try {
         '-v', 'zhisuan-rust-registry:/usr/local/cargo/registry', '-v', 'zhisuan-rust-test-target:/src/target',
         '-w', '/src', '-e', 'ZHISUAN_TEST_DATABASE_URL=postgres://test:test@postgres:5432/test',
         'rust:1-bookworm', 'bash', '-ec', '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev nodejs
             rustup component add rustfmt clippy
+            rustup target add wasm32-unknown-unknown
+            for script in frontend/web/*.js; do node --check "$script"; done
+            rustc --edition=2024 --test frontend/rust-ui/src/lib.rs -o /tmp/workbench-ui-tests
+            /tmp/workbench-ui-tests
+            node --test backend/rust-desktop/tests/bridge.mjs frontend/rust-ui/tests/workbench.mjs
             cargo fmt --all --check
             cargo clippy --workspace --all-targets --locked -- -D warnings
             cargo test -p zhisuan-api --all-targets --locked -- --include-ignored
@@ -76,7 +53,7 @@ if ($Browser) {
     }
     Push-Location $project
     try {
-        & cargo test -p zhisuan-desktop --locked -- --ignored
+        & cargo test -p zhisuan-desktop --locked --lib -- --ignored
         if ($LASTEXITCODE -ne 0) { throw 'Rust 桌面 Chromium 集成测试失败。' }
     } finally {
         Pop-Location

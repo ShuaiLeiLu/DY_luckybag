@@ -74,7 +74,11 @@ pub(super) fn socket_path(name: &str, identifier: &str, dirs: &[PathBuf]) -> Pat
     };
     let digest = format!("{:x}", Sha256::digest(key));
     // MyGo uses Go's Getuid, which returns -1 on Windows, and the first six digest bytes.
-    let name = format!("mygo--1-{}.sock", &digest[..12]);
+    #[cfg(windows)]
+    let uid = -1i64;
+    #[cfg(unix)]
+    let uid = i64::from(unsafe { libc::getuid() });
+    let name = format!("mygo-{uid}-{}.sock", &digest[..12]);
     dirs.iter()
         .filter(|dir| !dir.as_os_str().is_empty())
         .map(|dir| clean_path(&dir.join(&name)))
@@ -105,6 +109,9 @@ pub(super) fn window_pin_path(app_data: Option<&Path>) -> Option<PathBuf> {
 fn desktop_profile_id(root: &Path, temp: &Path) -> String {
     let root = clean_path(root);
     let temp = clean_temp_path(temp);
+    #[cfg(unix)]
+    let profile = format!("{}\n{}", root.display(), temp.display());
+    #[cfg(windows)]
     let profile: String = format!("{}\n{}", root.display(), temp.display())
         .chars()
         .map(|character| match character {

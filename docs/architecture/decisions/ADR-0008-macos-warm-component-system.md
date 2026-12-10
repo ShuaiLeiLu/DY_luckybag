@@ -14,7 +14,7 @@ ADR-0007 引入的网页画廊风格（顶部横向导航、湖蓝+薄荷扁平�
 1. **全面替代视觉规范**：重写 `docs/design/DESIGN.md` 为 macOS 暖色桌面设计规范（Source List 左侧边栏、磨砂窗口工具栏、同心圆角、分组表单卡片、Segmented Control、macOS Switch、Centered Sheet 弹窗、暖柿琥珀强调色 `#c2520f` 与暖雪花石膏/砂石表面体系）。
 2. **无构建链的组件化架构**：保持 WebView2 CSP 与桌面内嵌零构建链约束，将 `frontend/web/` 重构为清晰的四层组件结构：
    - **令牌层**：`workspace-tokens.css`（唯一 `:root` 颜色/阴影/渐变/字号/圆角定义）
-   - **UI 原语层**：`ui-primitives.css` + `core-ui.js`（`ZUI` 通用组件库）
+   - **UI 原语层（原方案）**：`ui-primitives.css` + `core-ui.js`（`ZUI` 通用组件库）。全 Rust 重构后，公共控件由 Rust 页面启动入口挂载，DOM 操作通过 `ui-bindings.js` 实现。
    - **核心运行时**：`core-bridge.js`（唯一 `invoke` 代理、统一状态重置注册中心 `ZApp`、公共格式化）
    - **业务组件与外壳层**：`component-shell.js`、`component-auth.js`、`component-task-board.js`、`component-collection.js`、`component-ck-manager.js`、`component-schedules.js`、`component-window-arrangement.js`、`component-templates.js`、`component-reports.js`、`component-backpack.js`、`component-settings.js`、`workspace.js`（精简入口编排），以及各组件对应样式表。
 3. **保持后端与测试契约**：保留全部 27 条 `invoke(action)`、32 个 `Workspace.*` 原生调用、DOM 语义 ID 与 `localStorage` 键名兼容。

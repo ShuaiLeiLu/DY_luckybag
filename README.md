@@ -73,12 +73,11 @@
 | 层级 | 技术 |
 | --- | --- |
 | 桌面壳 | Rust 2024、Tao、Wry、WebView2 |
-| 前端 | 原生 HTML、分层 CSS、模块化原生 JavaScript，无前端构建链 |
+| 前端 | HTML、CSS、Rust/WASM 与迁移中的 JavaScript 组件 |
 | 本机 API | Rust、Axum 0.8、SQLx |
 | 数据库 | PostgreSQL 16 |
 | 浏览器自动化 | Playwright Chromium 1.61.1、BitBrowser Local API |
-| 部署与打包 | Docker Compose、PowerShell、MyGo、NSIS |
-| 历史对照 | `backend/desktop/` 保留原 Go/MyGo 桌面实现与对照测试 |
+| 部署与打包 | Cargo、Docker Compose、PowerShell、NSIS |
 
 ## 系统架构
 
@@ -110,12 +109,11 @@ desktop -> Playwright / BitBrowser -> 直播页面
 ```text
 DY_luckybag/
 ├─ frontend/
-│  ├─ web/                    # HTML、CSS、JavaScript 界面
-│  └─ embed.go                # 前端静态资源嵌入
+│  ├─ rust-ui/                # 编译为 WebAssembly 的前端规则
+│  └─ web/                    # HTML、CSS、JavaScript 界面
 ├─ backend/
 │  ├─ rust-desktop/           # Rust 桌面宿主、WebView2 桥接、任务执行
-│  ├─ rust-api/               # Rust API、PostgreSQL 迁移和容器镜像
-│  └─ desktop/                # Go/MyGo 原版对照实现与契约测试
+│  └─ rust-api/               # Rust API、PostgreSQL 迁移和容器镜像
 ├─ docs/
 │  ├─ images/                 # README 截图
 │  ├─ architecture/           # 架构地图、ADR、状态与任务说明
@@ -124,7 +122,7 @@ DY_luckybag/
 ├─ scripts/                   # 构建、验证、打包和离线导出脚本
 ├─ deploy/                    # 生产 Compose 与 Caddy 配置
 ├─ docker-compose.yml         # 本地 API 与 PostgreSQL
-├─ mygo.json                  # 桌面应用与版本配置
+├─ desktop.json                  # 桌面应用与版本配置
 └─ Cargo.toml                 # Rust workspace
 ```
 
@@ -137,6 +135,19 @@ DY_luckybag/
 - Docker Desktop，使用 Linux 容器
 - Rust stable，支持 edition 2024；仅从源码构建时需要
 - PowerShell 7 和 NSIS；仅生成安装包时需要
+
+### 生产客户端下载
+
+每次合入 `main` 后，[GitHub Releases](https://github.com/ShuaiLeiLu/DY_luckybag/releases) 会发布连接生产 API 的客户端，并附带本次更新内容：
+
+| 平台 | 文件 |
+|---|---|
+| Windows 10/11 x64 | `Zhisuan-<版本>-Windows-x64.zip` |
+| macOS Apple 芯片 | `Zhisuan-<版本>-macOS-arm64.zip` |
+| macOS Intel | `Zhisuan-<版本>-macOS-x64.zip` |
+| Linux x64 | `Zhisuan-<版本>-Linux-x64.tar.gz` |
+
+当前构建方案默认生成轻量包，首次使用 Playwright 时按需准备运行时。同平台文件名含 -bundled 的包随附运行时；各平台安装说明见 Release 页面。手动运行 `Production release` 工作流时可填写“更新重点”，它会写在自动生成的提交记录之前。
 
 ### 方式一：使用离线包
 
@@ -153,6 +164,7 @@ git clone https://github.com/ShuaiLeiLu/DY_luckybag.git
 Set-Location DY_luckybag
 
 docker compose up -d --build --wait
+rustup target add wasm32-unknown-unknown
 cargo build --release --locked -p zhisuan-desktop
 .\target\release\zhisuan-desktop.exe
 ```
@@ -210,7 +222,7 @@ Windows 真机、第三方浏览器和真实平台回执的验收步骤见 [Wind
 | Playwright 资料 | `%LOCALAPPDATA%\ZhisuanLocal\PlaywrightProfiles` |
 | Playwright 运行时 | `%LOCALAPPDATA%\ZhisuanLocal\PlaywrightRuntime\1.61.1` |
 | 飞书通知 | 在「诊断设置 → 通知设置」中保存 Webhook |
-| 版本号 | 同步维护 `mygo.json` 与 `docker-compose.yml` |
+| 版本号 | 同步维护 `desktop.json` 与 `docker-compose.yml` |
 
 ## 项目状态与边界
 
@@ -218,7 +230,7 @@ Windows 真机、第三方浏览器和真实平台回执的验收步骤见 [Wind
 - Rust 桌面已通过本地回归、前端桥接和 Chromium 隔离夹具测试。
 - 手工 CK 和 BitBrowser 的纯 HTTP 采集路径仍返回 `503`，需要接入平台授权采集接口后才能进行现场验收。
 - 真实账号、平台扣费、参与回执和开奖回执仍需在独立 Windows 测试环境中验证。
-- 当前生产发布流程仍使用现有 Go/MyGo 入口；Rust 生产切换需要单独更新构建路径、客户端配置并完成部署验证。
+- 仓库中的发布工作流已改用 Cargo 打包桌面端。各平台的验收状态见全 Rust 重构 PRD。
 - 本项目不隶属于抖音或原软件服务方，不提供账号、邀请码、Cookie 或平台授权。
 
 ## 文档
@@ -227,6 +239,7 @@ Windows 真机、第三方浏览器和真实平台回执的验收步骤见 [Wind
 | --- | --- |
 | [详细实现与验收记录](docs/DETAILED-NOTES.md) | 功能验证、边界条件、构建打包和部署细节 |
 | [产品需求文档](docs/PRD.md) | 产品目标、角色、流程和验收要求 |
+| [全 Rust 重构 PRD 与 TDD](docs/rust-native-desktop.md) | 产品范围、迁移顺序、体积口径和发布条件 |
 | [原版功能目录](docs/original-feature-catalog.md) | 原软件功能清单与对照信息 |
 | [系统架构](docs/architecture/ARCHITECTURE.md) | 模块职责、依赖规则和技术栈 |
 | [架构决策记录](docs/architecture/decisions/) | ADR-0001 至 ADR-0008 |

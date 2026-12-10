@@ -6,6 +6,41 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../src/native/bridge.js', import.meta.url), 'utf8');
 
+test('both WebView decoding paths synchronously load the same module', () => {
+  const loader = readFileSync(new URL('../src/native/ui-module.js', import.meta.url),'utf8');
+  const wasm = process.env.ZHISUAN_TEST_UI_WASM
+    ? readFileSync(process.env.ZHISUAN_TEST_UI_WASM)
+    : Buffer.from('AGFzbQEAAAA=','base64');
+  const script = loader.replace('__WORKBENCH_WASM_BASE64__',wasm.toString('base64')) + '\nworkbenchModule';
+  const expected = new WebAssembly.Module(wasm);
+  for (const modern of [true,false]) {
+    let calls = 0;
+    class Bytes extends Uint8Array {}
+    Bytes.fromBase64 = modern ? value => {
+      calls++;
+      return Bytes.from(Buffer.from(value,'base64'));
+    } : undefined;
+    const module = runInNewContext(script,{WebAssembly,Uint8Array:Bytes,atob:value => {
+      assert.equal(modern,false);
+      calls++;
+      return atob(value);
+    }});
+    assert.equal(calls,1);
+    assert.deepEqual(WebAssembly.Module.exports(module),WebAssembly.Module.exports(expected));
+    assert.deepEqual(WebAssembly.Module.imports(module),WebAssembly.Module.imports(expected));
+  }
+});
+
+test('runtime preparation reaches subscribed views and respects unsubscribe', () => {
+  const view = page(() => {});
+  const received = [];
+  const off = view.mygo.on('zhisuan-runtime-preparing', part => received.push(part));
+  view.__zhisuanEmit('zhisuan-runtime-preparing', 'driver');
+  off();
+  view.__zhisuanEmit('zhisuan-runtime-preparing', 'browsers');
+  assert.deepEqual(received, ['driver']);
+});
+
 function page(postMessage, timers = { clearTimeout, setTimeout }) {
   const events = new EventTarget();
   const window = {

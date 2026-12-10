@@ -1,5 +1,13 @@
 #[cfg(test)]
+mod asset_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests;
+#[cfg(all(test, windows))]
 mod tests;
+#[cfg(windows)]
+mod window;
+#[cfg(unix)]
+#[path = "native/unix_window.rs"]
 mod window;
 
 use std::env;
@@ -9,23 +17,24 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use include_dir::{Dir, include_dir};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    platform::windows::WindowExtWindows,
     window::Window,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOPMOST,
-};
+#[cfg(windows)]
+use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 use wry::{
     NewWindowResponse, PageLoadEvent, PermissionResponse, WebContext, WebView, WebViewBuilder,
-    WebViewBuilderExtWindows, WebViewExtWindows,
     http::{Method, Request, Response, StatusCode, header},
 };
+
+#[cfg(windows)]
+use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
+#[cfg(target_os = "linux")]
+use {tao::platform::unix::WindowExtUnix, wry::WebViewBuilderExtUnix};
 
 use zhisuan_desktop::{
     Call, DocumentCall, DocumentLifetime, Reply, Workspace, invoke, trusted_page,
@@ -33,13 +42,14 @@ use zhisuan_desktop::{
 
 use crate::instance::{Instance, desktop_profile_paths, socket_path, window_pin_path};
 
-static WEB: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../frontend/web");
-const APP_DOCUMENT: &str = "mygo://localhost/index.html";
+use zhisuan_web_assets::web_asset;
+const APP_DOCUMENT: &str = "mygo://localhost/";
 
 enum DesktopEvent {
     Complete(DocumentCall, String, u64, Reply),
     SetTopmost(DocumentCall, String, u64, Option<bool>),
     ShowContextMenu(DocumentCall, String, u64, Vec<(String, String)>),
+    Preparing(&'static str),
     Activate,
     Quit,
 }
@@ -50,7 +60,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
         name: String,
         identifier: String,
     }
-    let package: Package = serde_json::from_str(include_str!("../../../mygo.json"))?;
+    let package: Package = serde_json::from_str(include_str!("../../../desktop.json"))?;
     let temp = env::temp_dir();
     let runtime_dir = env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -60,8 +70,11 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
         &package.identifier,
         &[runtime_dir, temp.clone()],
     );
-    let mut instance = match Instance::acquire(socket, || unsafe {
-        AllowSetForegroundWindow(ASFW_ANY);
+    let mut instance = match Instance::acquire(socket, || {
+        #[cfg(windows)]
+        unsafe {
+            AllowSetForegroundWindow(ASFW_ANY);
+        }
     }) {
         Ok(Some(instance)) => Some(instance),
         Ok(None) => return Ok(()),
@@ -74,14 +87,31 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let local_data = env::var_os("LOCALAPPDATA");
-    let (webview_data, profile) =
-        desktop_profile_paths(local_data.as_deref().map(Path::new), &temp);
-    let workspace = Arc::new(Workspace::local(profile)?);
-    let app_data = env::var_os("APPDATA");
-    let pin = window_pin_path(app_data.as_deref().map(Path::new));
+    let local_data = cache_path();
+    let (webview_data, profile) = desktop_profile_paths(local_data.as_deref(), &temp);
+    let workspace = Arc::new(Workspace::packaged(profile)?);
+    let app_data = config_path();
+    let pin = window_pin_path(app_data.as_deref());
     let event_loop = EventLoopBuilder::<DesktopEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let mut preparations = zhisuan_desktop::runtime_preparations();
+    let notifications = proxy.clone();
+    runtime.spawn(async move {
+        loop {
+            match preparations.recv().await {
+                Ok(part) => {
+                    if notifications
+                        .send_event(DesktopEvent::Preparing(part))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
     if let Some(instance) = &mut instance {
         let proxy = proxy.clone();
         if let Err(error) = instance.listen(move || {
@@ -95,67 +125,77 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
         .is_some_and(|path| fs::symlink_metadata(path).is_ok_and(|info| info.is_file()));
     let window = window::create(&event_loop, topmost)?;
     window.set_visible(true);
+    #[cfg(windows)]
     let mut context = WebContext::new(Some(webview_data));
+    #[cfg(unix)]
+    let mut context = {
+        let _ = webview_data;
+        WebContext::new(None)
+    };
     let documents = DocumentLifetime::default();
-    let view = workbench_page(&mut context, &documents)
-        .with_ipc_handler({
-            let executor = runtime.handle().clone();
-            let workspace = workspace.clone();
-            let proxy = proxy.clone();
-            let documents = documents.clone();
-            move |request| {
-                let Some(call) = Call::parse(&request.uri().to_string(), request.body()) else {
-                    return;
-                };
-                let Some(document) = documents.capture() else {
-                    return;
-                };
-                let topmost = match (call.method.as_str(), call.args.as_slice()) {
-                    ("Workspace.WindowAlwaysOnTop", []) => Some(None),
-                    ("Workspace.SetWindowAlwaysOnTop", [Value::Bool(enabled)]) => {
-                        Some(Some(*enabled))
-                    }
-                    _ => None,
-                };
-                if let Some(enabled) = topmost {
-                    let _ = proxy.send_event(DesktopEvent::SetTopmost(
-                        document, call.page, call.id, enabled,
-                    ));
-                    return;
-                }
-                if call.method == "Workspace.ShowContextMenu" {
-                    let items = match call.args.as_slice() {
-                        [Value::Array(list)] => list
-                            .iter()
-                            .filter_map(|item| {
-                                let action = item.get("action")?.as_str()?.trim();
-                                let label = item.get("label")?.as_str()?.trim();
-                                (!action.is_empty() && !label.is_empty())
-                                    .then(|| (action.to_owned(), label.to_owned()))
-                            })
-                            .collect::<Vec<_>>(),
-                        _ => Vec::new(),
-                    };
-                    let _ = proxy.send_event(DesktopEvent::ShowContextMenu(
-                        document, call.page, call.id, items,
-                    ));
-                    return;
-                }
-                let (workspace, proxy) = (workspace.clone(), proxy.clone());
-                executor.spawn(async move {
-                    if !document.is_current() {
-                        return;
-                    }
-                    let reply = document.clone().run(native_call(&workspace, &call)).await;
-                    if document.is_current() {
-                        let _ = proxy.send_event(DesktopEvent::Complete(
-                            document, call.page, call.id, reply,
-                        ));
-                    }
-                });
+    let builder = workbench_page(&mut context, &documents).with_ipc_handler({
+        let executor = runtime.handle().clone();
+        let workspace = workspace.clone();
+        let proxy = proxy.clone();
+        let documents = documents.clone();
+        move |request| {
+            let Some(call) = Call::parse(&request.uri().to_string(), request.body()) else {
+                return;
+            };
+            let Some(document) = documents.capture() else {
+                return;
+            };
+            let topmost = match (call.method.as_str(), call.args.as_slice()) {
+                ("Workspace.WindowAlwaysOnTop", []) => Some(None),
+                ("Workspace.SetWindowAlwaysOnTop", [Value::Bool(enabled)]) => Some(Some(*enabled)),
+                _ => None,
+            };
+            if let Some(enabled) = topmost {
+                let _ = proxy.send_event(DesktopEvent::SetTopmost(
+                    document, call.page, call.id, enabled,
+                ));
+                return;
             }
-        })
-        .build(&window)?;
+            if call.method == "Workspace.ShowContextMenu" {
+                let items = match call.args.as_slice() {
+                    [Value::Array(list)] => list
+                        .iter()
+                        .filter_map(|item| {
+                            let action = item.get("action")?.as_str()?.trim();
+                            let label = item.get("label")?.as_str()?.trim();
+                            (!action.is_empty() && !label.is_empty())
+                                .then(|| (action.to_owned(), label.to_owned()))
+                        })
+                        .collect::<Vec<_>>(),
+                    _ => Vec::new(),
+                };
+                let _ = proxy.send_event(DesktopEvent::ShowContextMenu(
+                    document, call.page, call.id, items,
+                ));
+                return;
+            }
+            let (workspace, proxy) = (workspace.clone(), proxy.clone());
+            executor.spawn(async move {
+                if !document.is_current() {
+                    return;
+                }
+                let reply = document.clone().run(invoke(&workspace, &call)).await;
+                if document.is_current() {
+                    let _ = proxy
+                        .send_event(DesktopEvent::Complete(document, call.page, call.id, reply));
+                }
+            });
+        }
+    });
+    #[cfg(target_os = "linux")]
+    let view = builder.build_gtk(
+        window
+            .default_vbox()
+            .ok_or_else(|| io::Error::other("missing GTK container"))?,
+    )?;
+    #[cfg(not(target_os = "linux"))]
+    let view = builder.build(&window)?;
+    #[cfg(windows)]
     enable_zoom_control(&view)?;
 
     let mut closing = false;
@@ -203,6 +243,12 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 window::activate(&window);
                 let _ = view.focus();
             }
+            Event::UserEvent(DesktopEvent::Preparing(part)) if !closing => {
+                let part = serde_json::to_string(part).expect("serialize runtime component");
+                let _ = view.evaluate_script(&format!(
+                    "window.__zhisuanEmit?.('zhisuan-runtime-preparing',{part})"
+                ));
+            }
             Event::UserEvent(DesktopEvent::Quit) => {
                 *control = ControlFlow::Exit;
             }
@@ -212,11 +258,47 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
 }
 
 fn workbench_webview(context: &mut WebContext) -> WebViewBuilder<'_> {
-    WebViewBuilder::new_with_web_context(context)
+    let builder = WebViewBuilder::new_with_web_context(context);
+    #[cfg(windows)]
+    let builder = builder
         // MyGo passed no browser arguments for this window and kept the same profile.
         .with_additional_browser_args("")
-        .with_browser_accelerator_keys(false)
-        .with_devtools(false)
+        .with_browser_accelerator_keys(false);
+    #[cfg(all(windows, feature = "webview-test"))]
+    if let Some(port) = env::var("ZHISUAN_TEST_WEBVIEW_PORT")
+        .ok()
+        .and_then(|value| value.parse::<std::num::NonZeroU16>().ok())
+    {
+        return builder
+            .with_additional_browser_args(format!(
+                "--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}"
+            ))
+            .with_devtools(true);
+    }
+    builder.with_devtools(false)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_audio_script() -> String {
+    use base64::{Engine, encoded_len, engine::general_purpose::STANDARD};
+    const START: &str = "window.addEventListener('DOMContentLoaded', () => window.__zhisuanEmit('zhisuan-alert-audio',{\"playErrorSound\":\"data:audio/mpeg;base64,";
+    const BETWEEN: &str = "\",\"playWinSound\":\"data:audio/mpeg;base64,";
+    const END: &str = "\"}), {once:true});";
+    let error = web_asset("error.mp3").expect("embedded error notification sound");
+    let win = web_asset("win.mp3").expect("embedded win notification sound");
+    let mut script = String::with_capacity(
+        START.len()
+            + BETWEEN.len()
+            + END.len()
+            + encoded_len(error.len(), true).unwrap()
+            + encoded_len(win.len(), true).unwrap(),
+    );
+    script.push_str(START);
+    STANDARD.encode_string(error, &mut script);
+    script.push_str(BETWEEN);
+    STANDARD.encode_string(win, &mut script);
+    script.push_str(END);
+    script
 }
 
 fn workbench_page<'a>(
@@ -224,12 +306,13 @@ fn workbench_page<'a>(
     documents: &DocumentLifetime,
 ) -> WebViewBuilder<'a> {
     let documents = documents.clone();
-    workbench_webview(context)
+    let builder = workbench_webview(context);
+    #[cfg(target_os = "linux")]
+    let builder = builder.with_initialization_script_for_main_only(linux_audio_script(), true);
+    builder
         .with_custom_protocol("mygo".into(), |_, request| asset(request))
         .with_initialization_script_for_main_only(include_str!("native/bridge.js"), true)
-        .with_navigation_handler(|url| {
-            trusted_page(&url) || url == APP_DOCUMENT || url == "mygo://localhost/"
-        })
+        .with_navigation_handler(|url| trusted_page(&url))
         .with_on_page_load_handler(move |event, _url| {
             // On Windows Wry emits Started from WebView2's ContentLoading event.
             if matches!(event, PageLoadEvent::Started) {
@@ -242,6 +325,7 @@ fn workbench_page<'a>(
         .with_url(APP_DOCUMENT)
 }
 
+#[cfg(windows)]
 fn enable_zoom_control(view: &WebView) -> Result<(), Box<dyn Error>> {
     // The original workbench enabled zoom control and kept pinch zoom off.
     // Wry's builder would change both WebView2 settings together.
@@ -255,6 +339,7 @@ fn enable_zoom_control(view: &WebView) -> Result<(), Box<dyn Error>> {
 }
 
 fn asset(request: Request<Vec<u8>>) -> Response<std::borrow::Cow<'static, [u8]>> {
+    use std::borrow::Cow;
     let result = (|| {
         if request.method() != Method::GET || request.uri().query().is_some() {
             return None;
@@ -266,6 +351,28 @@ fn asset(request: Request<Vec<u8>>) -> Response<std::borrow::Cow<'static, [u8]>>
         if name.contains('/') {
             return None;
         }
+        if name == "ui-module.js" {
+            use base64::{Engine, encoded_len, engine::general_purpose::STANDARD};
+            // WebView startup remains synchronous. Release the raw module once the
+            // response has been encoded rather than retaining a second copy.
+            const SIZE: usize = include!(concat!(env!("OUT_DIR"), "/workbench-size.rs"));
+            let module = zhisuan_web_assets::unpack(
+                include_bytes!(concat!(env!("OUT_DIR"), "/workbench.deflate")),
+                SIZE,
+            );
+            let (prefix, suffix) = include_str!("native/ui-module.js")
+                .split_once("__WORKBENCH_WASM_BASE64__")
+                .expect("embedded UI loader requires a module placeholder");
+            let size = encoded_len(module.len(), true).expect("embedded module fits in memory");
+            let mut script = String::with_capacity(prefix.len() + size + suffix.len());
+            script.push_str(prefix);
+            STANDARD.encode_string(module, &mut script);
+            script.push_str(suffix);
+            return Some((
+                "text/javascript; charset=utf-8",
+                Cow::Owned(script.into_bytes()),
+            ));
+        }
         let kind = match name.rsplit_once('.')?.1 {
             "html" => "text/html; charset=utf-8",
             "js" => "text/javascript; charset=utf-8",
@@ -273,22 +380,18 @@ fn asset(request: Request<Vec<u8>>) -> Response<std::borrow::Cow<'static, [u8]>>
             "mp3" => "audio/mpeg",
             _ => return None,
         };
-        WEB.get_file(name).map(|file| (kind, file.contents()))
+        web_asset(name).map(|bytes| (kind, Cow::Borrowed(bytes)))
     })();
     let mut response = Response::builder().header("x-content-type-options", "nosniff");
     if let Some((kind, content)) = result {
         response
             .header(header::CONTENT_TYPE, kind)
-            .body(content.into())
+            .body(content)
             .unwrap()
     } else {
         response = response.status(StatusCode::NOT_FOUND);
         response.body(Vec::new().into()).unwrap()
     }
-}
-
-async fn native_call(workspace: &Arc<Workspace>, call: &Call) -> Reply {
-    invoke(workspace, call).await
 }
 
 fn complete(view: &WebView, page: &str, id: u64, reply: Reply) {
@@ -314,9 +417,7 @@ fn complete(view: &WebView, page: &str, id: u64, reply: Reply) {
 }
 
 fn change_pin(window: &Window, file: Option<&Path>, enabled: Option<bool>) -> Reply {
-    let read = || unsafe {
-        GetWindowLongPtrW(window.hwnd() as _, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0
-    };
+    let read = || window.is_always_on_top();
     if let Some(enabled) = enabled {
         let before = read();
         window.set_always_on_top(enabled);
@@ -344,4 +445,43 @@ fn store_pin(path: &Path, enabled: bool) -> io::Result<()> {
             Ok(())
         }
     }
+}
+fn cache_path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        user_directory("XDG_CACHE_HOME", ".cache")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        user_directory("", "Library/Caches")
+    }
+}
+fn config_path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        env::var_os("APPDATA").map(PathBuf::from)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        user_directory("XDG_CONFIG_HOME", ".config")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        user_directory("", "Library/Application Support")
+    }
+}
+#[cfg(unix)]
+fn user_directory(variable: &str, fallback: &str) -> Option<PathBuf> {
+    if !variable.is_empty()
+        && let Some(path) = env::var_os(variable)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    {
+        return Some(path);
+    }
+    env::var_os("HOME").map(|p| PathBuf::from(p).join(fallback))
 }

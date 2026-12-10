@@ -345,7 +345,8 @@ async fn refused_bounds_keep_the_attempted_window_in_the_grid() {
     let generation = workspace.session_generation().unwrap();
     let pool = &workspace.browsers;
     for (id, context) in [(1, "first"), (2, "second"), (3, "third")] {
-        let profile = Profile(format!("00000000-0000-0000-0000-{id:012}"));
+        // Exercise the local window-manager path independently of any running provider.
+        let profile = Profile::Local(format!("00000000-0000-0000-0000-{id:012}"));
         let window = Window { id, seq: 0 };
         pool.remember_window(generation, &profile, window);
         *pool.slot(&profile, generation).unwrap().lock().await = Some(Opened {
@@ -379,10 +380,50 @@ async fn refused_bounds_keep_the_attempted_window_in_the_grid() {
     workspace.close_browsers().await;
 }
 
+#[tokio::test]
+#[ignore = "requires the Playwright Node fixture"]
+async fn page_close_waits_for_the_driver_event_after_command_acknowledgement() {
+    let temp = Temp::new();
+    let runtime = temp.runtime();
+    let fixture = temp.0.join("window-driver.cjs");
+    std::fs::write(&fixture, include_str!("window-driver.cjs")).unwrap();
+    let driver = Arc::new(
+        Driver::start(&runtime.node, &fixture, &temp.0, || {})
+            .await
+            .unwrap(),
+    );
+    let page = TaskPage {
+        driver: driver.clone(),
+        id: "first-page".into(),
+        context: "first".into(),
+        provider: None,
+    };
+    let mut closing = tokio::spawn(page.close());
+    driver
+        .call("", "fixtureWaitClose", json!({}), CDP_TIMEOUT)
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut closing)
+            .await
+            .is_err()
+    );
+    driver
+        .call("", "fixtureReleaseClose", json!({}), CDP_TIMEOUT)
+        .await
+        .unwrap();
+    closing.await.unwrap();
+    assert_eq!(driver.page_count("first"), 0);
+    assert_eq!(driver.page_count("second"), 1);
+}
+
 fn local_slot(workspace: &Workspace, id: &str) -> Slot {
     workspace
         .browsers
-        .existing_slot(&Profile(id.into()), workspace.session_generation().unwrap())
+        .existing_slot(
+            &Profile::BitBrowser(id.into()),
+            workspace.session_generation().unwrap(),
+        )
         .unwrap()
 }
 

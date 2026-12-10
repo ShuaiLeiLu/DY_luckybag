@@ -378,21 +378,80 @@ async fn rejects_unknown_routes_large_bodies_and_invalid_envelopes_and_never_red
     assert!(task.await.unwrap_err().is_cancelled());
     let reply = workspace.request("userInfo", &json!({})).await;
     assert_eq!(reply.code, 503);
-    assert_eq!(reply.message, "无法连接本地 Go 服务，请检查 Docker 容器。");
+    assert_eq!(reply.message, "无法连接 API 服务，请检查网络及服务状态。");
     assert!(reply.retryable);
+}
+
+#[tokio::test]
+async fn public_auth_routes_do_not_leak_bearer_and_unbind_clears_local_session() {
+    let app = Router::new()
+        .route(
+            LOGIN,
+            post(|headers: HeaderMap| async move {
+                assert!(headers.get("authorization").is_none());
+                login_response("user01", ALICE)
+            }),
+        )
+        .route(
+            DIAGNOSTICS_GET,
+            post(|| async { Json(json!({"code":200,"data":{}})) }),
+        )
+        .route(
+            REGISTER,
+            post(|headers: HeaderMap| async move {
+                assert!(headers.get("authorization").is_none());
+                Json(json!({"code":200,"data":{"userName":"user02"}}))
+            }),
+        )
+        .route(
+            UNBIND_BY_CREDENTIALS,
+            post(|headers: HeaderMap| async move {
+                assert!(headers.get("authorization").is_none());
+                Json(json!({"code":200,"data":true}))
+            }),
+        );
+    let (workspace, task) = server(app).await;
+    assert_eq!(
+        workspace
+            .request("login", &json!({"userName":"user01","password":"secret1"}))
+            .await
+            .code,
+        200
+    );
+    assert!(workspace.session_generation().is_ok());
+    assert_eq!(
+        workspace
+            .request(
+                "register",
+                &json!({"userName":"user02","password":"secret1"})
+            )
+            .await
+            .code,
+        200
+    );
+    assert!(workspace.session_generation().is_ok());
+    assert_eq!(
+        workspace
+            .request(
+                "unbindByCredentials",
+                &json!({"userName":"user01","password":"secret1"})
+            )
+            .await
+            .code,
+        200
+    );
+    assert_eq!(workspace.task_concurrency().code, 401);
+    task.abort();
 }
 
 #[test]
 fn rust_desktop_uses_every_existing_workspace_route() {
-    let old = include_str!("../../../desktop/routes.go");
-    let mappings = old.lines().filter_map(|line| {
-        let columns: Vec<_> = line.split('"').collect();
-        (columns.len() == 5).then(|| (columns[1], columns[3]))
-    });
-    let mut count = 0;
+    let mappings: std::collections::BTreeMap<&str, &str> = serde_json::from_str(include_str!(
+        "../../tests/fixtures/prod-8-workspace-routes.json"
+    ))
+    .unwrap();
+    assert_eq!(mappings.len(), 27);
     for (action, path) in mappings {
-        count += 1;
-        assert_eq!(routes::lookup(action), Some(path));
+        assert_eq!(routes::lookup(action), Some(path), "{action}");
     }
-    assert_eq!(count, 27);
 }

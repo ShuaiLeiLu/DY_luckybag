@@ -18,6 +18,17 @@ foreach ($file in $compose, $images, $desktop) {
     }
 }
 
+$manifest = Join-Path $PSScriptRoot 'SHA256SUMS.txt'
+if (!$ServicesOnly -and (Test-Path -LiteralPath $manifest -PathType Leaf)) {
+    $desktopEntry = @(Get-Content -LiteralPath $manifest | Where-Object { $_ -match '^[0-9a-fA-F]{64}  ZhisuanLocal\.exe$' })
+    if ($desktopEntry.Count) {
+        if ($desktopEntry.Count -ne 1 -or !(Test-Path -LiteralPath $desktop -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash -ne $desktopEntry[0].Substring(0,64)) {
+            throw '离线包的桌面程序缺失或校验失败，请重新解压。'
+        }
+    }
+}
+
 if (!(Get-Command docker -ErrorAction SilentlyContinue)) {
     throw '未找到 Docker，请先安装并启动 Docker Desktop。'
 }
@@ -40,7 +51,6 @@ if (!$ServicesOnly) {
     $runtimeRoot = Join-Path $env:LOCALAPPDATA 'ZhisuanLocal\PlaywrightRuntime'
     $runtime = Join-Path $runtimeRoot '1.61.1'
     if (!(Test-PlaywrightRuntime $runtime)) {
-        $manifest = Join-Path $PSScriptRoot 'SHA256SUMS.txt'
         $checksum = Get-Content -LiteralPath $manifest | Where-Object { $_ -match '^[0-9a-fA-F]{64}  playwright-runtime\.zip$' }
         if (@($checksum).Count -ne 1 -or (Get-FileHash -LiteralPath $browserArchive -Algorithm SHA256).Hash -ne $checksum.Substring(0,64)) {
             throw '离线包的 Playwright 运行时校验失败。'

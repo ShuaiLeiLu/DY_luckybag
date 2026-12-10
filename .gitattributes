@@ -1,3 +1,4 @@
 deploy/production/* text eol=lf
 deploy/shared-caddy/* text eol=lf
 .github/workflows/*.yml text eol=lf
+*.sh text eol=lf

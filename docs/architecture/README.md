@@ -25,7 +25,7 @@
 - **API HTTP 契约**由 Rust 的 `tests/http_contract.rs` 验证请求方法、来源、鉴权和正文上限。
 - **跨进程 DTO 契约**由 `backend/desktop/dto_contract_test.go` 使用隔离 Rust 服务验证。
 - **前端 DOM 静态契约（`TestFrontendDOMContract`）**：全部 `frontend/web/*.js` 中的静态 `get('id')` 必须存在于 `index.html` 或对应前端组件文件中。
-- **脚本加载顺序与纯模块边界（`TestFrontendScriptOrder` / `TestFrontendConfigBoundary`）**：校验全部 17 个 JS 文件的加载顺序与 1:1 文件覆盖；`workspace-template-config.js` 必须保持 DOM-free。
+- Rust 桌面的模板默认值随前端 WASM 编译。模板测试校验新建与旧配置回填，`scripts/check-ui-parity.cjs` 将编辑入口生成的 JSON 与旧版逐字比较。前端脚本按 `index.html` 的 defer 顺序加载。
 - **12 层样式顺序与设计令牌单一真相（`TestFrontendStyleOrder`，见 ADR-0008）**：锁定全部 12 个 CSS 文件的精确加载顺序与 1:1 覆盖；禁止在 `workspace-tokens.css` 之外定义 `:root` 或编写原始 `#hex` 颜色字面量。
 - **设计规则（`TestFrontendDesignRules`，见 ADR-0008 与 `docs/design/DESIGN.md`）**：统一使用 `workspace-tokens.css` 令牌（阴影走 `--shadow-*`，渐变/颜色走语义令牌，字重限 400/500/600，字号走 `--fs-*`，禁止表情符号图标）。
 - **嵌入资源与文件预算**：`frontend/web/` 全部 31 个文件必须被 `frontend/embed.go` 嵌入；Go 与前端单文件上限 800 行（`TestFrontendFileBudget` / `TestGoFileLineBudget`）。

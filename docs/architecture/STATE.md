@@ -18,7 +18,7 @@
 | 采集运行状态 | 桌面 `Workspace.collection` | 内存 | 桌面状态查询、前端采集条 | 桌面（`recordCollectionProgress` 统一累加） |
 | 直播运行状态 | 桌面 `Workspace.liveLottery` | 内存 | 桌面状态查询、前端任务板 | 桌面 |
 | 窗口置顶 | `window-topmost` 文件 | 本机文件 | 桌面启动 | 桌面设置 |
-| 采集 CK 列表 | 浏览器 `localStorage['cookieList']` | WebView2 localStorage | 前端 `collectionCookieList()` / `availableCollectionCookies()`（单一读取来源） | `component-ck-manager.js`（并同步给桌面定时采集） |
+| 采集 CK 列表 | 浏览器 `localStorage['cookieList']` | WebView2 localStorage | 前端 `collectionCookieList()` / `availableCollectionCookies()`（单一读取来源） | Rust CK 管理器通过 WebView 绑定写入并同步给桌面定时采集 |
 | 背包视图状态（库存、勾选、送礼进度） | `component-backpack.js` | 内存 | 背包视图 | `component-backpack.js`（登出时由 `resetBackpackView()` 彻底清空） |
 | 定时计划视图状态（编辑态、轮询、分组） | `component-schedules.js` | 内存 | 定时任务侧栏与弹窗 | `component-schedules.js`（登出时由 `resetTaskSchedulesView()` 清空） |
 | 统计查询状态（`historyQuery`/`historyResult`） | `component-reports.js` | 内存 | 统计页 | `component-reports.js`（登出时由 `resetHistory()` 清空） |
@@ -35,6 +35,6 @@
 ## 3. 禁止的状态复制
 
 - 前端各模块不得各自缓存同一后端配置的完整对象再整包回写（已消除 `workspace-window-arrangement.js` 与 `workspace-settings.js` 对 `diagnostics` 的双份写覆盖风险）。
-- 纯配置模块（`workspace-template-config.js`）不得持有可变 DOM 引用（`templateRedChoices` 已迁回 `workspace.js`）。
+- 模板字段定义与回填规则由 `frontend/rust-ui/src/templates/defaults.rs` 管理。子类型勾选状态从当前编辑的模板派生，页面重新加载时从该模板回显。
 - 桌面不得把 API 的模板、计划或历史复制成长期本地数据库。
 - API 不得保存 Playwright 页面、窗口句柄或浏览器进程状态。

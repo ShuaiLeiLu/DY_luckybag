@@ -26,7 +26,19 @@
     pending.clear();
   });
 
-  Object.defineProperty(window, 'mygo', { value: Object.freeze({ call }) });
+  const listeners = new Map();
+  const on = (name, listener) => {
+    if (!listeners.has(name)) listeners.set(name, new Set());
+    const group = listeners.get(name);
+    group.add(listener);
+    return () => group.delete(listener);
+  };
+  Object.defineProperty(window, '__zhisuanEmit', {
+    value(name, payload) {
+      for (const listener of listeners.get(name) || []) listener(payload);
+    },
+  });
+  Object.defineProperty(window, 'mygo', { value: Object.freeze({ call, on }) });
   Object.defineProperty(window, '__zhisuanReceive', {
     value(document, key, text, done) {
       if (document !== page) return;

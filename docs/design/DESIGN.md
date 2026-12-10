@@ -3,7 +3,7 @@
 本规范彻底替代旧版基于网页画廊风格的规范，面向桌面客户端工作台（1280×800 默认窗口、960×620 最小窗口），以 **macOS Human Interface Guidelines（AppKit / Sequoia 桌面应用风格）** 与 **全量组件化前端体系** 为核心设计准则。
 
 - 设计令牌单一真相：`frontend/web/workspace-tokens.css`
-- 复用原语组件库：`frontend/web/ui-primitives.css`、`frontend/web/core-ui.js`
+- 复用原语组件库 `frontend/web/ui-primitives.css`、`frontend/rust-ui/src/dom.rs` 和 WebView 公共控件绑定
 - 架构与规范守卫：`backend/desktop/architecture_test.go`（`TestFrontendStyleOrder`、`TestFrontendDesignRules`、`TestFrontendComponentContracts`）
 
 ---
@@ -13,7 +13,7 @@
 1. **桌面窗口秩序（Sidebar + Content Split）**：左侧固定暖砂石色 **Source List 边栏**（216px），承载品牌标识、四大工作区导航与底部连接/设置/账号状态；右侧为独立内容画布，顶部配备半透明磨砂 **Window Toolbar**，底部保留紧凑桌面状态栏。
 2. **暖色系舒适工作台（Warm Tactile Palette）**：抛弃冷色调湖蓝与薄荷底色，采用暖雪花石膏（`#f7f4f0`）、暖砂边栏（`#efeae3`）、象牙白卡片（`#ffffff`）与暖香槟汇总通栏（`#f3ece2`）；唯一主强调色采用温润而高对比的**暖柿琥珀色（`#c2520f`）**，白字对比度 ≥ 4.6:1。
 3. **同心圆角与层次感（Concentric Radii & Elevation）**：遵循 macOS 同心圆角梯级——内联标签 `5px`、按钮与输入控件 `6px`、分组盒子与浮层 `10px`、模态表单与设置窗口 `14px`、胶囊开关与搜索/状态徽标 `9999px`。用暖棕细线分隔、浅层桌面微阴影与局部磨砂玻璃构建物理深度。
-4. **全量组件化（Component-First Architecture）**：所有按钮、分段控制器（Segmented Control）、开关（Switch）、分组表单（Inset GroupBox）、下拉多选（MultiSelect）、数据表格、KPI 汇总栏、弹窗表单（Modal Sheet）、浮动提示（Popover / Context Menu / Toast）均由 `core-ui.js` 与 `ui-primitives.css` 统一封装，各业务视图以组件模块挂载，禁止在业务代码中重复拼装底层控件结构。
+4. **全量组件化（Component-First Architecture）**。按钮、分段控制器（Segmented Control）、开关（Switch）、分组表单（Inset GroupBox）、下拉多选（MultiSelect）、数据表格、KPI 汇总栏、弹窗表单（Modal Sheet）和浮动提示（Popover / Context Menu / Toast）复用原语样式、HTML 模板和 Rust 公共控件规则。WebView 绑定负责创建和操作节点，各业务视图通过公共入口挂载。
 5. **高密度信息可读性（Tabular Precision）**：16 列账号实时状态表与统计明细全量启用 `tabular-nums` 等宽数字，左三列横向滚动固定，清晰区分状态徽标（运行中 / 异常 / 待命）与收益数字。
 
 ---

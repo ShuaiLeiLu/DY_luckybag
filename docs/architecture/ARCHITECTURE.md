@@ -1,14 +1,14 @@
 # 系统架构地图
 
-当前 Compose 使用 Rust API，保留原有 50 条业务路由。正式桌面仍由 MyGo 和 WebView2 承载，Rust 桌面宿主已加入工作区用于迁移验证。
+当前 Compose 使用 Rust API，保留原有 50 条业务路由。桌面由 Rust、Tao 与 Wry 承载。表单规则与统计计算从 Rust 编译为 WebAssembly，其他页面逻辑仍在迁移。当前任务和验收口径见 [全 Rust 重构 PRD 与 TDD](../rust-native-desktop.md)。
 
 ## 0. 工作区布局
 
 ```text
 C:\workspace\dy\
 ├─ DY_luckybag\           # 项目源码主仓库
-│  ├─ frontend\web\       # 前端静态资源（index.html + 17 模块 JS + 12 层 CSS）
-│  ├─ backend\desktop\    # 桌面宿主、任务执行、Playwright/BitBrowser、纯 HTTP 采集
+│  ├─ frontend\web\       # 现有页面、样式和 WebView 绑定
+│  ├─ frontend\rust-ui\   # WebAssembly 前端规则
 │  ├─ backend\rust-api\    # Rust API、数据库迁移与容器镜像
 │  ├─ backend\rust-desktop\ # Rust WebView2 宿主和桌面桥接
 │  ├─ docs\               # PRD、功能目录、架构文档与 ADR
@@ -24,8 +24,8 @@ C:\workspace\dy\
 
 ```text
 ┌──────────────────────────── Windows 桌面 ────────────────────────────┐
-│ MyGo / WebView2                                                       │
-│   frontend/web  ──invoke(action) / Workspace.*──►  backend/desktop   │
+│ Rust / WebView2                                                       │
+│   frontend/web  ──invoke(action) / Workspace.*──► backend/rust-desktop   │
 │                                                     │    │    │       │
 │                             HTTP 127.0.0.1:8788 ◄───┘    │    │       │
 │                                     ▼                    │    │       │
@@ -45,9 +45,7 @@ C:\workspace\dy\
 | 模块 | 唯一职责 | 拥有 | 允许依赖 | 禁止 |
 | --- | --- | --- | --- | --- |
 | `frontend/web/` | 桌面界面、组件原语、表单、列表和视图状态 | `ZUI` 组件库、页面 DOM、草稿、选中项、视图状态、设计令牌 | `invoke(action)`、`Workspace.*` 绑定 | 直接访问 HTTP API、数据库、Playwright 或绕过 `invoke` 调 `Workspace.Request` |
-| `frontend/embed.go` | 把前端静态资源嵌入桌面二进制 | 静态资源清单 | `embed` | 业务逻辑 |
-| `backend/desktop/` | MyGo 窗口、任务执行（`liveTaskRunner`）、Playwright/BitBrowser 浏览器控制、纯 HTTP/浏览器采集、桌面会话 | 登录 token、Playwright/BitBrowser 会话、采集/直播运行态、窗口置顶文件 | `frontend`、本机 API、Playwright、BitBrowser API、文件系统 | 直接访问 PostgreSQL、原厂远程服务 |
-| `backend/rust-desktop/` | 迁移中的 WebView2 宿主、本机 API 调用和 BitBrowser 目录 | 预览窗口的登录会话、WebView2 配置和原生绑定 | `frontend/web`、本机 API、BitBrowser API、Windows 平台接口 | 直接访问 PostgreSQL |
+| `backend/rust-desktop/` | 原生桌面宿主、任务执行、浏览器控制和本机 API 调用 | 工作台的登录会话、WebView2 配置和原生绑定 | `frontend/web`、本机 API、BitBrowser API、Windows 平台接口 | 直接访问 PostgreSQL |
 | `backend/rust-api/` | 本地 HTTP API、持久化、匹配规则、调度、日报与通知 | PostgreSQL schema、模板、计划、历史、采集房间、直播任务状态机 | PostgreSQL、飞书 Webhook | 导入桌面模块、操作 Playwright/BitBrowser |
 | `docs/` | 产品、证据和架构说明 | 架构地图与 ADR | 无 | 运行时代码 |
 | `scripts/` | 构建、验证、离线包和启动工具 | 发布与校验流程 | 根目录配置、Docker | 业务状态 |
@@ -69,8 +67,8 @@ frontend/web/*.js
   invoke("saveTemplate", payload)          // 全前端唯一 API 代理入口
         │
         ▼
-backend/desktop/routes.go      workspaceRoutes（双向校验，零死路由）
-backend/desktop/workspace.go   Workspace.Request
+backend/rust-desktop/src/routes.rs    路由映射（双向校验，零死路由）
+backend/rust-desktop/src/bridge.rs    Workspace.Request
         │  "/api/lottery/taskTemplateSave"
         ▼
 backend/rust-api/src/lib.rs    dispatch（50 条业务路径，JSON 正文上限 1 MiB）
@@ -79,31 +77,29 @@ backend/rust-api/src/lib.rs    dispatch（50 条业务路径，JSON 正文上限
 handler → PostgreSQL
 ```
 
-`backend/desktop/dto_contract_test.go` 通过隔离 Rust HTTP 服务验证现有桌面使用的登录、目录、分房、状态和定时派发数据。
+桌面路由映射与历史发布契约通过 `backend/rust-desktop/tests/fixtures/prod-8-workspace-routes.json` 对照。
 
 ## 5. 技术栈
 
 | 层 | 技术 | 版本/位置 |
 | --- | --- | --- |
-| 桌面壳 | MyGo + WebView2 | `github.com/egoist/mygo v0.10.0` |
-| 桌面 Go | Go | `go 1.27.3`，根模块 `zhisuan.local/desktop` |
-| 浏览器自动化 | Playwright Go + BitBrowser Local API | `v0.6100.0`，Chromium 运行时 1.61.1 |
+| 浏览器自动化 | Rust 驱动适配与 BitBrowser Local API | Chromium 运行时 1.61.1 |
 | API | Rust / Axum | `backend/rust-api/` |
 | Rust 桌面宿主 | Rust / Tao / Wry | `backend/rust-desktop/`，Windows WebView2 |
 | 数据库 | PostgreSQL | 16-alpine，Docker Compose |
 | 数据访问 | SQLx | Rust API 的 PostgreSQL 连接池与事务 |
-| 前端 | 原生 HTML / 12 层 CSS / 17 模块组件化 JS（无构建链） | `frontend/web/` |
-| 发布与验证 | MyGo + Docker + PowerShell | `scripts/`、`build/` |
+| 前端 | HTML / CSS / Rust WASM / 兼容期 JS | `frontend/web/` |
+| 发布与验证 | Cargo + Docker + PowerShell | `scripts/`、`build/` |
 
-## 6. 复杂度热点（已治理与持续观察）
+## 6. 迁移前实现的历史复杂度记录
 
 | 文件 | 行数 | 当前状态 | 说明 |
 | --- | ---: | --- | --- |
 | `backend/desktop/live_lottery_task.go` + `live_lottery_runner.go` | 317 + 456 | 已拆分 | 原 581 行 `executeLiveLotteryTask` 已拆分为 `liveTaskRunner` 阶段方法与主状态循环 |
 | `backend/desktop/live_red_bag_browser.go` | 719 | 观察 | 单文件在 800 行预算内；`runBrowserRedBag` 涉及多段 iframe/ElementHandle 身份绑定（见 ADR-0004） |
 | `backend/desktop/live_lottery_browser.go` | 653 | 观察 | 单文件在 800 行预算内；`runBrowserLottery` 与平台回执监听强相关，保持稳定 |
-| `frontend/web/workspace.js` | 21 | 入口编排 | 精简至启动时钟、初始恢复与加载页收尾；业务拆分为 `core-*` 与 `component-*`（见 ADR-0008） |
-| `frontend/web/ui-primitives.css` + `core-ui.js` | 646 + 460 | 组件库 | macOS 暖色原语样式与 `ZUI` 可复用组件库（ADR-0008） |
+| `frontend/rust-ui/src/shell/startup.rs` | — | 入口编排 | 按原顺序挂载页面、启动时钟、恢复登录和收起加载页 |
+| `frontend/web/ui-primitives.css`、`frontend/rust-ui/src/dom.rs`、`frontend/web/ui-bindings.js` | — | 组件库 | macOS 暖色原语样式与 `ZUI` 可复用组件库（ADR-0008） |
 
 ## 7. 非目标
 

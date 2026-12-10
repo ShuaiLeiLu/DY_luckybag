@@ -11,7 +11,9 @@ use crate::{Reply, bitbrowser, bridge, browser, collection, routes, tasks};
 
 const CONCURRENCY_KEY: &str = "task_runtime_concurrency";
 const LOGIN: &str = "/api/user/login";
+const REGISTER: &str = "/api/user/register";
 const LOGOUT: &str = "/api/user/logout";
+const UNBIND_BY_CREDENTIALS: &str = "/api/user/unbindByCredentials";
 const UNBIND_DEVICE: &str = "/api/user/unbindDevice";
 const CHANGE_PASSWORD: &str = "/api/user/changePassword";
 const DIAGNOSTICS_GET: &str = "/api/diagnostics/get";
@@ -75,7 +77,18 @@ impl Workspace {
         Self::connect(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8788), profile)
     }
 
+    pub fn packaged(profile: String) -> Result<Self, reqwest::Error> {
+        match option_env!("ZHISUAN_API_ORIGIN") {
+            Some(origin) => Self::with_origin(origin.to_owned(), profile),
+            None => Self::local(profile),
+        }
+    }
+
     pub(crate) fn connect(address: SocketAddrV4, profile: String) -> Result<Self, reqwest::Error> {
+        Self::with_origin(format!("http://{address}"), profile)
+    }
+
+    fn with_origin(origin: String, profile: String) -> Result<Self, reqwest::Error> {
         let client = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -84,7 +97,7 @@ impl Workspace {
             .build()?;
         Ok(Self {
             client,
-            origin: format!("http://{address}"),
+            origin,
             profile,
             state: Mutex::new(State::default()),
             login_changes: tokio::sync::Mutex::new(()),
@@ -168,7 +181,14 @@ impl Workspace {
         if action == "setValue" && payload["key"] == bitbrowser::CONFIG {
             return bitbrowser::save_config(self, payload).await;
         }
-        self.send(path, payload, Duration::from_secs(5), None).await
+        let reply = self.send(path, payload, Duration::from_secs(5), None).await;
+        #[cfg(windows)]
+        if path == LOGIN {
+            let mut reply = reply;
+            crate::password::remember_login_reply(&mut reply, payload);
+            return reply;
+        }
+        reply
     }
 
     pub async fn run_status(&self) -> Reply {
@@ -279,8 +299,9 @@ impl Workspace {
         if payload.len() > BODY_LIMIT {
             return Reply::error(400, "请求数据无效或超过 1 MiB");
         }
+        let is_public_auth = matches!(path, LOGIN | REGISTER | UNBIND_BY_CREDENTIALS);
         let stops_tasks = matches!(path, UNBIND_DEVICE | CHANGE_PASSWORD);
-        let clears_session = path == LOGOUT || stops_tasks;
+        let clears_session = matches!(path, LOGOUT | UNBIND_BY_CREDENTIALS) || stops_tasks;
         let _guard = if path == LOGIN || clears_session {
             Some(self.login_changes.lock().await)
         } else if matches!(path, DIAGNOSTICS_GET | DIAGNOSTICS_SET) {
@@ -295,7 +316,9 @@ impl Workspace {
             }
             (
                 state.generation,
-                state.session.as_ref().map(|session| session.token.clone()),
+                (!is_public_auth)
+                    .then(|| state.session.as_ref().map(|session| session.token.clone()))
+                    .flatten(),
             )
         };
         if stops_tasks && token.is_some() {
@@ -334,7 +357,7 @@ impl Workspace {
                     (read_reply(response).await, stopped)
                 }
                 Err(_) => (
-                    Reply::error(503, "无法连接本地 Go 服务，请检查 Docker 容器。"),
+                    Reply::error(503, "无法连接 API 服务，请检查网络及服务状态。"),
                     None,
                 ),
             }
@@ -379,6 +402,7 @@ impl Workspace {
             *reply = session_changed();
             return;
         }
+        let is_public_auth = matches!(path, LOGIN | REGISTER | UNBIND_BY_CREDENTIALS);
         if path == LOGIN && reply.code == 200 {
             let login = serde_json::from_value::<Login>(std::mem::take(&mut reply.data))
                 .ok()
@@ -402,7 +426,7 @@ impl Workspace {
             });
             state.generation += 1;
             reply.data = json!({"userName":login.user_name,"expireTime":login.expire_time.unwrap_or_default()});
-        } else if (clears_session && reply.code == 200) || (path != LOGIN && reply.code == 401) {
+        } else if (clears_session && reply.code == 200) || (!is_public_auth && reply.code == 401) {
             state.session = None;
             state.generation += 1;
         } else {

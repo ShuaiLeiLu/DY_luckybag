@@ -868,7 +868,7 @@ async fn old_notice_plans_allow_legacy_claims_and_worker_confirmation() {
 #[ignore = "requires an isolated PostgreSQL instance"]
 async fn a_first_schedule_from_a_builtin_dispatches_once_and_ends_at_deadline() {
     let f = Fixture::start().await;
-    let (username, password) = ("firstschedule01", "schedule fixture password");
+    let (username, password) = ("firstschedule01", "schedule-fixture");
     f.post(
         "user/register",
         "",

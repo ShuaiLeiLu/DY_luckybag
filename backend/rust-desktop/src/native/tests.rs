@@ -1,9 +1,8 @@
 use std::time::{Duration, Instant};
 
 use super::{
-    Call, DocumentCall, DocumentLifetime, Method, Reply, Request, StatusCode, WEB, WebContext,
-    asset, change_pin, complete, enable_zoom_control, header, trusted_page, window, workbench_page,
-    workbench_webview,
+    Call, DocumentCall, DocumentLifetime, Reply, WebContext, change_pin, complete,
+    enable_zoom_control, trusted_page, window, workbench_page, workbench_webview,
 };
 use tao::{
     event::Event,
@@ -28,51 +27,11 @@ use windows_sys::Win32::{
 use wry::WebViewExtWindows;
 
 #[test]
-fn workbench_serves_the_embedded_frontend_with_its_original_content_types() {
-    let request = |method, path: &str| {
-        Request::builder()
-            .method(method)
-            .uri(format!("http://mygo.localhost{path}"))
-            .body(Vec::new())
-            .unwrap()
-    };
-    let index = asset(request(Method::GET, "/"));
-    assert_eq!(index.status(), StatusCode::OK);
-    assert_eq!(
-        index.body().as_ref(),
-        WEB.get_file("index.html").unwrap().contents()
-    );
-    let mut files = 0;
-    for file in WEB.files() {
-        let name = file.path().to_str().unwrap();
-        let content_type = match file.path().extension().unwrap().to_str().unwrap() {
-            "html" => "text/html; charset=utf-8",
-            "js" => "text/javascript; charset=utf-8",
-            "css" => "text/css; charset=utf-8",
-            "mp3" => "audio/mpeg",
-            other => panic!("missing content type for {other}"),
-        };
-        let response = asset(request(Method::GET, &format!("/{name}")));
-        assert_eq!(response.status(), StatusCode::OK, "{name}");
-        assert_eq!(response.headers()[header::CONTENT_TYPE], content_type);
-        assert_eq!(response.body().as_ref(), file.contents(), "{name}");
-        files += 1;
-    }
-    assert!(files > 1);
-    for (method, path) in [
-        (Method::POST, "/index.html"),
-        (Method::GET, "/index.html?unexpected"),
-        (Method::GET, "/missing.js"),
-    ] {
-        assert_eq!(asset(request(method, path)).status(), StatusCode::NOT_FOUND);
-    }
-}
-
-#[test]
 #[ignore = "requires a Windows desktop session with the WebView2 Runtime"]
 fn workbench_loads_the_packaged_page_and_completes_a_native_call() {
     enum SmokeEvent {
         ReadPin(Call),
+        ReadNotice(Call),
         Finished(bool),
     }
 
@@ -95,8 +54,34 @@ fn workbench_loads_the_packaged_page_and_completes_a_native_call() {
                 r#"window.addEventListener('load', async () => {
                     try {
                         const reply = await window.mygo.call('Workspace.WindowAlwaysOnTop');
+                        const signedIn = authenticated;
+                        try {
+                            authenticated = true;
+                            await window.refreshStatusbarAd();
+                            const link = document.querySelector('#statusbar-center .statusbar-ticker__link');
+                            if (link?.textContent !== 'https://example.test/notice' ||
+                                link.closest('.statusbar-ticker').title !== '合成公告') throw Error('notice projection');
+                        } finally {
+                            authenticated = signedIn;
+                            workbenchRules.shell.clearNotices();
+                        }
+                        const templates = document.querySelector('#workspace-topbar [data-view="templates"]');
+                        templates.click();
+                        const navigated = ZApp.getCurrentView() === 'templates' &&
+                            templates.getAttribute('aria-current') === 'page' && !document.getElementById('templates').hidden;
+                        openView('task-board');
                         const submit = document.querySelector('#auth-form #auth-submit');
-                        const correct = document.title === '启航' && submit &&
+                        const tab = document.querySelector('[data-settings-tab="account"]');
+                        tab.click();
+                        const panel = document.querySelector('[data-settings-panel="account"]');
+                        const answer = ZUI.confirm({title:'合成确认',content:'校验内容',okText:'继续'});
+                        const dialog = document.querySelector('body > [role="alertdialog"]');
+                        const focused = dialog.querySelector('.mac-sheet__footer .primary') === document.activeElement;
+                        dialog.querySelector('.mac-sheet__footer .primary').click();
+                        const correct = await answer && focused && !dialog.isConnected && navigated &&
+                            document.title === '启航' && submit &&
+                            tab.getAttribute('aria-selected') === 'true' && !panel.hidden &&
+                            panel.querySelector('#account-old-password').type === 'password' &&
                             document.styleSheets.length > 0 && reply.code === 200 && reply.data === true;
                         window.ipc.postMessage(correct ? 'smoke-ok' : 'smoke-failed');
                     } catch {
@@ -116,6 +101,7 @@ fn workbench_loads_the_packaged_page_and_completes_a_native_call() {
                     message => match Call::parse(&source, message) {
                         Some(call) if call.method == "Workspace.WindowAlwaysOnTop"
                             && call.args.is_empty() => SmokeEvent::ReadPin(call),
+                        Some(call) if call.method == "Workspace.GetAd" && call.args.is_empty() => SmokeEvent::ReadNotice(call),
                         _ => SmokeEvent::Finished(false),
                     },
                 };
@@ -135,6 +121,10 @@ fn workbench_loads_the_packaged_page_and_completes_a_native_call() {
                 Event::UserEvent(SmokeEvent::ReadPin(call)) => {
                     complete(&view, &call.page, call.id, change_pin(&window, None, None))
                 }
+                Event::UserEvent(SmokeEvent::ReadNotice(call)) => complete(
+                    &view, &call.page, call.id,
+                    Reply::data(serde_json::json!([{"content":" 合成公告 ","type":2,"url":"https://example.test/notice"}])),
+                ),
                 Event::UserEvent(SmokeEvent::Finished(success)) => {
                     passed = success;
                     *control = ControlFlow::Exit;

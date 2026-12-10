@@ -5,12 +5,14 @@ mod driver;
 mod network;
 mod red_bag;
 mod round_window;
+mod runtime_bundle;
+pub use runtime_bundle::runtime_preparations;
 mod scheduled;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -53,35 +55,129 @@ const BACKGROUND_ARGS: [&str; 3] = [
 
 #[derive(Clone)]
 struct Runtime {
+    storage: PathBuf,
     bundle: PathBuf,
+    driver_dir: PathBuf,
+    browser_dir: PathBuf,
     node: PathBuf,
+    headless: bool,
 }
 
+fn storage_root() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let cache = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let cache = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Caches"));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let cache = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")));
+    cache
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("ZhisuanLocal"))
+}
 impl Runtime {
     fn local(storage: PathBuf) -> Self {
         let bundle = storage.join("PlaywrightRuntime").join(RUNTIME_VERSION);
-        let node = bundle.join("driver/node.exe");
-        Self { bundle, node }
+        let name = if cfg!(windows) { "node.exe" } else { "node" };
+        let (driver_dir, browser_dir) = runtime_bundle::directories(&bundle, name);
+        let node = driver_dir.join(name);
+        Self {
+            storage,
+            bundle,
+            driver_dir,
+            browser_dir,
+            node,
+            headless: false,
+        }
     }
 
     fn browsers(&self) -> PathBuf {
-        self.bundle.join("browsers")
+        self.browser_dir.clone()
     }
 
     async fn start(&self, closed: impl Fn() + Send + 'static) -> Result<Driver, Reply> {
-        let cli = self.bundle.join("driver/package/cli.js");
-        if !(self.node.is_file() && cli.is_file()) {
+        let cli = self.driver_dir.join("package/cli.js");
+        if !runtime_bundle::usable_file(&cli) || !runtime_bundle::usable_file(&self.node) {
+            let missing = if runtime_bundle::usable_file(&self.node) {
+                &cli
+            } else {
+                &self.node
+            };
+            runtime_bundle::DRIVER
+                .prepare(&self.bundle, missing)
+                .await
+                .map_err(runtime_install_error)?;
+        }
+        if !(runtime_bundle::usable_file(&self.node) && runtime_bundle::usable_file(&cli)) {
             return Err(runtime_unavailable());
         }
         Driver::start(&self.node, &cli, &self.browsers(), closed)
             .await
             .map_err(|_| runtime_unavailable())
     }
+
+    fn profile_directory(&self, id: &str, create: bool) -> Option<PathBuf> {
+        let root = self.storage.join("PlaywrightProfiles");
+        let path = root.join(id);
+        if create {
+            std::fs::create_dir_all(&root).ok()?;
+        }
+        let storage = self.storage.canonicalize().ok()?;
+        let canonical_root = root.canonicalize().ok()?;
+        if !plain_directory(&root) || canonical_root.parent() != Some(storage.as_path()) {
+            return None;
+        }
+        if create {
+            match std::fs::create_dir(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => return None,
+            }
+        }
+        (plain_directory(&path)
+            && path.canonicalize().ok()?.parent() == Some(canonical_root.as_path()))
+        .then_some(path)
+    }
+
+    fn has_chromium(&self, executable: &Path) -> bool {
+        let Ok(root) = self.browsers().canonicalize() else {
+            return false;
+        };
+        let Ok(executable) = executable.canonicalize() else {
+            return false;
+        };
+        executable.is_file()
+            && executable
+                .strip_prefix(root)
+                .ok()
+                .and_then(|relative| relative.components().next())
+                .and_then(|component| component.as_os_str().to_str())
+                .is_some_and(|directory| directory.starts_with("chromium-"))
+    }
+}
+
+fn plain_directory(path: &Path) -> bool {
+    let Ok(entry) = path.symlink_metadata() else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if entry.file_attributes() & 0x400 != 0 {
+            // FILE_ATTRIBUTE_REPARSE_POINT
+            return false;
+        }
+    }
+    entry.is_dir() && !entry.is_symlink()
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
+    #[serde(default)]
+    profile_id: String,
     #[serde(default)]
     external_id: String,
     #[serde(default)]
@@ -92,14 +188,28 @@ impl Account {
     fn profile(self) -> Result<Profile, Reply> {
         let external = self.external_id.trim();
         if !external.is_empty() {
-            return Ok(Profile(external.into()));
+            return Ok(Profile::BitBrowser(external.into()));
+        }
+        if self.profile_id.len() == 36
+            && self.profile_id.bytes().enumerate().all(|(index, byte)| {
+                if matches!(index, 8 | 13 | 18 | 23) {
+                    byte == b'-'
+                } else {
+                    byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')
+                }
+            })
+        {
+            return Ok(Profile::Local(self.profile_id));
         }
         Err(invalid_profile())
     }
 }
 
 #[derive(Clone, Hash, Eq, PartialEq)]
-struct Profile(String);
+enum Profile {
+    Local(String),
+    BitBrowser(String),
+}
 
 struct Opened {
     generation: u64,
@@ -186,7 +296,10 @@ impl AccountTarget {
     }
 
     pub(crate) fn bitbrowser_id(&self) -> Option<&str> {
-        Some(&self.profile.0)
+        match &self.profile {
+            Profile::BitBrowser(id) => Some(id),
+            Profile::Local(_) => None,
+        }
     }
 }
 
@@ -290,10 +403,20 @@ impl TaskPage {
 
     pub(crate) async fn close(self) {
         if self.is_open() {
-            let _ = self
-                .driver
-                .call(&self.id, "close", json!({}), CLOSE_TIMEOUT)
-                .await;
+            // The driver may acknowledge the request before reporting the page's
+            // lifecycle event. Subscribe before sending, and share one deadline.
+            let unavailable = self.unavailable();
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, async {
+                if self
+                    .driver
+                    .call(&self.id, "close", json!({}), CLOSE_TIMEOUT)
+                    .await
+                    .is_ok()
+                {
+                    unavailable.await;
+                }
+            })
+            .await;
         }
     }
 
@@ -558,10 +681,7 @@ pub(crate) struct Pool {
 
 impl Pool {
     pub(crate) fn local() -> Self {
-        let runtime = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|home| home.is_absolute())
-            .map(|home| Runtime::local(home.join("ZhisuanLocal")));
+        let runtime = storage_root().map(Runtime::local);
         Self {
             runtime,
             ..Self::default()
@@ -636,7 +756,8 @@ impl Pool {
                 return browser.close().await;
             }
         }
-        if let Ok(provider) = Provider::load(workspace, generation, &profile.0).await
+        if let Profile::BitBrowser(id) = profile
+            && let Ok(provider) = Provider::load(workspace, generation, id).await
             && self.active(workspace, generation)
         {
             return provider.close().await;
@@ -821,8 +942,8 @@ impl Pool {
         if !self.active(workspace, generation) {
             return session_changed();
         }
-        if new_tab {
-            let provider = match Provider::load(workspace, generation, &profile.0).await {
+        if new_tab && let Profile::BitBrowser(id) = &profile {
+            let provider = match Provider::load(workspace, generation, id).await {
                 Ok(provider) => provider,
                 Err(reply) => return reply,
             };
@@ -894,36 +1015,82 @@ impl Pool {
         if !self.active(workspace, generation) {
             return Err(session_changed().into());
         }
-        let provider = Provider::load(workspace, generation, &profile.0).await?;
-        if !self.active(workspace, generation) {
-            return Err(session_changed().into());
-        }
-        let data = provider.open(None).await?;
-        let endpoint = match provider.debug_endpoint(&data, true).await {
-            Ok(endpoint) => endpoint,
-            Err(reply) => {
-                provider.close().await;
-                return Err(reply);
+        match profile {
+            Profile::Local(id) => {
+                let runtime = self.runtime.as_ref().ok_or_else(runtime_unavailable)?;
+                runtime_bundle::BROWSERS
+                    .prepare(&runtime.bundle, &driver.executable)
+                    .await
+                    .map_err(runtime_install_error)?;
+                if !runtime.has_chromium(&driver.executable) {
+                    return Err(runtime_unavailable().into());
+                }
+                let directory = runtime
+                    .profile_directory(&id, true)
+                    .ok_or_else(|| Reply::error(500, "无法使用本机浏览器资料目录"))?;
+                let params = json!({
+                    "userDataDir":directory,"headless":runtime.headless,"channel":"chromium",
+                    "args":BACKGROUND_ARGS,"timeout":15000
+                });
+                let result = driver
+                    .call(
+                        &driver.chromium,
+                        "launchPersistentContext",
+                        params,
+                        START_TIMEOUT,
+                    )
+                    .await
+                    .map_err(|cause| {
+                        OpenError::from_driver(
+                            cause,
+                            Reply::error(500, "无法打开 Playwright Chromium 窗口"),
+                        )
+                    })?;
+                let context = guid(&result, "context")
+                    .map_err(|_| runtime_unavailable())?
+                    .to_owned();
+                Ok(Opened {
+                    generation,
+                    window,
+                    driver,
+                    close_target: Some(context.clone()),
+                    context,
+                    provider: None,
+                })
             }
-        };
-        let mut opened = Opened {
-            generation,
-            window,
-            driver,
-            context: String::new(),
-            close_target: None,
-            provider: Some(provider),
-        };
-        let connected = if self.active(workspace, generation) {
-            opened.connect(endpoint).await
-        } else {
-            Err(session_changed().into())
-        };
-        if let Err(reply) = connected {
-            opened.close().await;
-            return Err(reply);
+            Profile::BitBrowser(id) => {
+                let provider = Provider::load(workspace, generation, &id).await?;
+                if !self.active(workspace, generation) {
+                    return Err(session_changed().into());
+                }
+                let data = provider.open(None).await?;
+                let endpoint = match provider.debug_endpoint(&data, true).await {
+                    Ok(endpoint) => endpoint,
+                    Err(reply) => {
+                        provider.close().await;
+                        return Err(reply);
+                    }
+                };
+                let mut opened = Opened {
+                    generation,
+                    window,
+                    driver,
+                    context: String::new(),
+                    close_target: None,
+                    provider: Some(provider),
+                };
+                let connected = if self.active(workspace, generation) {
+                    opened.connect(endpoint).await
+                } else {
+                    Err(session_changed().into())
+                };
+                if let Err(reply) = connected {
+                    opened.close().await;
+                    return Err(reply);
+                }
+                Ok(opened)
+            }
         }
-        Ok(opened)
     }
 }
 
@@ -1189,6 +1356,13 @@ fn runtime_unavailable() -> Reply {
     Reply::error(
         503,
         "Playwright 运行时未就绪，请运行离线包中的 start-offline.ps1 安装运行时",
+    )
+}
+
+fn runtime_install_error(err: std::io::Error) -> Reply {
+    Reply::error(
+        503,
+        format!("无法准备浏览器运行时，请重试或使用完整包：{err}"),
     )
 }
 

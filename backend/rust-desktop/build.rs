@@ -1,13 +1,47 @@
-use std::{env, fs, path::PathBuf};
+use std::{env, fs, path::PathBuf, process::Command};
+
+fn build_ui() {
+    let source = "../../frontend/rust-ui/src/lib.rs";
+    println!("cargo:rerun-if-changed=../../frontend/rust-ui/src");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let module = out.join("workbench.wasm");
+    let compiled = Command::new(env::var_os("RUSTC").unwrap())
+        .args([
+            "--edition=2024",
+            "--target=wasm32-unknown-unknown",
+            "--crate-type=cdylib",
+            "-Copt-level=z",
+            "-Cpanic=abort",
+            "-Cstrip=symbols",
+            "-Clto",
+            source,
+            "-o",
+        ])
+        .arg(&module)
+        .status()
+        .expect("compile Rust UI");
+    assert!(
+        compiled.success(),
+        "Rust UI requires rustup target add wasm32-unknown-unknown"
+    );
+    let bytes = fs::read(&module).expect("read compiled Rust UI");
+    fs::write(
+        out.join("workbench.deflate"),
+        miniz_oxide::deflate::compress_to_vec(&bytes, 9),
+    )
+    .expect("pack Rust UI");
+    fs::write(out.join("workbench-size.rs"), bytes.len().to_string()).expect("write Rust UI size");
+}
 
 fn main() {
-    println!("cargo:rerun-if-changed=../../mygo.json");
+    build_ui();
+    println!("cargo:rerun-if-changed=../../desktop.json");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
 
     let metadata: serde_json::Value =
-        serde_json::from_str(include_str!("../../mygo.json")).expect("read release metadata");
+        serde_json::from_str(include_str!("../../desktop.json")).expect("read release metadata");
     let identifier = metadata["identifier"].as_str().expect("release identifier");
     let name = metadata["name"].as_str().expect("executable name");
     let display_name = metadata["windows"]["displayName"]
