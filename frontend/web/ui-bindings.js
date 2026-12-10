@@ -10,11 +10,12 @@ function templateChoiceValue(value) {
 }
 
 function displayOptionalTemplateNumber(raw) {
-  if (raw == null || raw === '') return '';
-  try {
-    const value = Number(raw);
-    return Number.isFinite(value) ? String(value) : '';
-  } catch { return ''; }
+  const empty = raw == null || raw === '';
+  let value = NaN;
+  if (!empty) {
+    try { value = Number(raw); } catch { value = NaN; }
+  }
+  return workbenchRules.optionalNumberValid(value, empty) ? String(value) : '';
 }
 
 let backpackInventories = new Map();
@@ -52,7 +53,7 @@ const workbenchRules = (() => {
   let confirmedChange;
   const templatePayloadKeys = ['payload','savedPayload'];
   let gridRow, gridWindow, gridMember, gridIdentity, selectionInputs, gridMenu;
-  let gridBinding, gridView, gridChangeTarget, gridContextAction, gridAction;
+  let gridBinding, gridView, gridChangeTarget, gridContextAction, gridAction, gridImportError;
   let boardPageEvent;
   const boardPageActions = {
     manager: () => window.openCkManagerModal?.(),
@@ -93,7 +94,7 @@ const workbenchRules = (() => {
   let boardPreferenceValue;
   let collectionSnapshot, managerRows, managerPanel, managerList, managerRemoval, managerReview, managerNotice;
   let managerImport, managerImportFlow;
-  let managerPage, managerGroupProjection;
+  let managerPage, managerGroupProjection, cookieStorage;
   const managerKeys = new Map();
   let collectionReply, collectionPoll, collectionUsable, collectionConfirm;
   const collectionMethods = [
@@ -120,7 +121,7 @@ const workbenchRules = (() => {
   let audioSourceUpdate;
   const soundSources = [], audioPlayers = [];
   let historyHeaderRow, historyTable, queryInputs, queryResult;
-  let historyEvent, historyLoad;
+  let historyEvent, historyLoad, historyRefreshPending;
   let reportFrame;
   let historyGroups;
   let editorProjection;
@@ -136,7 +137,7 @@ const workbenchRules = (() => {
   let currentOperation, operationButton;
   let currentReply, currentRequest;
   let authControlEvent;
-  let authEntryMessage, registeredFields, loginSession, submittedAuth;
+  let authEntryMessage, authStatusText, registeredFields, loginSession, submittedAuth;
   let runtimeStatus, runtimeReply, runtimeConfig, runtimeProbe, runtimeConfigRequest, runtimeDraftStatus, runtimeRetryTimer = 0;
   let diagnosticsState = {}, diagnosticsRead;
   let settingsTarget, removedTagCount;
@@ -234,9 +235,30 @@ const workbenchRules = (() => {
         const node = element(s,n);
         if (node) node[text(k,m)] = String(collectionSnapshot?.[text(f,l)] ?? text(d,r));
       },
-      collection_thread_label(p,n,s,m) {
+      collection_thread_label(p,n,s,m,f,k) {
         const node = get('board-collect-state');
-        if (node) node.textContent = text(p,n) + String(collectionSnapshot?.activeThreadCount ?? collectionSnapshot?.threadCount ?? 5) + text(s,m);
+        if (node) node.textContent = text(p,n) + String(collectionSnapshot?.activeThreadCount ?? collectionSnapshot?.threadCount ?? text(f,k)) + text(s,m);
+      },
+      manager_cookie_storage(p,n) {
+        try {
+          const list = JSON.parse(localStorage.getItem(text(p,n)) ?? '[]');
+          cookieStorage.source = Array.isArray(list) ? list : [];
+        } catch { cookieStorage.source = []; }
+        return cookieStorage.source.length;
+      },
+      manager_cookie_ck(index) {
+        const entry = cookieStorage.source[index];
+        if (!entry || typeof entry.ck !== 'string') return -1;
+        active = entry.ck;
+        return active.length;
+      },
+      manager_cookie_status(index) {
+        const status = cookieStorage.source[index].status;
+        return typeof status === 'number' ? status : NaN;
+      },
+      manager_cookie_emit(index,ckOnly) {
+        const entry = cookieStorage.source[index];
+        cookieStorage.result.push(ckOnly ? entry.ck : entry);
       },
       manager_row_status(index) {
         const status = managerRows[index].status;
@@ -633,7 +655,8 @@ const workbenchRules = (() => {
         return !!rememberedRecord.raw;
       },
       remembered_decode() {
-        rememberedRecord.value = JSON.parse(rememberedRecord.raw || 'null');
+        try { rememberedRecord.value = JSON.parse(rememberedRecord.raw || 'null'); }
+        catch { rememberedRecord.value = null; return false; }
         return typeof rememberedRecord.value?.userName === 'string';
       },
       remembered_opted_out() { return rememberedRecord.value.rememberPassword === false; },
@@ -662,6 +685,15 @@ const workbenchRules = (() => {
         const {userName, rememberPassword, protectedPassword} = record;
         localStorage.setItem(text(p,n),JSON.stringify(legacy ? {userName,rememberPassword,protectedPassword} : record));
       },
+      remembered_prepare_clear(hasOverride) {
+        const saved = rememberedRecord.result;
+        rememberedRecord.value = {
+          userName:hasOverride ? rememberedRecord.overrideUser : saved.userName,
+          password:'',
+          rememberPassword:saved.rememberPassword,
+        };
+        return !!saved.rememberPassword;
+      },
       settings_register_page() {
         const view = workbenchRules.settings;
         window.mygo?.on?.('zhisuan-alert-audio',view.soundSources);
@@ -670,10 +702,8 @@ const workbenchRules = (() => {
         window.openSettingsDrawer = () => view.openDrawer(view.guard());
         window.closeSettingsDrawer = () => view.drawer(false);
         window.openSettingsTab = view.tab;
-        window.resetSettingsView = view.resetPage;
         window.ensureDiagnosticsLoaded = window.loadDiagnosticsSettings = view.loadDiagnostics;
         window.loadNotificationSettings = () => readPreference(1);
-        window.currentDiagnosticsSettings = () => ({...diagnosticsState});
       },
       settings_fetch_preference(p,n,kind,quiet) {
         const method = text(p,n), frame = preferenceRead;
@@ -728,9 +758,10 @@ const workbenchRules = (() => {
             const result = unwrap(reply);
             if (typeof window.refreshTaskAccounts === 'function') await window.refreshTaskAccounts();
             if (!current()) return;
+            const previous = removedTagCount;
             removedTagCount = Number(result?.removed) || 0;
             try { exports.settings_tags_removed(true,removedTagCount); }
-            finally { removedTagCount = undefined; }
+            finally { removedTagCount = previous; }
           });
         });
       },
@@ -1116,10 +1147,10 @@ const workbenchRules = (() => {
           target.addEventListener(name,event => {
             const previous = settingsDrawerEvent;
             settingsDrawerEvent = event;
+            const value = index === 1 ? String(target.dataset?.settingsTab ?? '') : index === 2 ? String(event.key ?? '') : '';
             try {
-              exports.settings_drawer_event(index,['global','notifications','account'].indexOf(target.dataset?.settingsTab),
-                event.key === 'Escape',!!(event.ctrlKey && event.altKey && event.metaKey && event.key?.toLowerCase() === 'x'),
-                authenticated,!!get('diagnostics')?.hidden);
+              withString(value,() => exports.settings_drawer_event(index,value.length,
+                !!event.ctrlKey,!!event.altKey,!!event.metaKey,authenticated,!!get('diagnostics')?.hidden));
             } finally { settingsDrawerEvent = previous; }
           });
         }
@@ -1280,6 +1311,7 @@ const workbenchRules = (() => {
         else loadedTaskAccountGroupIds = ids;
       },
       workspace_write_ids(removed) {
+        const previous = removedSnapshot;
         try {
           if (removed) {
             removedSnapshot = [];
@@ -1287,7 +1319,7 @@ const workbenchRules = (() => {
           }
           localStorage.setItem(workspaceStorageKey,JSON.stringify(removed ? removedSnapshot : loadedTaskAccountGroupIds));
           return true;
-        } catch { return false; } finally { removedSnapshot = undefined; }
+        } catch { return false; } finally { removedSnapshot = previous; }
       },
       workspace_template_cache(write) {
         try {
@@ -1454,6 +1486,14 @@ const workbenchRules = (() => {
       },
       auth_register_status(p,n) { setAuthStatus(text(p,n),'success'); },
       auth_register_notice(p,n) { showToast(text(p,n)); },
+      auth_write_status(failed,success) {
+        workbenchRules.shell.message(get('auth-message'),authStatusText,!!failed,!!success,false);
+      },
+      auth_clear_status() {
+        if (typeof setAuthStatus === 'function') setAuthStatus('');
+        else workbenchRules.setAuthStatus('');
+      },
+      auth_has_entry_controls() { return !!(get('username') && get('password') && get('auth-submit')); },
       operation_busy(value) { busy = !!value; },
       operation_acquire_button() { holdOperationButton(currentOperation.button); },
       operation_release_button() {
@@ -1565,11 +1605,11 @@ const workbenchRules = (() => {
         showToast(original ? diagnosticsRejection.error.message : text(p,n),true);
       },
       diagnostics_disable_inputs(disabled) {
-        const form = document.getElementById('diagnostics-form');
+        const form = document.getElementById?.('diagnostics-form');
         if (!form) return;
         for (const field of form.elements) field.disabled = !!disabled;
         for (const input of document.querySelectorAll('[data-auto-pause-live]')) input.disabled = !!disabled;
-        const clear = document.getElementById('clear-exception-tags');
+        const clear = document.getElementById?.('clear-exception-tags');
         if (clear) clear.disabled = !!disabled;
       },
       picker_value_length(index) {
@@ -1614,10 +1654,12 @@ const workbenchRules = (() => {
           target.addEventListener(eventName,event => {
             const previousEvent = dialogEvent, previousText = active;
             dialogEvent = event;
-            active = target.value ?? '';
+            const value = index === 2 ? String(target.dataset?.dialogTaskType ?? '')
+              : index === 5 ? String(target.value ?? '')
+              : index === 7 ? String(event.key ?? '') : '';
+            active = value;
             try {
-              exports.template_dialog_event(index,event.target === target,event.key === 'Escape',
-                target.dataset?.dialogTaskType === 'redBag',active.length);
+              exports.template_dialog_event(index,event.target === target,value.length);
             } finally { dialogEvent = previousEvent; active = previousText; }
           });
         }
@@ -1721,6 +1763,10 @@ const workbenchRules = (() => {
         formattedDate = beijingFormatter.format(timestamp);
       },
       shell_date_placeholder(p,n) { formattedDate = text(p,n); },
+      shell_clock_digits(magnitude) {
+        active = String(magnitude);
+        return active.length;
+      },
       shell_call_reset(index) {
         const reset = pageResetCallbacks[index];
         reset();
@@ -1774,16 +1820,17 @@ const workbenchRules = (() => {
         active = typeof content === 'string' ? content : '';
         return active.length;
       },
+      notice_row_type(i) { return Number(noticeRows[i]?.type); },
       notice_url(i) {
-        const row = noticeRows[i];
-        active = Number(row.type) === 2 && typeof row.url === 'string' ? row.url : '';
+        const url = noticeRows[i]?.url;
+        active = typeof url === 'string' ? url : '';
         return active.length;
       },
       notice_show(i,titleStart,titleEnd,urlStart,urlEnd) {
         active = '';
         const host = get('statusbar-center');
-        if (!host) return;
         const template = get(i < 0 ? 'notice-declaration-view' : 'notice-ticker-view');
+        if (!host || !template?.content) return;
         const node = template.content.firstElementChild.cloneNode(true);
         if (i >= 0) {
           const slide = node.lastElementChild, anchor = slide.lastElementChild;
@@ -1843,7 +1890,10 @@ const workbenchRules = (() => {
         if (n) element(s,n).textContent = line;
         else unbindConfirmation = line;
       },
-      unbind_hours_positive() { return unbindValues.deductHours > 0; },
+      unbind_deduct_hours() {
+        try { return Number(unbindValues.deductHours); }
+        catch { return NaN; }
+      },
       audio_source(p,n) {
         const value = audioSourceUpdate?.[text(p,n)];
         active = typeof value === 'string' ? value : '';
@@ -2336,6 +2386,7 @@ const workbenchRules = (() => {
       },
       grid_start_send(collecting) { gridAction.pending = dispatchBoardTaskStart(gridAction,!!collecting); },
       grid_start_publish() { showLiveLotteryTask(unwrap(gridAction.reply)); },
+      grid_import_error(p,n) { gridImportError = text(p,n); },
       grid_binding_template_id(index) {
         const id = availableTemplates[index].id;
         return typeof id === 'number' ? id : NaN;
@@ -2956,10 +3007,12 @@ const workbenchRules = (() => {
           control.addEventListener(eventName,event => {
             const previous = historyEvent;
             historyEvent = event;
+            const value = index === 0 ? String(control.dataset.historyMode ?? '')
+              : index === 1 ? String(control.dataset.historyGranularity ?? '')
+              : index === 8 ? String(event.key ?? '') : '';
             try {
-              exports.history_control_event(index,historyModes.indexOf(control.dataset.historyMode),
-                ['daily','account'].indexOf(control.dataset.historyGranularity),Number(control.value),
-                event.key === 'Enter',busy,authenticated);
+              withString(value,() => exports.history_control_event(index,value.length,
+                Number(control.value),busy,authenticated));
             } finally { historyEvent = previous; }
           });
         }
@@ -2992,6 +3045,7 @@ const workbenchRules = (() => {
       history_clear_query() { historyQuery = undefined; },
       history_edit_dates_to_default() { historyView.today(true); },
       history_render_empty() { renderHistory(); },
+      history_load_first() { historyRefreshPending = loadHistory(currentHistoryFilter(1)); },
       history_has_start_date() { return Boolean(get('history-from').value); },
       history_submit_first(fromForm) {
         const control = historyEvent.currentTarget;
@@ -3321,7 +3375,12 @@ const workbenchRules = (() => {
       },
       schedule_plan_flags(index) {
         const plan = scheduleList.plans[index];
-        return Number(!!plan.enabled) | (Number(!!plan.message) << 1) | (Number(!!plan.message?.includes('失败')) << 2);
+        return Number(!!plan.enabled) | (Number(!!plan.message) << 1);
+      },
+      schedule_plan_message(index) {
+        const msg = scheduleList.plans[index].message;
+        active = typeof msg === 'string' ? msg : '';
+        return active.length;
       },
       schedule_visible(index,p,n,running,disabled,problem) {
         scheduleList.render(scheduleList.plans[index],{label:text(p,n),running:!!running,disabled:!!disabled,problem:!!problem});
@@ -3407,7 +3466,8 @@ const workbenchRules = (() => {
     try { frame.account = await invoke(command,{userName,password,rememberPassword},current); }
     catch (error) {
       if (!current()) return;
-      withLoginSession(frame,() => exports.auth_rejected_login(attempt,error?.code === 401,
+      withLoginSession(frame,() => exports.auth_rejected_login(attempt,
+        typeof error?.code === 'number' ? error.code : NaN,
         savedLogin.userName === userName,savedLogin.password === password));
       throw error;
     }
@@ -3663,11 +3723,21 @@ const workbenchRules = (() => {
   }
   async function importBoardGroupCookies(checked) {
     const importCookies = window.importCollectionCookiesFromGroups;
-    if (typeof importCookies !== 'function') throw new Error('本机采集 CK 导入入口不可用。');
-    const groupIds = boardGroupIds(checked);
-    if (groupIds.length === 0) throw new Error('请选择有窗口的分组');
+    const hasImporter = typeof importCookies === 'function';
+    const groupIds = hasImporter ? boardGroupIds(checked) : [];
+    const previous = gridImportError;
+    gridImportError = '';
+    try {
+      if (!exports.grid_import_cookies_check(hasImporter,groupIds.length)) throw new Error(gridImportError);
+    } finally { gridImportError = previous; }
     const imported = await importCookies(groupIds);
-    if (!imported?.usable) throw new Error(imported?.message ?? '没有导入到可用的采集 CK。');
+    const previousResult = gridImportError;
+    gridImportError = '';
+    try {
+      if (!exports.grid_import_cookies_result(!!imported?.usable,imported?.message != null)) {
+        throw new Error(imported?.message ?? gridImportError);
+      }
+    } finally { gridImportError = previousResult; }
     showToast(imported.message);
     return imported;
   }
@@ -4040,7 +4110,6 @@ const workbenchRules = (() => {
       register() {
         window.openCkManagerModal = () => withManagerPanel(page,exports.manager_open_panel);
         window.importCollectionCookiesFromGroups = groupIDs => importManagerGroups(importHooks,groupIDs);
-        window.restorePersistedCollectionCookies = () => restoreManagerImports(importHooks,false);
         window.syncAutoImportedCollectionCookies = () => restoreManagerImports(importHooks,true);
         ZApp.registerReset(() => withManagerPanel(page,exports.manager_reset_account));
       },
@@ -4304,7 +4373,7 @@ const workbenchRules = (() => {
       try {
         await invoke(command,{password,ruleVersion:workbenchRules.settings.unbindVersion()},current);
       } catch (error) {
-        if (error?.code !== 409) throw error;
+        if (!exports.settings_unbind_is_conflict(typeof error?.code === 'number' ? error.code : NaN)) throw error;
         await loadUnbindRules();
         exports.settings_unbind_rules_reloaded(session,authenticated);
         return;
@@ -4852,11 +4921,12 @@ const workbenchRules = (() => {
         } finally { editorRecord = previous; }
       },
       remember(config) {
+        const previous = editorDraft;
         editorDraft = config;
         try {
           exports.template_remember_editor(availableTemplates.length,!!config,!!editingTemplate,
             editingTemplate?.savedPayload != null,!!templateObject(editingTemplate?.payload));
-        } finally { editorDraft = undefined; }
+        } finally { editorDraft = previous; }
       },
       get dirty() { return Boolean(exports.template_dirty()); },
       set dirty(value) { exports.template_set_dirty(value); },
@@ -4919,6 +4989,7 @@ const workbenchRules = (() => {
         } finally { templateDialog.finish(token,completed); }
       },
       mount() {
+        const previousChoice = choiceUpdate, previousAverage = bindAverage, previousNumeric = bindNumeric;
         choiceUpdate = updateStructuredTemplate;
         bindAverage = (input,index) => {
           input.addEventListener('change',() => updateStructuredTemplate(config => this.writeAverage(config,index,input.value)));
@@ -4929,7 +5000,7 @@ const workbenchRules = (() => {
             this.writeNumber(config,index,input.valueAsNumber,input.checked)));
         };
         try { exports.template_mount_page(); }
-        finally { choiceUpdate = bindAverage = bindNumeric = undefined; }
+        finally { choiceUpdate = previousChoice; bindAverage = previousAverage; bindNumeric = previousNumeric; }
       },
       drawEditor(config,mounted) {
         const previous = editorProjection;
@@ -4939,18 +5010,21 @@ const workbenchRules = (() => {
       },
       bindEvents:exports.template_bind_dialog,
       bindChoices(update) {
+        const previous = choiceUpdate;
         choiceUpdate = update;
         try { exports.template_bind_choices(); }
-        finally { choiceUpdate = undefined; }
+        finally { choiceUpdate = previous; }
       },
       filterDefaults,
       showSubtypes(config) {
+        const previous = subtypeInput;
         const types = templateChoiceValue(config.redBagSubTypes);
         subtypeInput = Array.isArray(types) ? types : [];
         try { exports.template_show_subtypes(subtypeInput.length); }
-        finally { subtypeInput = undefined; }
+        finally { subtypeInput = previous; }
       },
       changeSubtype(config,type,checked) {
+        const previousInput = subtypeInput, previousSelection = subtypeSelection;
         const types = templateChoiceValue(config.redBagSubTypes);
         subtypeInput = Array.isArray(types) ? types : [];
         subtypeSelection = [];
@@ -4958,53 +5032,59 @@ const workbenchRules = (() => {
         try {
           if (!exports.template_change_subtype(subtypeInput.length,catalog().types.all.indexOf(type),checked)) return false;
         }
-        finally { subtypeInput = subtypeSelection = undefined; }
+        finally { subtypeInput = previousInput; subtypeSelection = previousSelection; }
         config.redBagSubTypes = {...templateObject(config.redBagSubTypes),value:next};
         config.redBagRange = {...templateObject(config.redBagRange),value:this.redRange(config,next)};
         return true;
       },
       redRange(config,types) {
+        const previous = subtypeInput;
         const ranges = [null,'diamond','gift','all'];
         const saved = Math.max(0,ranges.indexOf(templateChoiceValue(config.redBagRange)));
         subtypeInput = types;
         try { return ranges[exports.template_subtype_range(saved,types.length)]; }
-        finally { subtypeInput = undefined; }
+        finally { subtypeInput = previous; }
       },
       newDefaults(kind = 'lottery') { return projectDefaults({},kind,() => exports.template_new_defaults(false)); },
       fillLotteryDefaults(config) { projectDefaults(config,undefined,exports.template_fill_lottery_defaults); },
       catalog,
       eachNumber(bind) {
-        bindNumeric=bind;
-        try { exports.template_numeric_bind(); } finally { bindNumeric=undefined; }
+        const previous = bindNumeric;
+        bindNumeric = bind;
+        try { exports.template_numeric_bind(); } finally { bindNumeric = previous; }
       },
       numbers(config) {
+        const previousField = numericField, previousConfig = numericConfig;
         const kind=config.taskType?.value;
         numericConfig=config;
         try { exports.template_numeric_render(['','lottery','redBag'].indexOf(kind),
           kind==='lottery' && templateChoiceValue(config.lotteryBagScope)==='fansClubOnly',!!config.afterDrawWaitDuration); }
-        finally { numericField=numericConfig=undefined; }
+        finally { numericField = previousField; numericConfig = previousConfig; }
       },
       writeNumber(config,index,number,checked) {
+        const previous = numericConfig;
         numericConfig=config;
         try { exports.template_numeric_write(index,number,checked,
           config.taskType?.value==='lottery' && templateChoiceValue(config.lotteryBagScope)==='fansClubOnly'); }
-        finally { numericConfig=undefined; }
+        finally { numericConfig = previous; }
       },
       rest(config,items) {
+        const previous = restChoices;
         restChoices = {items,options:[],selected:String(config.cycleRestTaskTemplateId?.value ?? '')};
         try { exports.template_rest(Number(config.cycleRestType?.value),config.taskType?.value === 'redBag',
           items.length,!!restChoices.selected); }
-        finally { restChoices = undefined; }
+        finally { restChoices = previous; }
       },
       previewPattern(value,visible=true) {
         const raw = String(value ?? '');
         withString(raw, () => exports.template_pattern(raw.length,true,visible));
       },
       writePattern(config,value) {
+        const previous = patternConfig;
         const raw = String(value ?? '');
         patternConfig = config;
         try { withString(raw, () => exports.template_pattern(raw.length,false,false)); }
-        finally { patternConfig = undefined; }
+        finally { patternConfig = previous; }
       },
       matchFields(config,active,lottery) {
         exports.template_match_fields(active,lottery,config.joinCountMode?.value === 'smart',
@@ -5012,17 +5092,19 @@ const workbenchRules = (() => {
           config.priorityOneThousand?.enabled === true,templateRoomAccountLimit(config.maxAccountsPerRoom));
       },
       rangeScope(config) {
+        const previous = averageConfig;
         exports.template_range_scope(['all','small','large','custom'].indexOf(templateChoiceValue(config.lotteryRange)),
           lotteryScopes.indexOf(templateChoiceValue(config.lotteryBagScope)));
         averageConfig = config;
         try { exports.template_average_controls(false); }
-        finally { averageConfig = undefined; }
+        finally { averageConfig = previous; }
       },
       writeAverage(config,index,raw) {
+        const previous = averageConfig;
         const value = raw.trim();
         averageConfig = config;
         try { exports.template_write_average(index,Number(value),value === ''); }
-        finally { averageConfig = undefined; }
+        finally { averageConfig = previous; }
       },
       scopeChoice(free,paid) {
         return lotteryScopes[exports.template_scope_choice(free,paid)] ?? null;
@@ -5052,12 +5134,17 @@ const workbenchRules = (() => {
       actions: exports.template_actions,
       count(value) { withString(value, () => exports.template_name_count(value.length)); },
       submitName(value,rows,existing,busy) {
+        const previous = templateSubmission;
         const submission = {rows,existing};
         templateSubmission = submission;
         try {
           const token = withString(value, () => exports.template_dialog_submit(value.length,rows.length,busy));
           return token ? {name:submission.name,token} : null;
-        } finally { templateSubmission = undefined; }
+        } finally { templateSubmission = previous; }
+      },
+      isRedBag(kind) {
+        if (typeof kind !== 'string') return false;
+        return withString(kind, () => Boolean(exports.template_is_red_bag(kind.length)));
       },
       open(mode,busy,plan,red) {
         const kind = ['','create','rename'].indexOf(mode);
@@ -5070,7 +5157,6 @@ const workbenchRules = (() => {
       },
       get mode() { return [undefined,'create','rename'][exports.template_dialog_mode()]; },
       get busy() { return Boolean(exports.template_dialog_busy()); },
-      current: exports.template_dialog_current,
       finish(token,completed=false) {
         const value = document.querySelector('#template-dialog-name')?.value ?? '';
         return withString(value, () => exports.template_dialog_finish(token,completed,value.length));
@@ -5112,17 +5198,19 @@ const workbenchRules = (() => {
       },
       updateUnbind(patch) {
         if (!patch || typeof patch !== 'object') return;
+        const previous = unbindPatch;
         unbindPatch = patch;
-        try { exports.unbind_rules(false,true); } finally { unbindPatch = undefined; }
+        try { exports.unbind_rules(false,true); } finally { unbindPatch = previous; }
       },
       unbindVersion: () => unbindValues.ruleVersion,
       unbindPrompt() { exports.unbind_prompt(); return unbindConfirmation; },
       soundPrefs(fields) { exports.sound_preferences(!!fields?.playWinSound, !!fields?.playErrorSound); },
       notificationForm(fields) {
+        const previous = notificationFields;
         const time = String(fields.dailyReportTime ?? '');
         notificationFields = fields;
         try { withString(time, () => exports.settings_notification_form(time.length, !!fields.playWinSound, !!fields.playErrorSound)); }
-        finally { notificationFields = undefined; }
+        finally { notificationFields = previous; }
       },
       notificationDraft() {
         const draft = {}, previous = notificationFields;
@@ -5235,13 +5323,12 @@ const workbenchRules = (() => {
         try { reply = await window.mygo.call('Workspace.CheckBeijingTime'); }
         catch { /* Render the unavailable state when this request still owns the clock. */ }
         let serverTime = NaN;
-        if (reply?.code === 200) {
-          try { serverTime = Number(reply.data?.serverTime); } catch { /* Unsupported value. */ }
+        const replyCode = typeof reply?.code === 'number' ? reply.code : NaN;
+        if (reply?.data != null) {
+          try { serverTime = Number(reply.data.serverTime); } catch { /* Unsupported value. */ }
         }
-        const deviation = Date.now() - serverTime;
-        const digits = String(Math.abs(deviation));
-        const warn = withString(digits, () => exports.shell_clock_response(request,authenticated,
-          reply?.code === 200,serverTime,deviation,digits.length));
+        const warn = withString('', () => exports.shell_clock_response(request,authenticated,
+          replyCode,serverTime,Date.now()));
         if (warn) showToast(host.textContent,true);
       },
       clearNotices() {
@@ -5254,11 +5341,11 @@ const workbenchRules = (() => {
         let reply;
         try { reply = await window.mygo.call('Workspace.GetAd'); }
         catch { /* Rust applies the fallback only to the current request. */ }
+        const previousPayload = noticePayload, previousText = active;
         noticePayload = reply?.data;
         try { exports.notice_response(request, authenticated, reply?.code === 200); }
-        finally { noticePayload = undefined; active = ''; }
+        finally { noticePayload = previousPayload; active = previousText; }
       },
-      reset: exports.shell_reset,
       clock(now, serverTime) {
         const deviation = now - serverTime;
         const digits = String(Math.abs(deviation));
@@ -5280,6 +5367,14 @@ const workbenchRules = (() => {
       },
       mount:exports.history_mount,
       prepareRefresh:exports.history_prepare_refresh,
+      async refreshTab() {
+        const previous = historyRefreshPending;
+        historyRefreshPending = undefined;
+        let pending;
+        try { exports.history_refresh_tab(); pending = historyRefreshPending; }
+        finally { historyRefreshPending = previous; }
+        await pending;
+      },
       beginQuery(query) {
         const previous = queryResult;
         queryResult = query;
@@ -5312,15 +5407,17 @@ const workbenchRules = (() => {
         withSummary(result, () => exports.history_footer(Boolean(result)));
       },
       renderRow(row, record, index) {
-        const previousText = active;
+        const previousText = active, previousRow = reportRow, previousRecord = rowRecord,
+          previousDetails = rowDetails, previousCell = rowCell, previousWrapper = giftWrapper;
         reportRow = row;
         rowRecord = record;
         rowDetails = record.legacyDetails ?? {};
+        rowCell = giftWrapper = undefined;
         try {
           exports.report_row(index + 1);
         } finally {
-          rowDetails = reportRow = rowRecord = rowCell = giftWrapper = undefined;
-          active = previousText;
+          reportRow = previousRow; rowRecord = previousRecord; rowDetails = previousDetails;
+          rowCell = previousCell; giftWrapper = previousWrapper; active = previousText;
         }
       },
       get mode() { return historyModes[exports.history_mode()]; },
@@ -5334,6 +5431,15 @@ const workbenchRules = (() => {
         historyHeaderRow = head && document.createElement('tr');
         try {
           const count = exports.history_headers(spansDays);
+          if (head) head.replaceChildren(historyHeaderRow);
+          return count;
+        } finally { historyHeaderRow = previous; }
+      },
+      renderHeaders(head) {
+        const previous = historyHeaderRow;
+        historyHeaderRow = head && document.createElement('tr');
+        try {
+          const count = withString('',exports.history_render_headers);
           if (head) head.replaceChildren(historyHeaderRow);
           return count;
         } finally { historyHeaderRow = previous; }
@@ -5393,11 +5499,12 @@ const workbenchRules = (() => {
         }
       },
       validateRoom(raw) {
+        const previous = backpackRoom;
         const value = String(raw || '');
         try {
           withString(value,() => exports.backpack_room_url(value.length));
           return backpackRoom;
-        } finally { backpackRoom = undefined; }
+        } finally { backpackRoom = previous; }
       },
       query: readBackpack,
       clear: startBackpackClear,
@@ -5493,9 +5600,10 @@ const workbenchRules = (() => {
       pane: exports.inventory_pane,
       emptySummary: exports.inventory_empty_summary,
       emptyDetail(success,message) {
+        const previous = inventoryError;
         inventoryError = message;
         try { exports.inventory_empty_detail(success); }
-        finally { inventoryError = undefined; }
+        finally { inventoryError = previous; }
       },
       expiry(raw,empty = false) {
         const seconds = Number(raw), date = new Date(seconds * 1000);
@@ -5552,17 +5660,19 @@ const workbenchRules = (() => {
         return workspaceStorageKey;
       },
       readTemplates() {
+        const previous = workspaceTemplateCache;
         workspaceTemplateCache = {};
         try {
           withString('',() => exports.workspace_window_templates(false));
           return workspaceTemplateCache;
         }
-        finally { workspaceTemplateCache = undefined; }
+        finally { workspaceTemplateCache = previous; }
       },
       writeTemplates(cache) {
+        const previous = workspaceTemplateCache;
         workspaceTemplateCache = cache;
         try { withString('',() => exports.workspace_window_templates(true)); }
-        finally { workspaceTemplateCache = undefined; }
+        finally { workspaceTemplateCache = previous; }
       },
     },
     boardPreferences: {
@@ -5571,6 +5681,20 @@ const workbenchRules = (() => {
       reset: exports.board_preferences_reset,
     },
     collectionManager: {
+      cookieList() {
+        const previous = cookieStorage, previousText = active;
+        const frame = {source:[],result:[]};
+        cookieStorage = frame;
+        try { exports.manager_read_cookies(false); return frame.result; }
+        finally { cookieStorage = previous; active = previousText; }
+      },
+      availableCookies() {
+        const previous = cookieStorage, previousText = active;
+        const frame = {source:[],result:[]};
+        cookieStorage = frame;
+        try { exports.manager_read_cookies(true); return frame.result; }
+        finally { cookieStorage = previous; active = previousText; }
+      },
       prepareManual(rows,input,makeKey) { return planManagerImport(0,rows,input.split('\n'),makeKey); },
       importGroups: importManagerGroups,
       restoreImports: restoreManagerImports,
@@ -5629,6 +5753,23 @@ const workbenchRules = (() => {
       catch { return false; }
       finally { rememberedRecord = previous; }
     },
+    clearRememberedPassword(userName) {
+      const previous = rememberedRecord;
+      const empty = {userName:'',password:'',rememberPassword:false};
+      rememberedRecord = {result:empty,overrideUser:userName};
+      try { exports.remembered_clear_password(userName != null); return true; }
+      catch { return false; }
+      finally { rememberedRecord = previous; }
+    },
+    setAuthStatus(message = '',tone = 'info') {
+      const previous = authStatusText;
+      const label = typeof tone === 'string' ? tone : '';
+      authStatusText = message;
+      try { withString(label,() => exports.auth_set_status(label.length)); }
+      finally { authStatusText = previous; }
+    },
+    switchAuthMode: exports.auth_switch_mode,
+    focusAuthReady: () => withString('',exports.auth_focus_ready),
     restoreLogin(saved,preserve) {
       const frame = {saved,username:get('username'),password:get('password')};
       const typed = frame.username.value.trim(), previous = loginRestore;
@@ -5670,16 +5811,24 @@ const workbenchRules = (() => {
         await read.pending;
       },
       editPage(plan) {
+        const previous = scheduleFields;
         scheduleFields = editingTaskSchedule = plan;
         try { exports.schedule_edit_page(!!plan,!!(plan?.enabled ?? true)); }
-        finally { scheduleFields = undefined; }
+        finally { scheduleFields = previous; }
+      },
+      openEditor(plan) {
+        const previous = scheduleFields;
+        scheduleFields = editingTaskSchedule = plan;
+        try { exports.schedule_open_editor(!!plan,!!(plan?.enabled ?? true)); }
+        finally { scheduleFields = previous; }
       },
       openPage:exports.schedule_open_page,
       resetPage:exports.schedule_reset_page,
       mount(sidebar,modal) {
+        const previous = scheduleMount;
         scheduleMount = {sidebar,modal};
         try { exports.schedule_bind_page(); }
-        finally { scheduleMount = undefined; }
+        finally { scheduleMount = previous; }
       },
       bindCard(row,plan,view,session) {
         const previous = scheduleCardBinding;
@@ -5699,10 +5848,11 @@ const workbenchRules = (() => {
       templateChoices(templates,selected) {
         const field = document.querySelector('#task-schedule-template');
         if (!field) return;
+        const previous = scheduleTemplatePicker;
         const options = [];
         scheduleTemplatePicker = {templates,selected,options};
         try { exports.schedule_template_choices(templates.length,Boolean(selected)); }
-        finally { scheduleTemplatePicker = undefined; }
+        finally { scheduleTemplatePicker = previous; }
         field.replaceChildren(...options);
         field.value = selected;
       },
@@ -5741,9 +5891,10 @@ const workbenchRules = (() => {
         }
       },
       message(load,value) {
+        const previous = scheduleError;
         scheduleError = value || '';
         try { exports.schedule_message(load,!!value); }
-        finally { scheduleError = undefined; }
+        finally { scheduleError = previous; }
       },
       eachVisible(plans,render) {
         const previous = scheduleList, previousString = active;
@@ -5762,23 +5913,26 @@ const workbenchRules = (() => {
           host.addEventListener('click',event => dismiss(event.target === host));
         }
         document.addEventListener('keydown',event => {
-          if (event.key === 'Escape') dismiss(!document.querySelector('#task-schedule-modal')?.hidden);
+          const key = String(event.key ?? '');
+          withString(key,() => exports.schedule_modal_key(key.length,!document.querySelector('#task-schedule-modal')?.hidden,busy));
         });
       },
       load(plan) {
+        const previous = scheduleFields;
         scheduleFields = plan;
         try { exports.schedule_load(Boolean(plan),Boolean(plan?.enabled ?? true)); }
-        finally { scheduleFields = undefined; }
+        finally { scheduleFields = previous; }
       },
       readForm(plan) {
-        const previousText = active;
+        const previousText = active, previousPayload = schedulePayload, previousError = scheduleError;
         schedulePayload = plan ? {id:plan.id,revision:plan.revision} : {};
         try {
           const valid = exports.schedule_read_form(Boolean(plan),availableTemplates.length);
           return valid ? schedulePayload : null;
-        } finally { schedulePayload = scheduleError = undefined; active = previousText; }
+        } finally { schedulePayload = previousPayload; scheduleError = previousError; active = previousText; }
       },
     },
+    optionalNumberValid: (value,empty) => Boolean(exports.template_optional_number_valid(value,empty)),
     focusAuthEntry: exports.auth_focus_entry,
     authInput(field, password, confirmation) {
       withString(password, () => exports.auth_input(field, password.length, !!confirmation, password === confirmation));
@@ -5843,19 +5997,11 @@ function mountAuthPage() {
   const {readRememberedLogin,writeRememberedLogin} = rules;
   Object.assign(globalThis,{
     readRememberedLogin,writeRememberedLogin,
-    setAuthStatus(message = '',tone = 'info') {
-      rules.shell.message(get('auth-message'),message,tone === 'error',tone === 'success',false);
-    },
-    setAuthMode(registering) { rules.setAuthMode(registering); setAuthStatus(''); },
-    clearRememberedPasswordOnly(userName) {
-      const saved = readRememberedLogin();
-      writeRememberedLogin({userName:userName ?? saved.userName,password:'',rememberPassword:saved.rememberPassword});
-    },
+    setAuthStatus: rules.setAuthStatus,
+    setAuthMode: rules.switchAuthMode,
+    clearRememberedPasswordOnly: rules.clearRememberedPassword,
     async restoreRememberedLogin(preserve = false) { await rules.restoreLogin(readRememberedLogin(),preserve); },
-    focusAuthEntry() {
-      const username = get('username'), password = get('password');
-      if (username && password && get('auth-submit')) rules.focusAuthEntry(!!username.value.trim(),!!password.value);
-    },
+    focusAuthEntry: rules.focusAuthReady,
     showAuth(message = '',failed = false) { rules.showLogin(message,failed); },
   });
   if (get('auth-form')) rules.bindAuthControls();
@@ -5885,7 +6031,7 @@ function mountTemplatePage() {
     normalizeLoadedTemplates(rows) { return store.normalize(rows,availableTemplates,selectedTemplateId); },
     updateTemplateList(rows,fromRead=false) { store.updateList(rows,fromRead); },
     renderTemplates(rows) { availableTemplates = rows; store.displayList(rows.length); },
-    openTemplateDialog(mode) { dialog.open(mode,busy,editingTemplate,readStructuredTemplate()?.taskType?.value === 'redBag'); },
+    openTemplateDialog(mode) { dialog.open(mode,busy,editingTemplate,dialog.isRedBag(readStructuredTemplate()?.taskType?.value)); },
     async confirmTemplateDialog(event) {
       event.preventDefault();
       const existing = editingTemplate;
@@ -5914,7 +6060,7 @@ function currentHistoryFilter(page = 1) {
 }
 
 function renderHistoryHeaders() {
-  return historyView.headers(get('history-from')?.value !== get('history-through')?.value,get('history-thead'));
+  return historyView.renderHeaders(get('history-thead'));
 }
 
 function historyGiftImage(url, giftName) {
@@ -5937,8 +6083,7 @@ async function loadHistory(query = currentHistoryFilter(1)) {
 }
 
 async function refreshStatisticsTab() {
-  historyView.prepareRefresh();
-  await loadHistory(currentHistoryFilter(1));
+  await historyView.refreshTab();
 }
 
 // Keep raw plan objects for IPC and DOM events. Rust owns selection, requests and page transitions.
@@ -5958,8 +6103,7 @@ function renderScheduleBrowserGroupChoices(selected = selectedScheduleBrowserGro
 function renderTaskSchedules(plans) { workbenchRules.scheduleEditor.renderList(plans); }
 function editTaskSchedule(plan) { workbenchRules.scheduleEditor.editPage(plan); }
 function openTaskScheduleEditorModal(plan) {
-  editTaskSchedule(plan);
-  workbenchRules.scheduleEditor.openPage();
+  workbenchRules.scheduleEditor.openEditor(plan);
 }
 function closeTaskScheduleEditorModal() { workbenchRules.scheduleEditor.modal(false); }
 function refreshScheduleBrowserGroups() { return workbenchRules.scheduleEditor.refreshGroups(); }

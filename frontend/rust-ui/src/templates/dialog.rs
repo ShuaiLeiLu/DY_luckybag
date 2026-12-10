@@ -161,25 +161,27 @@ pub extern "C" fn template_bind_dialog() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn template_dialog_event(
-    index: usize,
-    direct: bool,
-    escape: bool,
-    red: bool,
-    len: usize,
-) {
+pub extern "C" fn template_is_red_bag(len: usize) -> bool {
+    crate::web::units(len).eq("redBag".encode_utf16())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn template_dialog_event(index: usize, direct: bool, len: usize) {
     let Some(&(_, _, action)) = EVENTS.get(index) else {
         return;
     };
     match action {
         DialogEvent::Create => unsafe { template_open_from_event(false) },
         DialogEvent::Rename => unsafe { template_open_from_event(true) },
-        DialogEvent::Type => template_dialog_type(red),
+        DialogEvent::Type => template_dialog_type(template_is_red_bag(len)),
         DialogEvent::Name => template_name_count(len),
         DialogEvent::Submit => unsafe { template_submit_from_event() },
         DialogEvent::Cancel => template_dialog_close(false),
         DialogEvent::Backdrop if direct => template_dialog_close(false),
-        DialogEvent::Key if escape && unsafe { template_dialog_visible() } => {
+        DialogEvent::Key
+            if crate::web::units(len).eq("Escape".encode_utf16())
+                && unsafe { template_dialog_visible() } =>
+        {
             template_dialog_close(false)
         }
         _ => (),

@@ -57,11 +57,11 @@ pub extern "C" fn auth_finish_submission(attempt: u64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn auth_rejected_login(
     attempt: u64,
-    unauthorized: bool,
+    error_code: f64,
     saved_user: bool,
     saved_password: bool,
 ) {
-    if auth_attempt_current(attempt) && unauthorized && saved_user && saved_password {
+    if auth_attempt_current(attempt) && error_code == 401.0 && saved_user && saved_password {
         unsafe { auth_forget_rejected_login() };
     }
 }

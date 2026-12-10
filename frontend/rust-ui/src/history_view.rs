@@ -323,6 +323,15 @@ mod web {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn history_render_headers() -> usize {
+        let from_len = crate::dom::input_len("#history-from");
+        let from: Vec<u16> = crate::web::units(from_len).collect();
+        let through_len = crate::dom::input_len("#history-through");
+        let through: Vec<u16> = crate::web::units(through_len).collect();
+        history_headers(from != through)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn history_body(has_records: bool, columns: usize) -> bool {
         if !has_records {
             let label = "暂无数据";

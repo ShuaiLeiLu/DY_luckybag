@@ -38,16 +38,11 @@ function formatDateTimeBeijing(value) {
 }
 
 function collectionCookieList() {
-  try {
-    const list = JSON.parse(localStorage.getItem('cookieList') ?? '[]');
-    return Array.isArray(list) ? list.filter(entry => entry && typeof entry.ck === 'string' && entry.ck.trim()) : [];
-  } catch {
-    return [];
-  }
+  return workbenchRules.collectionManager.cookieList();
 }
 
 function availableCollectionCookies() {
-  return collectionCookieList().filter(entry => entry.status === 1).map(entry => entry.ck);
+  return workbenchRules.collectionManager.availableCookies();
 }
 
 async function invoke(action, payload, isCurrent) {

@@ -16,8 +16,13 @@ function fixture() {
 }
 
 function boardBridge(globals = {}) {
-  const context = createContext({workbenchModule,TextDecoder,window:{},get:()=>null,...globals});
+  const context = createContext({
+    workbenchModule,TextDecoder,window:{},get:()=>null,
+    taskAccountCatalog:[],loadedTaskAccountGroupIds:[],...globals,
+  });
   runInContext(bindings,context);
+  if (globals.checkBrowserRuntime) context.checkBrowserRuntime = globals.checkBrowserRuntime;
+  if (globals.showBrowserRuntimeStatus) context.showBrowserRuntimeStatus = globals.showBrowserRuntimeStatus;
   runInContext("workbenchRules.shell.startPage('task-board')",context);
   return context;
 }
@@ -104,6 +109,8 @@ function refreshFixture() {
     setTimeout:(callback,delay)=>{const id=++nextTimer;timers.set(id,{callback,delay});return id;},
   });
   const refresh=runInContext(bindings+'\nworkbenchRules.boardRefresh',context);
+  context.showBrowserRuntimeStatus=(...args)=>runtime.push(args);
+  context.checkBrowserRuntime=()=>runtime.push('probe');
   return {refresh,context,wire,decoded,published,runtime,notices,timers};
 }
 
@@ -544,6 +551,8 @@ test('catalog refresh discards late results and checks runtime only for a visibl
     showBrowserRuntimeStatus:(ok,msg,url)=>events.push([ok,msg,url]),showToast:msg=>events.push(msg),
   });
   const refresh = runInContext(bindings+'\nworkbenchRules.boardRefresh',context);
+  context.checkBrowserRuntime = () => events.push('check');
+  context.showBrowserRuntimeStatus = (ok,msg,url) => events.push([ok,msg,url]);
   const old = refresh.catalog(), latest = refresh.catalog();
   pending[1]({groups:[],available:true});
   await latest;
@@ -570,17 +579,23 @@ test('only the current task reply is applied and active tasks retain the polling
     showToast:(message,failed)=>events.push([message,failed]),
   });
   const refresh = runInContext(bindings+'\nworkbenchRules.boardRefresh',context);
+  context.checkBrowserRuntime = () => events.push('check');
+  context.showBrowserRuntimeStatus = (ok,msg,url) => events.push([ok,msg,url]);
   const old = refresh.live(), latest = refresh.live();
   pending[1].resolve('current');
   await latest;
   pending[0].reject(new Error('old failure'));
   await old;
-  assert.deepEqual(events,[['clear',undefined],['clear',undefined],'current',['timer',1500]]);
+  assert.deepEqual(events,[['clear',undefined],['clear',undefined],'current',['clear',undefined],['timer',1500]]);
   const failed = refresh.live();
   pending[2].reject(new Error(''));
-  context.authenticated = false;
   await failed;
-  assert.deepEqual(events.slice(-2),[['clear',7],['无法读取直播任务状态。',true]]);
+  assert.deepEqual(events.slice(-4),[['clear',7],['无法读取直播任务状态。',true],['clear',undefined],['timer',1500]]);
+  const signedOut = refresh.live();
+  context.authenticated = false;
+  pending[3].reject(new Error(''));
+  await signedOut;
+  assert.deepEqual(events.slice(-1),[['clear',7]]);
 });
 
 test('active members preserve order and checked numeric IDs use SameValueZero',()=>{
@@ -818,4 +833,47 @@ test('shared status badges keep exact tone matching, literal text and optional c
   }
   assert.equal(runInContext("window.ZUI.StatusBadge({className:'custom',text:0}).className",ctx),'status-tag  custom');
   assert.equal(runInContext("window.ZUI.StatusBadge({text:0}).textContent",ctx),'0');
+});
+
+test('removed windows preserve insertion order and UTF-16 surrogates, and nested string calls restore outer state',()=>{
+  const storage = new Map();
+  const ctx = createContext({
+    workbenchModule,TextDecoder,
+    currentUserInfo:{userName:'user\ud800qa'},
+    loadedTaskAccountGroupIds:['g1'],
+    taskAccountCatalog:[{id:'g1',windows:[{id:'01'},{id:'1'},{id:'w\ud800a'},{id:'keep'}]}],
+    localStorage:{
+      getItem:k=>storage.has(k)?storage.get(k):null,
+      setItem:(k,v)=>storage.set(k,v),
+    },
+    document:{querySelector:()=>null,getElementById:()=>null},
+    get:()=>null,
+    showToast(){},
+    updateTaskAccountControls(){},
+    checkBrowserRuntime(){},
+  });
+  runInContext(bindings,ctx);
+  runInContext("workbenchRules.workspaceStorage.removeWindows(['w\\ud800a','01','1','01'])",ctx);
+  runInContext('workbenchRules.workspaceStorage.saveGroups()',ctx);
+  const removedKey = 'zhisuan-task-removed-windows:user\ud800qa';
+  assert.deepEqual(JSON.parse(storage.get(removedKey)),['w\ud800a','01','1']);
+  const remaining = JSON.parse(JSON.stringify(runInContext('workbenchRules.workspaceWindows()',ctx)));
+  assert.deepEqual(remaining.map(r=>r.window.id),['keep']);
+  // Nested string call inside re-entrant callback must restore outer active text.
+  const nested = [];
+  const doc = {
+    getElementById(id){
+      if(id==='status-badge-view') return {content:{firstElementChild:{cloneNode:()=>({id:'',className:'',textContent:''})}}};
+      return null;
+    },
+  };
+  const nestedCtx = createContext({workbenchModule,TextDecoder,document:doc,window:{}});
+  runInContext(bindings,nestedCtx);
+  runInContext('workbenchRules.mountUi()',nestedCtx);
+  const outer = runInContext(`(() => {
+    const inner = window.ZUI.StatusBadge({tone:'warning',className:'inner'});
+    return [inner.className, workbenchRules.templateDialog.isRedBag('redBag'), workbenchRules.templateDialog.isRedBag('lottery')];
+  })()`,nestedCtx);
+  nested.push(...outer);
+  assert.deepEqual(nested,['status-tag status-tag--warning inner',true,false]);
 });

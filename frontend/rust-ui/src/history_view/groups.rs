@@ -19,7 +19,9 @@ pub extern "C" fn history_groups(selected: usize, rows: usize) {
     }
     for index in 0..rows {
         let id = unsafe { history_group_identity(index, false) };
-        if id == 0 { continue; }
+        if id == 0 {
+            continue;
+        }
         if id >= flags.len() {
             flags.resize(id + 1, 0);
         }

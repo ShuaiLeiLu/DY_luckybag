@@ -193,6 +193,13 @@ pub extern "C" fn schedule_modal_dismiss(matches: bool, busy: bool) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn schedule_modal_key(key_len: usize, open: bool, busy: bool) {
+    if crate::web::units(key_len).eq("Escape".encode_utf16()) {
+        schedule_modal_dismiss(open, busy);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn schedule_modal(open: bool) {
     boolean("#task-schedule-modal", "hidden", !open);
     if open {

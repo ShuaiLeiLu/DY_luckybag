@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 import { bindings, workbenchModule } from './wasm-fixture.mjs';
@@ -657,4 +658,41 @@ test('the collection confirmation keeps its generic dialog fallback',async()=>{
   assert.deepEqual(JSON.parse(JSON.stringify(prompts)),[{
     title:'提示',content:'原提示\n\n按确定后，请耐心等待导入CK后自动开始任务',okText:'确定',cancelText:'取消',
   }]);
+});
+
+test('core-bridge cookieList and availableCookies filter via Rust with exact JSON compatibility',()=>{
+  const core = readFileSync(new URL('../../web/core-bridge.js',import.meta.url),'utf8');
+  let raw = null;
+  const ctx = createContext({
+    workbenchModule,TextDecoder,
+    localStorage:{getItem(key){assert.equal(key,'cookieList');return raw;}},
+  });
+  runInContext(bindings,ctx);
+  runInContext(core,ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(runInContext('collectionCookieList()',ctx))),[]);
+  raw = '{broken';
+  assert.deepEqual(JSON.parse(JSON.stringify(runInContext('collectionCookieList()',ctx))),[]);
+  raw = '{"ck":"not-array"}';
+  assert.deepEqual(JSON.parse(JSON.stringify(runInContext('collectionCookieList()',ctx))),[]);
+  raw = JSON.stringify([
+    null,
+    {ck:123,status:1},
+    {ck:' \u3000\t\n ',status:1},
+    {ck:'ck-ok',status:1,extra:'keep'},
+    {ck:'ck-str-status',status:'1'},
+    {ck:'ck-bool-status',status:true},
+    {ck:'ck-invalid',status:2},
+    {ck:' ck-spaced ',status:1},
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(runInContext('collectionCookieList()',ctx))),[
+    {ck:'ck-ok',status:1,extra:'keep'},
+    {ck:'ck-str-status',status:'1'},
+    {ck:'ck-bool-status',status:true},
+    {ck:'ck-invalid',status:2},
+    {ck:' ck-spaced ',status:1},
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(runInContext('availableCollectionCookies()',ctx))),[
+    'ck-ok',
+    ' ck-spaced ',
+  ]);
 });

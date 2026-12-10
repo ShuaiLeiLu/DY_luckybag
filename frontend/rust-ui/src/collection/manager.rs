@@ -43,6 +43,10 @@ unsafe extern "C" {
     fn manager_group_has_windows(index: usize) -> bool;
     fn manager_group_option(index: usize, disabled: bool);
     fn manager_sync_desktop(p: *const u8, len: usize);
+    fn manager_cookie_storage(key: *const u8, len: usize) -> usize;
+    fn manager_cookie_ck(index: usize) -> i32;
+    fn manager_cookie_status(index: usize) -> f64;
+    fn manager_cookie_emit(index: usize, ck_only: bool);
 }
 
 fn manager_busy() -> bool {
@@ -374,5 +378,25 @@ pub extern "C" fn manager_sync_cookie_list(authenticated: bool) {
     if authenticated {
         let method = "Workspace.SetScheduledCollectionCookies";
         unsafe { manager_sync_desktop(method.as_ptr(), method.len()) };
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn manager_read_cookies(only_available: bool) {
+    let key = "cookieList";
+    let count = unsafe { manager_cookie_storage(key.as_ptr(), key.len()) };
+    for index in 0..count {
+        let len = unsafe { manager_cookie_ck(index) };
+        if len < 0 {
+            continue;
+        }
+        let (start, end) = crate::web::trimmed_bounds(len as usize);
+        if start == end {
+            continue;
+        }
+        if only_available && unsafe { manager_cookie_status(index) } != 1.0 {
+            continue;
+        }
+        unsafe { manager_cookie_emit(index, only_available) };
     }
 }
