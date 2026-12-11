@@ -48,6 +48,8 @@ jobs:
       - name: Verify native workspace and bridge
         run: |
           set -euo pipefail
+          rustup update stable --no-self-update
+          rustup default stable
           rustup target add wasm32-unknown-unknown
           [[ "$ZHISUAN_API_ORIGIN" =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+$ ]]
           [[ "$ZHISUAN_API_ORIGIN" != https://localhost* && "$ZHISUAN_API_ORIGIN" != https://127.* ]]
