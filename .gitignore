@@ -1,4 +1,6 @@
 /build/
+/docs/
+/HANDOFF.md
 /fixture/
 /isolated-ambiguous-fixture/
 /testdata/fixture/

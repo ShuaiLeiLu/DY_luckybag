@@ -29,7 +29,7 @@ pub(super) fn create<T>(
     topmost: bool,
 ) -> Result<Window, Box<dyn Error>> {
     let window = WindowBuilder::new()
-        .with_title("启航")
+        .with_title("智算")
         .with_visible(false)
         .with_position(PhysicalPosition::new(0, 0))
         .with_always_on_top(topmost)

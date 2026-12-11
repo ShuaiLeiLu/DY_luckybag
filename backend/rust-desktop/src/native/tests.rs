@@ -79,7 +79,7 @@ fn workbench_loads_the_packaged_page_and_completes_a_native_call() {
                         const focused = dialog.querySelector('.mac-sheet__footer .primary') === document.activeElement;
                         dialog.querySelector('.mac-sheet__footer .primary').click();
                         const correct = await answer && focused && !dialog.isConnected && navigated &&
-                            document.title === '启航' && submit &&
+                            document.title === '智算' && submit &&
                             tab.getAttribute('aria-selected') === 'true' && !panel.hidden &&
                             panel.querySelector('#account-old-password').type === 'password' &&
                             document.styleSheets.length > 0 && reply.code === 200 && reply.data === true;

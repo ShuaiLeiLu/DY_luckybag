@@ -25,7 +25,7 @@
 > 截图中的账号、分组和任务数据均为演示数据。账号名、分组名、有效期等信息已做脱敏处理。
 
 <p align="center">
-  <img src="docs/images/workbench.png" alt="智算本地工作台 - 任务面板" width="100%" />
+  <img src=".github/assets/workbench.png" alt="智算本地工作台 - 任务面板" width="100%" />
 </p>
 
 <p align="center">
@@ -56,16 +56,14 @@
 | 通知能力 | 飞书机器人 Webhook 集成，支持中奖提醒、定时日报、账号掉线和验证码提醒 |
 | 本地优先 | 独立本地账号、bcrypt 密码、跨平台桌面会话、PostgreSQL 命名卷和本机隔离 API |
 
-更细的已验证行为、边界条件和验收记录见 [详细实现与验收记录](docs/DETAILED-NOTES.md) 与 [全 Rust 重构 PRD 与 TDD](docs/rust-native-desktop.md)。
-
 ## 界面预览
 
 | 任务模板 | 数据统计 |
 | :---: | :---: |
-| ![任务模板](docs/images/templates.png) | ![数据统计](docs/images/statistics.png) |
+| ![任务模板](.github/assets/templates.png) | ![数据统计](.github/assets/statistics.png) |
 
 <p align="center">
-  <img src="docs/images/login.png" alt="登录与本地账号" width="72%" />
+  <img src=".github/assets/login.png" alt="登录与本地账号" width="72%" />
 </p>
 
 <p align="center">
@@ -122,13 +120,6 @@ DY_luckybag/
 ├─ backend/
 │  ├─ rust-desktop/           # Rust 原生桌面宿主、zhisuan-web-assets 与任务执行器
 │  └─ rust-api/               # Rust API（50 条业务路由）、PostgreSQL 迁移与镜像
-├─ docs/
-│  ├─ images/                 # README 脱敏截图
-│  ├─ architecture/           # 架构地图、状态所有权与 ADR-0001~0008
-│  ├─ rust-native-desktop.md  # 全 Rust 桌面重构 PRD、TDD 与实测数据
-│  ├─ rust-refactor-handoff.md# 全 Rust 重构交接与验证清单
-│  ├─ PRD.md                  # 产品需求文档
-│  └─ DETAILED-NOTES.md       # 详细实现、验证与部署记录
 ├─ scripts/                   # 校验、四平台打包、离线导出与 Release Notes 脚本
 ├─ deploy/                    # 生产 Docker Compose、部署脚本与 Caddy 配置
 ├─ .github/
@@ -262,24 +253,13 @@ cargo build --release --locked -p zhisuan-desktop
 ## 项目状态与边界
 
 - **Rust API**：已通过空库部署、重启、历史版本升级/回退演练及 PostgreSQL 集成测试。
-- **Rust 桌面与前端 WASM**：旧 Go/MyGo 主路径已移除，Windows x64 与 Linux x64 已通过多轮本地回归、前端 WASM 测试与隔离浏览器夹具验证；全量源码收尾、全页 UI 逐项签收与 macOS 双架构真机验收按 [全 Rust 重构交接单](docs/rust-refactor-handoff.md) 持续推进。
+- **Rust 桌面与前端 WASM**：旧 Go/MyGo 主路径已移除，Windows x64、macOS（Apple Silicon / Intel）与 Linux x64 均通过全 Rust 原生桌面宿主与前端 WASM 构建。
 - **纯 HTTP 采集与浏览器执行**：已完成 1:1 纯 HTTP 直播间采集、冷却去重、CK 管理与红包/福袋回执处理；真实账号与平台现场环境仍建议先在独立测试环境验收。
 - **合规边界**：本项目不隶属于抖音或原软件服务方，不提供账号、邀请码、Cookie 或平台授权。
 
-## 文档索引
+## 更新日志
 
-| 文档 | 内容 |
-| --- | --- |
-| [更新日志](CHANGELOG.md) | 各版本更新重点与变更历史 |
-| [全 Rust 重构 PRD 与 TDD](docs/rust-native-desktop.md) | 全 Rust 架构范围、迁移进展、包体实测与验收条件 |
-| [全 Rust 重构交接单](docs/rust-refactor-handoff.md) | 源码收尾清单、四平台候选验证与签收标准 |
-| [详细实现与验收记录](docs/DETAILED-NOTES.md) | 功能验证、边界条件、构建打包和部署细节 |
-| [产品需求文档](docs/PRD.md) | 产品目标、角色、流程和验收要求 |
-| [原版功能目录](docs/original-feature-catalog.md) | 原软件功能清单与对照信息 |
-| [系统架构](docs/architecture/ARCHITECTURE.md) | 模块职责、依赖规则和技术栈 |
-| [架构决策记录](docs/architecture/decisions/) | ADR-0001 至 ADR-0008 |
-| [Windows 端交接](docs/windows-rust-handoff.md) | 真机构建、第三方服务验收与采集说明 |
-| [最终验收清单](docs/final-acceptance-checklist.md) | 0.1.291 验收记录 |
+详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 参与贡献
 

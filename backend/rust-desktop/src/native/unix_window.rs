@@ -10,7 +10,7 @@ pub(super) fn create<T>(
     topmost: bool,
 ) -> Result<Window, Box<dyn Error>> {
     Ok(WindowBuilder::new()
-        .with_title("启航")
+        .with_title("智算")
         .with_inner_size(LogicalSize::new(1280, 800))
         .with_min_inner_size(LogicalSize::new(960, 620))
         .with_always_on_top(topmost)
