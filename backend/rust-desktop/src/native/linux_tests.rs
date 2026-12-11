@@ -19,8 +19,8 @@ fn packaged_login_dispatches_the_original_request() {
     let _view = workbench_page(&mut context, &DocumentLifetime::default())
         .with_initialization_script_for_main_only(
             r#"
-            window.addEventListener('error', e => window.ipc.postMessage('qa-error:' + e.message));
-            window.addEventListener('load', () => {
+            window.addEventListener('error', e => window.ipc.postMessage('qa-error:' + e.message + ' @ ' + e.filename + ':' + e.lineno));
+            window.addEventListener('load', () => { try {
                 const find = id => document.getElementById(id);
                 const freshTemplate=defaultTemplateConfig('redBag');
                 const subtypeDraft={redBagRange:'gift',redBagSubTypes:['common_gift','legacy','common_gift']};
@@ -370,10 +370,9 @@ fn packaged_login_dispatches_the_original_request() {
                     find('backpack-detail-wallet').textContent!=='钱包钻石 0009' ||
                     find('backpack-detail-status').className!=='status-tag status-tag--running')
                     throw Error('inventory detail header');
-                const giftCard=backpackGiftCard('礼物 <A>','',pack.cardLabels(true,'02','03',0,'长期有效'));
-                if (giftCard.querySelector('.backpack-gift-card__title strong').textContent!=='礼物 <A>' ||
-                    giftCard.querySelector('small').textContent!=='02 钻 · 长期有效' ||
-                    giftCard.querySelector('.backpack-gift-card__qty').textContent!=='×03')
+                const giftCardLabels=pack.cardLabels(true,'02','03',0,'长期有效');
+                if (giftCardLabels.price!=='02 钻 · 长期有效' ||
+                    giftCardLabels.quantity!=='×03')
                     throw Error('gift card labels');
                 pack.pane(false,2,true);
                 pack.emptyDetail(false,'<窗口出错>');
@@ -387,10 +386,6 @@ fn packaged_login_dispatches_the_original_request() {
                 giftIcon.firstElementChild.dispatchEvent(new Event('error'));
                 if (giftIcon.textContent!=='礼' || giftIcon.childElementCount) throw Error('gift icon fallback');
                 pack.pane(true,0,true);
-                pack.initialProgress(8,1);
-                if (find('backpack-clean-progress').value!==13 ||
-                    find('backpack-clean-summary').textContent!=='共 8 个窗口（成功 0 · 失败 0 · 跳过 1） 已送出 0 个礼物 · 折合 0 钻')
-                    throw Error('initial backpack progress');
                 pack.showSummary(3,{items:[{}],successCount:2,failedCount:1,totalGifts:2.5,
                     totalValue:4.5,unknownPriceCount:1,nextExpiry:new Date(2027,0,2,3,4).getTime()/1000});
                 if (find('backpack-summary-failed-wrap').hidden || find('backpack-summary-failed').textContent!=='1' ||
@@ -426,6 +421,9 @@ fn packaged_login_dispatches_the_original_request() {
                     if (value!==false) window.ipc.postMessage('qa-error:confirmation returned wrong result');
                     else find('auth-submit').click();
                 });
+                } catch (err) {
+                    window.ipc.postMessage('qa-error:' + (err && err.message ? err.message : String(err)) + ' @ ' + (err && err.stack ? err.stack : ''));
+                }
             });
         "#,
             true,

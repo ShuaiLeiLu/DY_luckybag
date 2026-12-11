@@ -13,6 +13,7 @@ thread_local! { static TICKER: RefCell<Ticker> = RefCell::default(); }
 #[link(wasm_import_module = "view")]
 unsafe extern "C" {
     fn notice_text_length(index: usize) -> usize;
+    fn notice_row_type(index: usize) -> f64;
     fn notice_url(index: usize) -> usize;
     fn notice_show(
         index: i32,
@@ -39,9 +40,13 @@ fn render(row: Option<usize>) {
         return;
     };
     let (title_start, title_end) = trimmed_bounds(unsafe { notice_text_length(index) });
-    let len = unsafe { notice_url(index) };
-    let (url_start, url_end) = if ui_http_url(len) {
-        trimmed_bounds(len)
+    let (url_start, url_end) = if unsafe { notice_row_type(index) } == 2.0 {
+        let len = unsafe { notice_url(index) };
+        if ui_http_url(len) {
+            trimmed_bounds(len)
+        } else {
+            (0, 0)
+        }
     } else {
         (0, 0)
     };

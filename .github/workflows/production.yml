@@ -5,8 +5,12 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      release_title:
+        description: 本次发布标题补充（可选，例如：采集稳定性优化；留空则仅显示版本号）
+        required: false
+        type: string
       highlights:
-        description: 本次发布的更新重点（Markdown，可留空，留空则只列出提交记录）
+        description: 本次发布的更新重点（Markdown，可选；留空则自动读取 CHANGELOG.md 与提交记录）
         required: false
         type: string
 
@@ -21,6 +25,47 @@ env:
   PRODUCTION_API_ORIGIN: ${{ vars.PRODUCTION_API_ORIGIN }}
 
 jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      title: ${{ steps.meta.outputs.title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Determine release version, tag, and title
+        id: meta
+        env:
+          CUSTOM_TITLE: ${{ inputs.release_title }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version desktop.json)
+          tag="v${version}"
+          revision=1
+          while git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; do
+            revision=$((revision + 1))
+            tag="v${version}-r${revision}"
+          done
+          if [[ -n "${CUSTOM_TITLE:-}" ]]; then
+            title="智算 ${tag} · ${CUSTOM_TITLE}"
+          elif ((revision > 1)); then
+            title="智算 v${version} (修订 #${revision})"
+          else
+            title="智算 v${version}"
+          fi
+          {
+            printf 'version=%s\n' "$version"
+            printf 'tag=%s\n' "$tag"
+            printf 'title=%s\n' "$title"
+          } >> "$GITHUB_OUTPUT"
+
   backend:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -80,11 +125,12 @@ jobs:
           ./scripts/check-api-upgrade.ps1 -PreviousImage zhisuan-api:prod-8-control -CandidateImage $candidate
 
   desktop:
+    needs: [prepare]
     uses: ./.github/workflows/native-desktop.yml
     permissions:
       contents: read
     with:
-      runtime_tag: ${{ format('prod-{0}', github.run_number) }}
+      runtime_tag: ${{ needs.prepare.outputs.tag }}
 
   deploy:
     needs: [backend, desktop]
@@ -147,7 +193,7 @@ jobs:
           curl --silent --show-error --fail --max-time 10 --retry 5 --retry-all-errors "$PRODUCTION_API_ORIGIN/health"
 
   release:
-    needs: [backend, deploy]
+    needs: [prepare, backend, deploy]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -165,38 +211,40 @@ jobs:
       - name: Write the release notes
         env:
           HIGHLIGHTS: ${{ inputs.highlights }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          version=$(jq -er .version desktop.json)
-          tag="prod-$GITHUB_RUN_NUMBER"
           printf '%s' "${HIGHLIGHTS:-}" > "$RUNNER_TEMP/highlights.md"
-          bash scripts/release-notes.sh "$tag" "$version" "$RUNNER_TEMP/highlights.md" > "$RUNNER_TEMP/notes.md"
+          bash scripts/release-notes.sh "$RELEASE_TAG" "$RELEASE_VERSION" "$RUNNER_TEMP/highlights.md" dist > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE_DIGEST: ${{ needs.backend.outputs.digest }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TITLE: ${{ needs.prepare.outputs.title }}
         run: |
           set -euo pipefail
-          tag="prod-$GITHUB_RUN_NUMBER"
+          tag="$RELEASE_TAG"
           notes="$RUNNER_TEMP/notes.md"
           cd dist
-          for label in Windows-x64.zip macOS-arm64.zip macOS-x64.zip Linux-x64.tar.gz; do
-            test -f "Zhisuan-$VERSION-$label" || { echo "::error::Missing Zhisuan-$VERSION-$label"; exit 1; }
+          for label in Windows-x64.zip macOS-arm64.zip macOS-x64.zip Linux-x64.tar.gz \
+                       Windows-x64-bundled.zip macOS-arm64-bundled.zip macOS-x64-bundled.zip Linux-x64-bundled.tar.gz; do
+            test -f "Zhisuan-$RELEASE_VERSION-$label" || { echo "::error::Missing Zhisuan-$RELEASE_VERSION-$label"; exit 1; }
           done
           sha256sum Zhisuan-* driver-*.tar.gz browsers-*.tar.gz > SHA256SUMS.txt
-          printf '生产 API: %s\n后端镜像: %s@%s\n' \
-            "$PRODUCTION_API_ORIGIN" "$IMAGE_REPOSITORY" "$IMAGE_DIGEST" > production.txt
+          printf '发布版本: %s (v%s)\n生产 API: %s\n后端镜像: %s@%s\n' \
+            "$tag" "$RELEASE_VERSION" "$PRODUCTION_API_ORIGIN" "$IMAGE_REPOSITORY" "$IMAGE_DIGEST" > production.txt
           assets=(Zhisuan-* driver-*.tar.gz browsers-*.tar.gz SHA256SUMS.txt production.txt)
-          title="智算 v$VERSION · 生产发布 #$GITHUB_RUN_NUMBER"
-          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft'); then
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null); then
             if [[ "$draft" == true ]]; then
               gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file "$notes" \
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes-file "$notes" \
                 --draft=false --latest
             fi
           else
             gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "$title" --notes-file "$notes" --latest
+              --title "$RELEASE_TITLE" --notes-file "$notes" --latest
           fi

@@ -228,8 +228,8 @@ function fixture() {
     return nodes.get(selector);
   } };
   const context = createContext({ workbenchModule, TextDecoder, document });
-  runInContext(readFileSync(source('../../web/core-bridge.js'),'utf8'),context);
   const rules = runInContext(bindings + '\nworkbenchRules.shell', context);
+  runInContext(readFileSync(source('../../web/core-bridge.js'),'utf8'),context);
   return { rules, nodes };
 }
 
@@ -334,7 +334,7 @@ function runtimeFixture() {
         return current() ? unwrap(reply) : undefined;
       } catch (error) { if (current()) throw error; }
     },
-    setTimeout:()=>1,clearTimeout(){},
+    setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
   });
   const shell=runInContext(bindings+"\nworkbenchRules.shell.startPage('shell'); workbenchRules.shell",context);
   assert.equal(typeof context.window.ZUI?.confirm,'function');
@@ -454,10 +454,11 @@ test('notice rotation skips blanks, checks the untrimmed URL prefix and ignores 
   let rows = [], active = '', timer, shown;
   const view=Object.fromEntries(WebAssembly.Module.imports(workbenchModule).map(i=>[i.name,()=>0]));
   Object.assign(view,{
-    notice_has_text:i=>typeof rows[i]?.content === 'string' && !!rows[i].content.trim(),
-    notice_url:i=>{ const row=rows[i]; active=Number(row.type)===2 && typeof row.url==='string' ? row.url : ''; return active.length; },
+    notice_text_length:i=>{ const c=rows[i]?.content; active=typeof c==='string'?c:''; return active.length; },
+    notice_row_type:i=>Number(rows[i]?.type),
+    notice_url:i=>{ const u=rows[i]?.url; active=typeof u==='string'?u:''; return active.length; },
     code_unit:i=>active.charCodeAt(i),
-    notice_show:(i,link)=>{shown=[i,!!link];},
+    notice_show:(i,_ts,_te,_us,urlEnd)=>{shown=[i,!!urlEnd];},
     notice_interval:(generation,ms)=>{timer=[generation,ms];},
   });
   const {exports:ui}=new WebAssembly.Instance(workbenchModule,{view});
@@ -475,10 +476,12 @@ test('notice rotation skips blanks, checks the untrimmed URL prefix and ignores 
 
 test('a pending notice refresh keeps the previous rotation until the newest reply is accepted', () => {
   const view = Object.fromEntries(WebAssembly.Module.imports(workbenchModule).map(i=>[i.name,()=>0]));
-  let payload=[], rows=[], generation, shown;
+  let payload=[], rows=[], active='', generation, shown;
   Object.assign(view,{
     notice_commit: ok => {rows=ok ? payload : []; return rows.length;},
-    notice_has_text: () => true,
+    notice_text_length: i => { active=String(rows[i] ?? ''); return active.length; },
+    notice_row_type: () => NaN,
+    code_unit: i => active.charCodeAt(i),
     notice_show: index => {shown=rows[index] ?? 'declaration';},
     notice_interval: token => {generation=token;},
   });

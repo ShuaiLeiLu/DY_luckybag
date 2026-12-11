@@ -14,7 +14,7 @@ unsafe extern "C" {
     fn account_load_rules();
     fn unbind_field(key: *const u8, len: usize, default: i32, reset: bool);
     fn unbind_line(selector: *const u8, len: usize, template: *const u8, size: usize);
-    fn unbind_hours_positive() -> bool;
+    fn unbind_deduct_hours() -> f64;
     fn account_error(p: *const u8, len: usize);
     fn account_clear_saved_password();
     fn account_reset_form(p: *const u8, len: usize);
@@ -57,12 +57,17 @@ pub extern "C" fn unbind_rules(reset: bool, render: bool) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn unbind_prompt() {
-    let template = if unsafe { unbind_hours_positive() } {
+    let template = if unsafe { unbind_deduct_hours() } > 0.0 {
         "确认解除账号的设备绑定？解绑成功后扣除 {deductHours} 小时有效期，当前登录会话将失效。"
     } else {
         "确认解除账号的设备绑定？解绑成功后不扣除有效期，当前登录会话将失效。"
     };
     line("", template);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn settings_unbind_is_conflict(code: f64) -> bool {
+    code == 409.0
 }
 
 #[unsafe(no_mangle)]

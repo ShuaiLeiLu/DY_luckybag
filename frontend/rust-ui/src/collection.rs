@@ -25,7 +25,14 @@ unsafe extern "C" {
         fallback: *const u8,
         f: usize,
     );
-    fn collection_thread_label(prefix: *const u8, n: usize, suffix: *const u8, m: usize);
+    fn collection_thread_label(
+        prefix: *const u8,
+        n: usize,
+        suffix: *const u8,
+        m: usize,
+        fallback: *const u8,
+        f: usize,
+    );
     fn collection_cookie_counts();
 }
 
@@ -65,8 +72,16 @@ fn collection_render(running: bool, stopping: bool) {
     if running {
         let prefix = "采集中 · ";
         let suffix = " 个线程";
+        let fallback = "5";
         unsafe {
-            collection_thread_label(prefix.as_ptr(), prefix.len(), suffix.as_ptr(), suffix.len())
+            collection_thread_label(
+                prefix.as_ptr(),
+                prefix.len(),
+                suffix.as_ptr(),
+                suffix.len(),
+                fallback.as_ptr(),
+                fallback.len(),
+            )
         };
     } else {
         property(STATUS, "textContent", "未启动");

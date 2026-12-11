@@ -27,6 +27,7 @@ unsafe extern "C" {
     fn grid_start_cancel();
     fn grid_start_send(collecting: bool);
     fn grid_start_publish();
+    fn grid_import_error(p: *const u8, len: usize);
 }
 
 fn feedback(message: &str, failed: bool) {
@@ -165,4 +166,31 @@ pub extern "C" fn grid_dispatch_task_start(collecting: bool, accepted: bool) {
 pub extern "C" fn grid_task_start_finished() {
     unsafe { grid_start_publish() };
     super::page::refresh_live_and_collection();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn grid_import_cookies_check(has_importer: bool, group_count: usize) -> bool {
+    let error = if !has_importer {
+        "本机采集 CK 导入入口不可用。"
+    } else if group_count == 0 {
+        "请选择有窗口的分组"
+    } else {
+        return true;
+    };
+    unsafe { grid_import_error(error.as_ptr(), error.len()) };
+    false
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn grid_import_cookies_result(usable: bool, has_message: bool) -> bool {
+    if usable {
+        return true;
+    }
+    let fallback = if has_message {
+        ""
+    } else {
+        "没有导入到可用的采集 CK。"
+    };
+    unsafe { grid_import_error(fallback.as_ptr(), fallback.len()) };
+    false
 }

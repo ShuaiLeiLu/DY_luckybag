@@ -40,7 +40,7 @@ pub extern "C" fn inventory_detail_header(success: bool) {
     label.literal(" · 分组：");
     label.append_view(len("groupName"));
     property_utf16("#backpack-detail-title", "textContent", &label.0);
-    let (tone, label) = if success {
+    let (tone, status) = if success {
         ("running", "查询成功")
     } else {
         ("error", "查询失败")
@@ -50,7 +50,7 @@ pub extern "C" fn inventory_detail_header(success: bool) {
         "className",
         crate::dom::status_class(tone),
     );
-    property("#backpack-detail-status", "textContent", label);
+    property("#backpack-detail-status", "textContent", status);
     label.0.clear();
     label.literal("钱包钻石 ");
     label.append_view(len("diamonds"));

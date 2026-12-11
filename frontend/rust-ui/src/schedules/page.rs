@@ -42,6 +42,12 @@ pub extern "C" fn schedule_open_page() {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn schedule_open_editor(editing: bool, enabled: bool) {
+    schedule_edit_page(editing, enabled);
+    schedule_open_page();
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn schedule_reset_page() {
     editor::schedule_session_reset();
     unsafe { schedule_cancel_timer() };

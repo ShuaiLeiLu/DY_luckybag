@@ -41,6 +41,11 @@ pub extern "C" fn template_write_average(index: usize, value: f64, empty: bool) 
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn template_optional_number_valid(value: f64, empty: bool) -> bool {
+    !empty && value.is_finite()
+}
+
 fn template_average(value: f64) -> f64 {
     if value <= 0.0 {
         0.0

@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn remembered_windows() -> bool;
     fn remembered_put(key: *const u8, len: usize, legacy: bool);
     fn remembered_exists(key: *const u8, len: usize) -> bool;
+    fn remembered_prepare_clear(has_override: bool) -> bool;
 }
 
 #[unsafe(no_mangle)]
@@ -37,4 +38,11 @@ pub extern "C" fn remembered_write(remember: bool, has_protected: bool) {
             remembered_put(LEGACY.as_ptr(), LEGACY.len(), true);
         }
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn remembered_clear_password(has_override: bool) {
+    remembered_read();
+    let remember = unsafe { remembered_prepare_clear(has_override) };
+    remembered_write(remember, false);
 }

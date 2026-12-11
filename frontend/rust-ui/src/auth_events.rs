@@ -11,6 +11,9 @@ unsafe extern "C" {
     fn auth_register_prefill();
     fn auth_register_status(p: *const u8, n: usize);
     fn auth_register_notice(p: *const u8, n: usize);
+    fn auth_write_status(failed: bool, success: bool);
+    fn auth_clear_status();
+    fn auth_has_entry_controls() -> bool;
 }
 
 #[unsafe(no_mangle)]
@@ -55,6 +58,30 @@ pub extern "C" fn auth_finish_focus(attempt: u64, registered: bool) {
     if registered && session::auth_attempt_current(attempt) {
         focus("#auth-submit");
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn auth_set_status(tone_len: usize) {
+    let failed = crate::web::units(tone_len).eq("error".encode_utf16());
+    let success = !failed && crate::web::units(tone_len).eq("success".encode_utf16());
+    unsafe { auth_write_status(failed, success) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn auth_switch_mode(registering: bool) {
+    crate::auth_view::web::auth_set_mode(registering);
+    unsafe { auth_clear_status() };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn auth_focus_ready() {
+    if !unsafe { auth_has_entry_controls() } {
+        return;
+    }
+    let user_len = crate::dom::input_len("#username");
+    let (start, end) = crate::web::trimmed_bounds(user_len);
+    let pass_len = crate::dom::input_len("#password");
+    crate::auth_view::web::auth_focus_entry(start != end, pass_len != 0);
 }
 
 #[derive(Clone, Copy)]

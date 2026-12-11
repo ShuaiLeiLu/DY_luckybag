@@ -262,3 +262,39 @@ test('the auth form validates before dispatch and reset runs only after confirma
   assert.deepEqual(requests.shift(),['unbindByCredentials',{userName:'Tester01',password:'Secret01'}]);
   assert.equal(notices.at(-1),'登录状态重置成功，请重新登录');
 });
+
+test('clearRememberedPasswordOnly recovers from corrupt storage and focusAuthEntry trims in Rust', () => {
+  const store = new Map([['rememberedUser','{corrupt']]);
+  const fields = new Map();
+  function get(id) {
+    if (!fields.has(id)) {
+      fields.set(id,{
+        value:'', textContent:'', hidden:false, focused:false,
+        classList:{toggle(){},add(){},remove(){}},
+        focus(){ this.focused = true; },
+        addEventListener(){}, removeAttribute(){}, setAttribute(){},
+      });
+    }
+    return fields.get(id);
+  }
+  const ctx = createContext({
+    TextDecoder,workbenchModule,get,navigator:{platform:'Linux x86_64'},
+    localStorage:{
+      getItem:k=>store.has(k)?store.get(k):null,
+      setItem:(k,v)=>store.set(k,v),
+    },
+    document:{querySelector:s=>get(s.slice(1))},
+  });
+  runInContext(bindings,ctx);
+  runInContext('mountAuthPage()',ctx);
+  runInContext("clearRememberedPasswordOnly('qa01')",ctx);
+  assert.deepEqual(JSON.parse(store.get('rememberedUser')),{userName:'qa01',password:'',rememberPassword:false});
+  get('username').value = ' \u3000 ';
+  get('password').value = 'Secret01';
+  runInContext('focusAuthEntry()',ctx);
+  assert.equal(get('username').focused,true);
+  get('username').focused = false;
+  get('username').value = 'qa01';
+  runInContext('focusAuthEntry()',ctx);
+  assert.equal(get('auth-submit').focused,true);
+});

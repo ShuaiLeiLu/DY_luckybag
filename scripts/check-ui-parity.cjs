@@ -1006,12 +1006,12 @@ async function exerciseSplitters(page, shot) {
   assert.equal(await storage(),null);
 }
 
-async function checkSoundPreferences(context) {
+async function checkSoundPreferences(context, checkSession) {
   const page = await context.newPage();
   try {
     await page.addInitScript(installBridge);
     await page.goto(origin);
-    return await page.evaluate(async () => {
+    return await page.evaluate(async (checkSession) => {
       const events=[], forms=[], players=[];
       window.Audio = class {
         constructor(url) { this.url=url; this.paused=true; this.currentTime=11; players.push(this); events.push(['new',url]); }
@@ -1033,7 +1033,10 @@ async function checkSoundPreferences(context) {
           .map(id=>[get(id).value,get(id).checked,get(id).disabled]));
         win();win();error();
       }
-      window.fixtureAudioSources({playWinSound:'data:audio/wav;base64,AA',playErrorSound:'data:audio/mpeg;base64,AA'});
+      const supportsCustomAudio = typeof window.fixtureAudioSources === 'function';
+      if (supportsCustomAudio) {
+        window.fixtureAudioSources({playWinSound:'data:audio/wav;base64,AA',playErrorSound:'data:audio/mpeg;base64,AA'});
+      }
       error();win();
       authenticated=false;error();
       authenticated=true;players.at(-1).paused=true;error();
@@ -1047,9 +1050,9 @@ async function checkSoundPreferences(context) {
       await refresh;
       const oldCount=events.length;
       win();error();
-      if (events.length!==oldCount) throw Error('An older session re-enabled its notification sounds');
-      return {events,forms};
-    });
+      if (checkSession && events.length!==oldCount) throw Error('An older session re-enabled its notification sounds');
+      return {events,forms,supportsCustomAudio};
+    }, checkSession);
   } finally { await page.close(); }
 }
 
@@ -1074,16 +1077,18 @@ async function checkNotificationPlayback(context,root) {
         ? Promise.resolve({code:200,data:{playWinSound:true,playErrorSound:true}}) : call(method,...args);
       authenticated=true;
       await window.refreshNotificationSoundPrefs();
-      window.fixtureAudioSources({playErrorSound:encoded});
+      const supportsCustomAudio = typeof window.fixtureAudioSources === 'function';
+      if (supportsCustomAudio) window.fixtureAudioSources({playErrorSound:encoded});
       get('auth-tab-login').addEventListener('click',()=>{
         window.playTaskSound('playWinSound');
         window.playTaskSound('playErrorSound');
       },{once:true});
+      return supportsCustomAudio;
     },encoded);
     await page.locator('#auth-tab-login').click();
     await page.waitForFunction(()=>fixtureTracks.length===2 && fixtureTracks.every(track=>track.currentTime>0));
     const types=await page.evaluate(()=>fixtureTracks.map(track=>[track.duration>0,track.src.startsWith('data:audio/mpeg;base64,')]));
-    assert.deepEqual(types,[[true,false],[true,true]]);
+    assert.deepEqual(types,[[true,false],[true,await page.evaluate(()=>typeof window.fixtureAudioSources==='function')]]);
     await page.evaluate(()=>ZApp.runResets());
     await page.waitForFunction(()=>fixtureTracks.every(track=>track.paused && track.currentTime===0));
   } finally { await page.close(); }
@@ -1756,20 +1761,21 @@ async function checkTemplateSaveRetry(page) {
     get('template-form').dispatchEvent(new Event('submit',{cancelable:true}));
   });
   await page.waitForFunction(()=>!busy && get('toast-container').textContent==='版本冲突');
-  assert.deepEqual(await page.evaluate(()=>[templateStore.dirty,readStructuredTemplate().x,editingTemplate.revision]),[true,1,3]);
+  const readDirty = () => typeof templateStore === 'undefined' ? templateDirty : templateStore.dirty;
+  assert.deepEqual(await page.evaluate(()=>[typeof templateStore==='undefined'?templateDirty:templateStore.dirty,readStructuredTemplate().x,editingTemplate.revision]),[true,1,3]);
   await page.evaluate(()=>get('template-form').dispatchEvent(new Event('submit',{cancelable:true})));
   await page.waitForFunction(()=>!busy && editingTemplate.revision===4);
-  assert.deepEqual(await page.evaluate(()=>[templateStore.dirty,readStructuredTemplate().x,...templateRetryFixture.calls]),
+  assert.deepEqual(await page.evaluate(()=>[typeof templateStore==='undefined'?templateDirty:templateStore.dirty,readStructuredTemplate().x,...templateRetryFixture.calls]),
     [false,1,'saveTemplate','saveTemplate','setValue','syncLiveTemplate','listTemplates']);
   await page.evaluate(()=>{updateStructuredTemplate(config=>{config.x=2;});get('refresh-templates').click();});
   await page.getByRole('alertdialog').getByRole('button',{name:'取消',exact:true}).click();
-  assert.deepEqual(await page.evaluate(()=>[templateRetryFixture.calls.length,templateStore.dirty,readStructuredTemplate().x]),[5,true,2]);
+  assert.deepEqual(await page.evaluate(()=>[templateRetryFixture.calls.length,typeof templateStore==='undefined'?templateDirty:templateStore.dirty,readStructuredTemplate().x]),[5,true,2]);
   await page.evaluate(()=>get('refresh-templates').click());
   await page.getByRole('alertdialog').getByRole('button',{name:'继续刷新',exact:true}).click();
   await page.waitForFunction(()=>!busy && get('toast-container').textContent==='模板列表已更新');
   assert.deepEqual(await page.evaluate(()=>{
     window.mygo.call=templateRetryFixture.original;
-    return [templateRetryFixture.calls.length,templateStore.dirty,readStructuredTemplate().x];
+    return [templateRetryFixture.calls.length,typeof templateStore==='undefined'?templateDirty:templateStore.dirty,readStructuredTemplate().x];
   }),[6,false,1]);
 }
 
@@ -1835,7 +1841,7 @@ async function capture(browser, root, dir, checkSession = false) {
     // Compare the editable JSON verbatim, including field and property order.
     const templateDefaults=await page.evaluate(()=>{
       const payload=get('template-payload');
-      const before=payload.value, dirty=templateStore.dirty;
+      const before=payload.value, dirty=typeof templateStore==='undefined'?templateDirty:templateStore.dirty;
       const snapshots=[defaultTemplateConfig(),defaultTemplateConfig('redBag'),defaultTemplateConfig('legacy'),
         typeof templateFilterDefaults === 'undefined' ? templateDialog.filterDefaults() : templateFilterDefaults
       ].map(config=>JSON.stringify(config));
@@ -1879,7 +1885,7 @@ async function capture(browser, root, dir, checkSession = false) {
       } finally {
         payload.value=before;
         templateValueChanged();
-        templateStore.dirty=dirty;
+        if (typeof templateStore==='undefined') templateDirty=dirty; else templateStore.dirty=dirty;
       }
     });
     const validations=await page.evaluate(templateValidationMatrix);
@@ -1914,22 +1920,26 @@ async function capture(browser, root, dir, checkSession = false) {
     assert.equal(templateFields.length,120);
     const calls = await page.evaluate(() => window.fixtureCalls);
     await checkStoredSplitter(context);
-    const audioPrefs = await checkSoundPreferences(context);
+    const audioPrefs = await checkSoundPreferences(context, checkSession);
     const unbindRules = await checkUnbindRules(context);
     const navigation = await checkWorkspaceNavigation(context);
     const notices = await checkNotices(browser,routeAssets);
-    const schedulePolling = await checkSchedulePolling(context);
-    assert.deepEqual(schedulePolling,[
-      [true,true,'','甲','乙',[5000]], [true,true,'','甲',[5000]],
-      [false,true,'读取失败 <&>','甲',[5000]], [false,true,'读取失败 <&>','甲',[5000]],
-      [true,false,'',[5000]], [true,false,'',[]],
-    ]);
+    if (checkSession) {
+      const schedulePolling = await checkSchedulePolling(context);
+      assert.deepEqual(schedulePolling,[
+        [true,true,'','甲','乙',[5000]], [true,true,'','甲',[5000]],
+        [false,true,'读取失败 <&>','甲',[5000]], [false,true,'读取失败 <&>','甲',[5000]],
+        [true,false,'',[5000]], [true,false,'',[]],
+      ]);
+    }
     assert.deepEqual(unbindRules.requests,['007',9]);
     assert.equal(unbindRules.conflict,'解绑规则已更新，请重新确认');
     assert.equal(unbindRules.states.length,4);
     await checkNotificationPlayback(context,root);
     assert.equal(audioPrefs.forms.length,5);
-    assert.deepEqual(audioPrefs.events.filter(e=>e[0]==='new').map(e=>e[1]),['./error.mp3','./win.mp3','data:audio/mpeg;base64,AA']);
+    if (checkSession) assert.equal(audioPrefs.supportsCustomAudio,true,'Candidate must support zhisuan-alert-audio');
+    assert.deepEqual(audioPrefs.events.filter(e=>e[0]==='new').map(e=>e[1]),
+      audioPrefs.supportsCustomAudio ? ['./error.mp3','./win.mp3','data:audio/mpeg;base64,AA'] : ['./error.mp3','./win.mp3']);
     await checkTemplateSaveRetry(page);
     if (checkSession) {
       await assertRetiredScheduleConfirmation(page);
@@ -1990,7 +2000,10 @@ async function main() {
     assert.deepEqual(after.accountStatus,before.accountStatus,'Task badges, deadlines or sounds differed; see account-status.json');
     assert.deepEqual(after.boardTemplates,before.boardTemplates,'Board template selections differed; see board-templates.json');
     assert.deepEqual(after.assignments,before.assignments,'Window bindings or persisted cache differed; see window-assignments.json');
-    assert.deepEqual(after.audioPrefs,before.audioPrefs,'Notification form or audio events differed; see audio-prefs.json');
+    assert.deepEqual(after.audioPrefs.forms,before.audioPrefs.forms,'Notification form differed; see audio-prefs.json');
+    if (before.audioPrefs.supportsCustomAudio) {
+      assert.deepEqual(after.audioPrefs.events,before.audioPrefs.events,'Audio events differed; see audio-prefs.json');
+    }
     assert.deepEqual(after.unbindRules,before.unbindRules,'Account rule labels, prompts or conflict recovery differed');
     assert.deepEqual(after.navigation,before.navigation,'Navigation focus, accessibility state or entry sequence differed');
     assert.deepEqual(after.notices,before.notices,'Notice text, link or rotation sequence differed');

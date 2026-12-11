@@ -20,6 +20,7 @@ unsafe extern "C" {
         m: usize,
     );
     fn shell_date_placeholder(p: *const u8, len: usize);
+    fn shell_clock_digits(magnitude: f64) -> usize;
 }
 
 #[unsafe(no_mangle)]
@@ -87,14 +88,21 @@ pub extern "C" fn shell_begin_clock(authenticated: bool, has_host: bool) -> u64 
 pub extern "C" fn shell_clock_response(
     id: u64,
     authenticated: bool,
-    ok: bool,
+    reply_code: f64,
     server_ms: f64,
-    deviation: f64,
-    digits: usize,
+    now_ms: f64,
 ) -> bool {
-    authenticated
-        && shell_current(true, id)
-        && shell_clock(if ok { server_ms } else { f64::NAN }, deviation, digits)
+    if !authenticated || !shell_current(true, id) {
+        return false;
+    }
+    let effective_ms = if reply_code == 200.0 {
+        server_ms
+    } else {
+        f64::NAN
+    };
+    let deviation = now_ms - effective_ms;
+    let digits = unsafe { shell_clock_digits(deviation.abs()) };
+    shell_clock(effective_ms, deviation, digits)
 }
 
 fn shell_uptime(elapsed_ms: f64) {

@@ -7,7 +7,7 @@ import {bindings,source,workbenchModule} from './wasm-fixture.mjs';
 function editor() {
   const fields = new Map();
   const get = selector => {
-    if (!fields.has(selector)) fields.set(selector,{});
+    if (!fields.has(selector)) fields.set(selector,{setAttribute(){},classList:{toggle(){}}});
     return fields.get(selector);
   };
   const context=createContext({
@@ -430,4 +430,28 @@ test('schedule polling keeps the five-second cadence while busy and retires outs
   ui.schedule_poll_finish(current,true);assert.equal(delays.at(-1),5000);
   ui.schedule_poll_invalidate();
   assert.equal(ui.schedule_poll_current(current,true),0);
+});
+
+test('schedule card problem flag detects 失败 in Rust and Escape key closes modal only when idle',()=>{
+  const {view,get,context}=editor();
+  const seen=[];
+  view.eachVisible([
+    {state:'waiting',enabled:true,message:'同步失败：超时'},
+    {state:'waiting',enabled:true,message:'已就绪'},
+    {state:'waiting',enabled:true,message:123},
+  ],(plan,state)=>seen.push([plan.message,state.problem]));
+  assert.deepEqual(seen,[['同步失败：超时',true],['已就绪',false],[123,false]]);
+  const listeners={};
+  context.document.addEventListener=(ev,fn)=>{listeners[ev]=fn;};
+  const modal=get('#task-schedule-modal');
+  modal.hidden=false;
+  view.bindModal(null);
+  context.busy=true;
+  listeners.keydown({key:'Escape'});
+  assert.equal(modal.hidden,false);
+  context.busy=false;
+  listeners.keydown({key:'Enter'});
+  assert.equal(modal.hidden,false);
+  listeners.keydown({key:'Escape'});
+  assert.equal(modal.hidden,true);
 });

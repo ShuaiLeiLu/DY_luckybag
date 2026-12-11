@@ -55,20 +55,37 @@ pub extern "C" fn settings_bind_drawer() {
 #[unsafe(no_mangle)]
 pub extern "C" fn settings_drawer_event(
     index: usize,
-    tab: i32,
-    escape: bool,
-    unlock: bool,
+    text_len: usize,
+    ctrl: bool,
+    alt: bool,
+    meta: bool,
     signed_in: bool,
     hidden: bool,
 ) {
     match index {
         0 => super::settings_drawer(false),
-        1 => super::settings_tab(tab),
+        1 => {
+            let tab = if crate::web::units(text_len).eq("global".encode_utf16()) {
+                0
+            } else if crate::web::units(text_len).eq("notifications".encode_utf16()) {
+                1
+            } else if crate::web::units(text_len).eq("account".encode_utf16()) {
+                2
+            } else {
+                -1
+            };
+            super::settings_tab(tab);
+        }
         2 => {
-            if escape && !hidden {
+            if crate::web::units(text_len).eq("Escape".encode_utf16()) && !hidden {
                 super::settings_drawer(false);
             }
-            if unlock {
+            let is_x = text_len == 1
+                && matches!(
+                    crate::web::units(1).next(),
+                    Some(u) if u == b'x' as u16 || u == b'X' as u16
+                );
+            if ctrl && alt && meta && is_x {
                 unsafe { settings_key_prevent() };
                 boolean("#developer-options", "hidden", false);
                 if signed_in && hidden {

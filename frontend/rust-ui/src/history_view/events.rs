@@ -45,6 +45,7 @@ unsafe extern "C" {
     fn history_clear_query();
     fn history_render_empty();
     fn history_edit_dates_to_default();
+    fn history_load_first();
 }
 
 #[unsafe(no_mangle)]
@@ -85,6 +86,12 @@ pub extern "C" fn history_prepare_refresh() {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn history_refresh_tab() {
+    history_prepare_refresh();
+    unsafe { history_load_first() };
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn history_load() {
     unsafe { history_refresh_groups() };
     // A truthy, unrecognized kind must reach the API without changing the tab.
@@ -111,10 +118,8 @@ fn history_bind_controls() {
 #[unsafe(no_mangle)]
 pub extern "C" fn history_control_event(
     index: usize,
-    mode: u32,
-    granularity: u32,
+    text_len: usize,
     size: f64,
-    enter: bool,
     busy: bool,
     signed_in: bool,
 ) {
@@ -123,6 +128,15 @@ pub extern "C" fn history_control_event(
     };
     match action {
         Action::Mode => {
+            let mode = if crate::web::units(text_len).eq("daily".encode_utf16()) {
+                0
+            } else if crate::web::units(text_len).eq("winning".encode_utf16()) {
+                1
+            } else if crate::web::units(text_len).eq("gift".encode_utf16()) {
+                2
+            } else {
+                u32::MAX
+            };
             if busy || mode == history_mode() {
                 return;
             }
@@ -130,6 +144,13 @@ pub extern "C" fn history_control_event(
             super::web::history_sync_controls();
         }
         Action::Granularity => {
+            let granularity = if crate::web::units(text_len).eq("daily".encode_utf16()) {
+                0
+            } else if crate::web::units(text_len).eq("account".encode_utf16()) {
+                1
+            } else {
+                u32::MAX
+            };
             if busy || granularity == u32::from(history_by_account()) {
                 return;
             }
@@ -147,6 +168,7 @@ pub extern "C" fn history_control_event(
             }
         }
         Action::Previous | Action::Next | Action::Jump => {
+            let enter = crate::web::units(text_len).eq("Enter".encode_utf16());
             let page = match action {
                 Action::Previous => PageMove::Previous,
                 Action::Next => PageMove::Next,

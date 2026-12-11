@@ -12,6 +12,7 @@ unsafe extern "C" {
     fn schedule_error_text(selector: *const u8, len: usize);
     fn schedule_plan_state(index: usize) -> usize;
     fn schedule_plan_flags(index: usize) -> u32;
+    fn schedule_plan_message(index: usize) -> usize;
     fn schedule_visible(
         index: usize,
         label: *const u8,
@@ -190,9 +191,17 @@ pub extern "C" fn schedule_list(total: usize) {
     let mut running = 0;
     let mut visible = Vec::new();
     for index in 0..total {
-        let len = unsafe { schedule_plan_state(index) };
         let flags = unsafe { schedule_plan_flags(index) };
-        let card = super::describe_input(len, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+        let has_message = flags & 2 != 0;
+        let failure = if has_message {
+            let msg_len = unsafe { schedule_plan_message(index) };
+            let units: Vec<u16> = crate::web::units(msg_len).collect();
+            units.windows(2).any(|w| w == [0x5931, 0x8d25])
+        } else {
+            false
+        };
+        let len = unsafe { schedule_plan_state(index) };
+        let card = super::describe_input(len, flags & 1 != 0, has_message, failure);
         running += usize::from(card.running);
         if !only_running || card.running {
             visible.push((index, card));
